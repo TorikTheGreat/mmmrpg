@@ -169,10 +169,11 @@ def test_bystander_channel_command_gets_no_dm():
 
 # --- onboarding takes priority over route enforcement ------------------
 
-def test_create_on_channel_without_character_nudges_dm():
+def test_create_on_channel_without_character_replies_on_channel():
     w = WorldState.new(load_campaign(CAMPAIGN))
     replies = handle_message(w, _msg("J9", "channel", "plaza", "!crear Grognak"))
-    assert replies and replies[0].kind == "dm" and "privado" in replies[0].text.lower()
+    # guidance goes on the channel — never an unsolicited DM to a bystander
+    assert replies and replies[0].kind == "channel" and "privado" in replies[0].text.lower()
 
 
 def test_channel_verb_by_dm_without_character_prompts_create():

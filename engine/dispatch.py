@@ -19,14 +19,14 @@ from collections.abc import Callable
 
 from transport.base import Message
 
-from . import commands, creation, render
+from . import combat, commands, creation, render
 from . import vocab_es as vocab
 from .commands import Command
 from .reply import Reply
 from .state import Character, WorldState
 
 
-def handle_message(world: WorldState, msg: Message) -> list[Reply]:
+def handle_message(world: WorldState, msg: Message, now: float = 0.0) -> list[Reply]:
     """Process one incoming message and return the replies to send."""
     # A DM from a player mid-creation is an answer to the guided flow,
     # not a command.
@@ -38,7 +38,7 @@ def handle_message(world: WorldState, msg: Message) -> list[Reply]:
         return []                              # not a command — ignore
     if tag == "error":
         return [_reply_to_sender(msg, payload)]
-    return _dispatch(world, msg, payload)
+    return _dispatch(world, msg, payload, now)
 
 
 def _reply_to_sender(msg: Message, text: str) -> Reply:
@@ -48,7 +48,7 @@ def _reply_to_sender(msg: Message, text: str) -> Reply:
     return Reply("channel", msg.channel, text)
 
 
-def _dispatch(world: WorldState, msg: Message, cmd: Command) -> list[Reply]:
+def _dispatch(world: WorldState, msg: Message, cmd: Command, now: float) -> list[Reply]:
     node = msg.sender
     char = world.characters.get(node)
 
@@ -62,8 +62,8 @@ def _dispatch(world: WorldState, msg: Message, cmd: Command) -> list[Reply]:
         if cmd.verb == commands.CREATE:
             if msg.kind == "dm":
                 return creation.start_creation(world, node, cmd.arg_text)
-            # `!crear` on a channel: nudge them to do it privately.
-            return [Reply("dm", node, vocab.USE_BY_DM.format(verb=cmd.keyword))]
+            # `!crear` on a channel: reply on the channel — never an unsolicited DM.
+            return [_reply_to_sender(msg, vocab.USE_BY_DM.format(verb=cmd.keyword))]
         # Any other verb without a character: prompt on DM, ignore on a channel
         # (so a bystander never gets an unsolicited DM).
         return [Reply("dm", node, vocab.NO_CHARACTER)] if msg.kind == "dm" else []
@@ -79,6 +79,9 @@ def _dispatch(world: WorldState, msg: Message, cmd: Command) -> list[Reply]:
     # Presence as authorization: acting on a channel requires being there.
     if msg.kind == "channel" and char.location != msg.channel:
         return []
+
+    if cmd.verb == commands.ATTACK:
+        return combat.player_attack(world, node, char, cmd, now)
 
     handler = _HANDLERS.get(cmd.verb)
     if handler is None:
@@ -149,28 +152,10 @@ def _handle_buy(world: WorldState, node: str, char: Character, cmd: Command) -> 
     return [Reply("dm", node, vocab.BUY_OK.format(item=item.name, price=item.price, gold=char.gold))]
 
 
-def _handle_attack(world: WorldState, node: str, char: Character, cmd: Command) -> list[Reply]:
-    loc = char.location   # attack is channel-route + presence-checked: loc == the channel
-    monster = world.monsters.get(cmd.args[0])
-    if monster is None or not monster.alive or monster.location != loc:
-        return [Reply("channel", loc, vocab.ATTACK_NO_TARGET.format(target=cmd.args[0]))]
-
-    if world.combat_roll(100) > char.hit_chance:
-        return [Reply("channel", loc, vocab.ATTACK_MISS.format(attacker=char.name, target=monster.name))]
-
-    monster.hp = max(0, monster.hp - char.attack)
-    replies = [Reply("channel", loc, vocab.ATTACK_HIT.format(
-        attacker=char.name, target=monster.name, damage=char.attack))]
-    if not monster.alive:
-        replies.append(Reply("channel", loc, vocab.MONSTER_DOWN.format(target=monster.name)))
-        if monster.loot_gold:
-            char.gold += monster.loot_gold
-            replies.append(Reply("channel", loc, vocab.LOOT.format(
-                attacker=char.name, loot=monster.loot_gold)))
-    return replies
-
-
 def _handle_move(world: WorldState, node: str, char: Character, cmd: Command) -> list[Reply]:
+    fight = world.combats.get(char.location)
+    if fight is not None and node in fight.order:
+        return [Reply("dm", node, vocab.CANT_MOVE_IN_COMBAT)]
     dest = cmd.args[0] if cmd.args else ""
     active = world.active_locations()
     if dest not in active:
@@ -196,7 +181,6 @@ _HANDLERS: dict[str, Handler] = {
     commands.INVENTORY: _handle_inventory,
     commands.MOVE: _handle_move,
     commands.BUY: _handle_buy,
-    commands.ATTACK: _handle_attack,
 }
 
 
@@ -211,7 +195,7 @@ def send(transport, replies: list[Reply]) -> None:
             transport.broadcast(r.target, r.text)
 
 
-def pump(world: WorldState, transport) -> None:
+def pump(world: WorldState, transport, now: float = 0.0) -> None:
     """Process every message currently available from the transport."""
     for msg in transport.receive():
-        send(transport, handle_message(world, msg))
+        send(transport, handle_message(world, msg, now))

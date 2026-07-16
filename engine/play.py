@@ -11,11 +11,12 @@ and prints the replies it sends back.
 """
 
 import sys
+import time
 from pathlib import Path
 
 from transport.sim import SimTransport, format_incoming, format_outgoing, parse_line
 
-from . import dispatch
+from . import combat, dispatch
 from .errors import ContentError
 from .loader import load_campaign, load_origins
 from .state import WorldState
@@ -55,19 +56,24 @@ def _repl(world: WorldState, transport: SimTransport) -> None:
         if line in ("!quit", "!q"):
             break
 
+        now = time.monotonic()
+        before = len(transport.outbox)
+        # Advance the turn machine for the real time elapsed since the last input
+        # (in a headless deployment a background loop would call this on a timer).
+        dispatch.send(transport, combat.tick(world, now))
+
         tag, *rest = parse_line(line, dm_node=transport.dm_node)
         if tag == "player":
-            msg = rest[0]
-            print(format_incoming(msg))
-            first_reply = len(transport.outbox)
-            transport.inject(msg)
-            dispatch.pump(world, transport)
-            for out in transport.outbox[first_reply:]:
-                print(format_outgoing(out))
+            print(format_incoming(rest[0]))
+            transport.inject(rest[0])
+            dispatch.pump(world, transport, now)
         elif tag == "help":
             print(_BANNER)
         elif tag == "error":
             print(f"  ⚠ {rest[0]}")
+
+        for out in transport.outbox[before:]:
+            print(format_outgoing(out))
 
 
 if __name__ == "__main__":

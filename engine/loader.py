@@ -136,10 +136,12 @@ def load_campaign(path) -> Campaign:
             description=m.get("description", ""), locations=list(m.get("locations", [])),
         )
 
+    turn_limit = (_as_int(camp["turn_limit"], "turn_limit", f"{ctx} [campaign]")
+                  if "turn_limit" in camp else 30)
     campaign = Campaign(
         name=name, description=camp.get("description", ""), start_node=start_node,
         chapters=chapters, locations=locations, character_start=character_start,
-        shop=shop, monsters=monsters,
+        shop=shop, monsters=monsters, turn_limit=turn_limit,
     )
     _validate_campaign(campaign, ctx)
     return campaign

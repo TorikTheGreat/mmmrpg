@@ -110,6 +110,7 @@ class Campaign:
     character_start: CharacterStart
     shop: Shop | None
     monsters: dict[str, Monster]
+    turn_limit: int = 30      # seconds a combat turn lasts before it expires
 
 
 # --- Character origins -------------------------------------------------

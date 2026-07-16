@@ -254,12 +254,12 @@ Cada hito tiene: **objetivo**, **pasos**, **listo cuando** (criterio verificable
 
 #### Hito 6 — Combate y máquina de turnos
 **Objetivo:** el hito grande. Combate determinista + reenvío escalonado condicional (§5).
-- [ ] Resolución de combate determinista: tiradas/tablas de daño, hp, IA mínima del goblin, victoria/derrota, loot al matar.
-- [ ] `atacar` como transición de turno.
-- [ ] **Máquina de turnos:** anuncio en canal con timestamp de expiración; reenvío a 1/3 y 2/3 (con tiempo restante); expiración pasa turno; **cancelación de reenvíos pendientes al actuar**.
-- [ ] **Reloj controlable** en el simulador (tiempo inyectable) para que los reenvíos/expiración sean deterministas y testeables sin esperar en tiempo real.
-- [ ] Prueba con **2 jugadores** turnándose contra el goblin (núcleo multijugador y conciencia compartida del turno).
-- **Listo cuando:** tests deterministas cubren victoria, expiración de turno con reenvíos, y cancelación al actuar; en REPL dos jugadores derrotan al goblin por turnos.
+- [x] Resolución determinista (`engine/combat.py`): d100 vs `hit_chance`, daño, hp, IA mínima del goblin, victoria/derrota, loot al matar. RNG sembrado (`WorldState.combat_roll`).
+- [x] `atacar` como transición de turno; fuera de turno se rechaza («no es tu turno» por DM).
+- [x] **Máquina de turnos:** anuncio en canal con deadline; reenvío a 1/3 y 2/3 (tiempo restante); expiración pasa el turno; cancelación de reenvíos al actuar.
+- [x] **Reloj inyectable** (`now` como parámetro de `handle_message`/`tick`) → reenvíos/expiración deterministas y testeables sin esperar.
+- [x] Turno de monstruo automático; multijugador (orden de turno = players presentes + monstruos).
+- **Listo cuando:** ✅ tests deterministas cubren victoria, derrota, reenvíos 1/3–2/3, expiración y cancelación al actuar; 12 tests de combate/turnos (91 total).
 - **⛳ checkpoint:** revisar el ritmo de los reenvíos y la legibilidad de la narración de combate.
 
 #### Hito 7 — Grafo de historia + playthrough integrado (PoC "listo")

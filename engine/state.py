@@ -145,6 +145,19 @@ class MonsterInstance:
         return self.hp > 0
 
 
+@dataclass
+class CombatState:
+    """A turn-based combat in a location. `order` lists combatant ids (player
+    node ids and monster ids); `current` indexes whose turn it is. `deadline`
+    is when the current player's turn expires; `reminders` counts the staggered
+    re-announcements already sent (0..2). Only serializable data."""
+    location: str
+    order: list[str]
+    current: int = 0
+    deadline: float = 0.0
+    reminders: int = 0
+
+
 # --- World state -------------------------------------------------------
 
 @dataclass
@@ -163,6 +176,7 @@ class WorldState:
     pending: dict[str, PendingCreation] = field(default_factory=dict)
     shop_stock: dict[str, int] = field(default_factory=dict)      # live count of finite-stock items
     monsters: dict[str, MonsterInstance] = field(default_factory=dict)   # monsters in play
+    combats: dict[str, CombatState] = field(default_factory=dict)        # active combats by location
     world_seed: int = 0
     seed_counter: int = 0
     combat_counter: int = 0
