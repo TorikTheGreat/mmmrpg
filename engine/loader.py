@@ -14,12 +14,10 @@ from pathlib import Path
 
 from .errors import ContentError
 from .model import (
-    Campaign, Chapter, CharacterStart, Edge, Location, Monster, Origin,
+    STATS, Campaign, Chapter, CharacterStart, Edge, Location, Monster, Origin,
     OriginOption, OriginStep, Shop, ShopItem,
 )
 
-# Numeric character stats an effect may act on.
-STATS = ("max_hp", "gold", "attack", "hit_chance")
 # Effect grammar: "<sign><value>", value is an integer or an NdM die.
 _EFFECT_RE = re.compile(r"^[+-]?(\d+|\d*d\d+)$")
 

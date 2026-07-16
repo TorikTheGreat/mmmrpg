@@ -33,7 +33,7 @@ Visión que ancla el diseño: un nodo-DM autónomo (SBC de bajo consumo + bater�
 
 Moldean todo el diseño:
 
-- **Tamaño de mensaje pequeño.** Payload útil ~200+ bytes por paquete (verificar valor exacto de la versión de firmware; máximo de paquete LoRa ~256 bytes). Obliga a comandos compactos y respuestas cortas. Existe fragmentación automática (p. ej. meshing-around parte mensajes >~160 chars), pero diseñar para brevedad, no depender de ella.
+- **Tamaño de mensaje pequeño.** Payload útil ~200+ bytes por paquete (verificar valor exacto de la versión de firmware; máximo de paquete LoRa ~256 bytes). Obliga a comandos compactos y respuestas cortas. Existe fragmentación automática (p. ej. meshing-around parte mensajes >~160 chars), pero diseñar para brevedad, no depender de ella. Ejemplo aplicado: la ayuda se **pagina** — `ayuda` devuelve solo la lista de nombres y `ayuda <comando>` el detalle de uno, para que cada respuesta quepa en un payload.
 - **Canales = broadcast sin garantía de entrega.** + los canales son solo-difusión y flood-routed; un mensaje de canal existe en el momento en que se transmite. Si estás fuera de rango o apagado, lo pierdes en silencio. **Consecuencia:** la fiabilidad no se resuelve con ACKs de canal, sino con reenvío escalonado + acción como acuse (§5).
 - **Pertenencia a canal no controlable por servidor.** Un canal se define por nombre + PSK; cualquiera con la clave recibe y descifra. El DM no puede conceder/revocar pertenencia ni silenciar por radio. **Esto no importa para el diseño** porque la presencia se hace cumplir como autorización de comandos, no como confidencialidad (§5).
 - **Tope bajo de canales simultáneos por dispositivo** (~8 incl. el primario en Meshtastic). "Un canal por ubicación" NO escala a un mundo con muchas salas. **Consecuencia de diseño:** reutilizar un conjunto pequeño de canales para las ubicaciones activas en cada momento (ver §5). Encaja bien porque en la práctica solo hay pocos lugares con gente a la vez.
@@ -327,12 +327,35 @@ Un efecto se escribe `"<signo><valor>"` con valor entero (`"+2"`, `"-1"`) o dado
 El `lore` de las opciones describe **hechos y consecuencias** ("Escapaste con la bolsa y una cicatriz nueva"), **no** rasgos internos ("eres un cobarde"). El árbol aporta el *qué pasó* (→ `backstory[]`); el jugador aporta el *quién es* mediante su `description` libre. Así dos jugadores con el mismo camino no quedan clonados. Si el jugador no escribe descripción, se usa `default_description`.
 
 ### Flujo (por DM, con `PendingInteraction`)
-1. `crear <nombre>` → el DM crea el borrador (base de `[character_start]` + `creation_seed`), pide una `description` libre (opcional) y lista los orígenes.
-2. El jugador elige origen → se carga su archivo, se va a `start`, se muestran prompt + opciones.
-3. El jugador elige opción → se aplican `effects` (tiradas con el seed), se añade `lore` al `backstory`, se salta a `next`. Sin `next` → **finaliza**: coloca al personaje en la ubicación inicial y anuncia stats + mapeo de canales.
+1. `crear <nombre>` → el DM crea el borrador (nombre + `creation_seed`) y **lista los orígenes**.
+2. El jugador elige origen → se entra por `start` y se muestran prompt + opciones.
+3. Por cada paso, el jugador elige una opción → se registran sus `effects` y su `lore`; se salta a `next`. Sin `next` → termina el árbol.
+4. **Al final** se pide la `description` libre (opcional). Se pide *última* a propósito, para que la inspire el backstory recién construido.
+5. **Finaliza:** se aplican todos los `effects` registrados con el RNG sembrado (reproducible), se compone el `backstory`, y el personaje **nace** en la ubicación inicial — anuncio público en el canal + stats por DM.
 
 ### Alcance en el PoC
 Construir el **mecanismo** (caminar el grafo + efectos + RNG sembrado + `PendingInteraction`) con **contenido mínimo**: 2 orígenes, 2–3 pasos, 2 opciones por paso. Clases/point-buy elaborados = iteración posterior (añadir archivos, no rediseñar).
+
+---
+
+## 14. Ideas a futuro (backlog)
+
+Ideas post-PoC, apuntadas para no perderlas. No comprometidas.
+
+### Movimiento sigiloso (stealth)
+Una variante de `ir` en la que la llegada **no se difunde** al canal del lugar. En su lugar, por cada entidad presente (jugadores, NPCs, monstruos) se hace una **tirada de percepción** (opuesta al sigilo del que entra). Quienes la pasan reciben un **DM del nodo-DM** avisando de la llegada; los monstruos solo **reaccionan** (combate/turno) si la pasan.
+
+**Por qué encaja:**
+- Es la dualidad canal/DM que ya usamos, aplicada a la *conciencia*: llegada pública = broadcast; llegada sigilosa = DMs selectivos a quienes notaron. La infraestructura (`send_dm` por nodo) ya existe.
+- **No toca la autorización.** El que entra *está* en el lugar y puede actuar (presencia = autorización, en el software del DM); el sigilo solo decide *a quién se le avisó* (capa de conciencia, blanda). Separación limpia.
+- Se rompe solo cuando toca: en cuanto el sigiloso actúa (atacar es público), se revela — justo lo deseable (te cuelas, y golpear te delata).
+- Determinista: las tiradas salen del RNG sembrado.
+
+**A resolver cuando se implemente:**
+- Stats nuevos: `stealth` (del que entra) y `perception` (de cada entidad; valor en contenido para monstruos/NPCs). Tirada opuesta.
+- **Coste de aire:** llegada sigilosa = hasta N unicasts (DMs) en vez de 1 broadcast. Cambia secrecía por tiempo de aire; aceptable porque es ocasional y hay pocos presentes.
+- **Interacción con la máquina de turnos:** un monstruo que falla la percepción queda inconsciente del intruso → ronda de sorpresa / ventaja, y no actúa hasta que note (al ser atacado, o re-tirada posterior).
+- ¿Re-percepción por turno mientras el sigiloso permanece?
 
 ---
 

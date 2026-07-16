@@ -19,7 +19,7 @@ from collections.abc import Callable
 
 from transport.base import Message
 
-from . import commands, creation
+from . import commands, creation, render
 from . import vocab_es as vocab
 from .commands import Command
 from .reply import Reply
@@ -52,14 +52,20 @@ def _dispatch(world: WorldState, msg: Message, cmd: Command) -> list[Reply]:
     node = msg.sender
     char = world.characters.get(node)
 
+    # A verb must arrive on its expected medium (channel vs DM).
+    if not _route_ok(cmd.route, msg.kind):
+        return _wrong_medium(world, msg, cmd)
+
     # Commands allowed before you have a character.
     if cmd.verb == commands.HELP:
-        return [_reply_to_sender(msg, vocab.HELP)]
+        return _handle_help(msg, cmd)
     if cmd.verb == commands.CREATE:
         return creation.start_creation(world, node, cmd.arg_text)
 
     if char is None:
-        return [Reply("dm", node, vocab.NO_CHARACTER)]
+        # Answer someone who DMed us; ignore anonymous channel commands so a
+        # bystander never gets an unsolicited DM.
+        return [Reply("dm", node, vocab.NO_CHARACTER)] if msg.kind == "dm" else []
 
     # Presence as authorization: acting on a channel requires being there.
     if msg.kind == "channel" and char.location != msg.channel:
@@ -71,22 +77,67 @@ def _dispatch(world: WorldState, msg: Message, cmd: Command) -> list[Reply]:
     return handler(world, node, char, cmd)
 
 
+def _route_ok(route: str, kind: str) -> bool:
+    """Whether a verb with the given route may arrive on this medium."""
+    return route == commands.ANY or route == kind
+
+
+def _wrong_medium(world: WorldState, msg: Message, cmd: Command) -> list[Reply]:
+    """Nudge the sender to the right medium — but never DM an anonymous bystander."""
+    node = msg.sender
+    if cmd.route == commands.CHANNEL:       # arrived by DM, belongs on a channel
+        return [Reply("dm", node, vocab.USE_ON_CHANNEL.format(verb=cmd.keyword))]
+    # cmd.route == DM: arrived on a channel, belongs in a DM
+    if node in world.characters:
+        return [Reply("dm", node, vocab.USE_BY_DM.format(verb=cmd.keyword))]
+    return []
+
+
+def _handle_help(msg: Message, cmd: Command) -> list[Reply]:
+    """`ayuda` -> compact command list; `ayuda <comando>` -> that command's detail."""
+    if not cmd.args:
+        return [_reply_to_sender(msg, render.help_list())]
+    keyword = cmd.args[0].lower()
+    verb = vocab.KEYWORDS.get(keyword)
+    if verb is None or verb not in vocab.COMMAND_HELP:
+        return [_reply_to_sender(msg, vocab.HELP_UNKNOWN.format(name=keyword))]
+    usage, desc = vocab.COMMAND_HELP[verb]
+    medium = vocab.MEDIUM[commands.VERBS[verb].route]
+    return [_reply_to_sender(msg, f"{usage} — {desc}. {medium}.")]
+
+
 # --- command handlers --------------------------------------------------
 
 def _handle_status(world: WorldState, node: str, char: Character, cmd: Command) -> list[Reply]:
-    return [Reply("dm", node, vocab.STATUS.format(
-        name=char.name, hp=char.hp, max_hp=char.max_hp,
-        attack=char.attack, hit_chance=char.hit_chance, gold=char.gold))]
+    return [Reply("dm", node, render.status_line(char))]
 
 
 def _handle_look(world: WorldState, node: str, char: Character, cmd: Command) -> list[Reply]:
-    parts: list[str] = []
-    loc = world.campaign.locations.get(char.location)
-    if loc:
-        parts.append(f"{loc.name}: {loc.description}")
-    others = [c.name for c in world.occupants(char.location) if c is not char]
-    parts.append(vocab.LOOK_HERE.format(who=", ".join(others)) if others else vocab.LOOK_ALONE)
-    return [Reply("dm", node, " | ".join(parts))]
+    return [Reply("dm", node, render.look_text(world, char))]
+
+
+def _handle_inventory(world: WorldState, node: str, char: Character, cmd: Command) -> list[Reply]:
+    if not char.inventory:
+        return [Reply("dm", node, vocab.INVENTORY_EMPTY)]
+    return [Reply("dm", node, vocab.INVENTORY.format(items=", ".join(char.inventory)))]
+
+
+def _handle_move(world: WorldState, node: str, char: Character, cmd: Command) -> list[Reply]:
+    dest = cmd.args[0] if cmd.args else ""
+    active = world.active_locations()
+    if dest not in active:
+        return [Reply("dm", node, vocab.CANT_GO.format(place=dest, options=", ".join(active)))]
+    if dest == char.location:
+        return [Reply("dm", node, vocab.ALREADY_HERE.format(place=render.loc_name(world, dest)))]
+
+    origin = char.location
+    char.location = dest
+    replies: list[Reply] = []
+    if origin:                              # departure and arrival are public (channel)
+        replies.append(Reply("channel", origin, vocab.LEAVES.format(name=char.name)))
+    replies.append(Reply("channel", dest, vocab.ARRIVES.format(name=char.name)))
+    replies.append(Reply("dm", node, render.look_text(world, char)))   # new context, privately
+    return replies
 
 
 Handler = Callable[[WorldState, str, Character, Command], list[Reply]]
@@ -94,6 +145,8 @@ Handler = Callable[[WorldState, str, Character, Command], list[Reply]]
 _HANDLERS: dict[str, Handler] = {
     commands.STATUS: _handle_status,
     commands.LOOK: _handle_look,
+    commands.INVENTORY: _handle_inventory,
+    commands.MOVE: _handle_move,
 }
 
 

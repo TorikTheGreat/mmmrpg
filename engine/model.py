@@ -11,6 +11,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+# Numeric character stats — the single source of truth shared by the schema,
+# the loader's validation, and the runtime effect system.
+STATS = ("max_hp", "gold", "attack", "hit_chance")
+
 
 # --- Campaign ----------------------------------------------------------
 

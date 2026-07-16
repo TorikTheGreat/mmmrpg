@@ -42,6 +42,12 @@ def test_parse_player_dm():
     assert (msg.kind, msg.to, msg.text) == ("dm", "DM", "/dm comprar espada")
 
 
+def test_parse_player_dm_target_is_case_insensitive():
+    for target in ("dm", "DM", "Dm"):
+        tag, msg = parse_line(f"J1 {target} crear Tipo")
+        assert tag == "player" and msg.kind == "dm"
+
+
 def test_parse_meta_say():
     assert parse_line("!say plaza the dragon wakes") == ("say", "plaza", "the dragon wakes")
 

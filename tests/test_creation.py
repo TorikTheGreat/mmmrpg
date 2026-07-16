@@ -20,12 +20,12 @@ def _dm(world, node, text):
 
 
 def _create_mercenario(world, node="J1", name="Grognak", desc="-"):
-    """Walk the full guided flow: name -> desc -> mercenario -> two choices."""
-    _dm(world, node, f"crear {name}")   # -> ask description
-    _dm(world, node, desc)              # -> list origins
+    """Walk the full guided flow: name -> mercenario -> two choices -> description."""
+    _dm(world, node, f"crear {name}")   # -> list origins
     _dm(world, node, "2")               # origins sorted: 1) clero  2) mercenario
     _dm(world, node, "1")               # primera_sangre: fight to the end
-    return _dm(world, node, "1")        # el_trato: take the gold (ends creation)
+    _dm(world, node, "1")               # el_trato: take the gold -> ask description
+    return _dm(world, node, desc)       # description -> ends creation
 
 
 # --- the happy path ----------------------------------------------------
@@ -66,10 +66,10 @@ def test_creation_is_reproducible_for_a_world_seed():
 def test_player_description_is_captured():
     w = _fresh_world()
     _dm(w, "J1", "crear Grim")
+    _dm(w, "J1", "2")                    # origin
+    _dm(w, "J1", "1")                    # step 1
+    _dm(w, "J1", "1")                    # step 2 -> asks for the description last
     _dm(w, "J1", "Un bruto con un corazón secreto")
-    _dm(w, "J1", "2")
-    _dm(w, "J1", "1")
-    _dm(w, "J1", "1")
     assert w.characters["J1"].description == "Un bruto con un corazón secreto"
 
 
@@ -77,8 +77,7 @@ def test_player_description_is_captured():
 
 def test_dm_during_creation_is_not_a_command():
     w = _fresh_world()
-    _dm(w, "J1", "crear Grognak")
-    _dm(w, "J1", "-")                    # now at choose_origin
+    _dm(w, "J1", "crear Grognak")        # now at choose_origin
     replies = _dm(w, "J1", "estado")     # not a digit -> treated as an answer, not `status`
     assert "J1" in w.pending             # still creating
     assert replies and "número" in replies[0].text.lower()
@@ -87,7 +86,6 @@ def test_dm_during_creation_is_not_a_command():
 def test_invalid_origin_choice_reprompts():
     w = _fresh_world()
     _dm(w, "J1", "crear Grognak")
-    _dm(w, "J1", "-")
     replies = _dm(w, "J1", "9")          # out of range
     assert "J1" in w.pending
     assert replies and "número" in replies[0].text.lower()
@@ -99,3 +97,17 @@ def test_cannot_create_twice():
     replies = _dm(w, "J1", "crear Otro")
     assert "ya tienes" in replies[0].text.lower()
     assert w.characters["J1"].name == "Grognak"   # unchanged
+
+
+def test_birth_is_announced_publicly():
+    w = _fresh_world()
+    replies = _create_mercenario(w)               # replies of the finalizing step
+    assert any(r.kind == "channel" and r.target == "plaza" for r in replies)
+
+
+def test_weird_digit_input_does_not_crash():
+    w = _fresh_world()
+    _dm(w, "J1", "crear Grognak")                  # at choose_origin
+    replies = _dm(w, "J1", "²")                    # isdigit() True but int() would raise
+    assert "J1" in w.pending
+    assert replies and "número" in replies[0].text.lower()

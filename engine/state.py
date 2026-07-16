@@ -13,10 +13,7 @@ import random
 import re
 from dataclasses import dataclass, field
 
-from .model import Campaign, CharacterStart, Origin
-
-# Stats an effect may act on (must match the loader's validation set).
-STATS = ("max_hp", "gold", "attack", "hit_chance")
+from .model import STATS, Campaign, CharacterStart, Origin
 
 # An effect is "<sign><value>", value being an integer or NdM dice.
 # Groups: sign, dice count (may be empty => 1), dice faces, flat integer.
@@ -123,7 +120,7 @@ class PendingCreation:
     """
     name: str
     seed: int
-    stage: str = "describe"        # describe -> choose_origin -> step -> (finalize)
+    stage: str = "choose_origin"   # choose_origin -> step -> describe -> (finalize)
     description: str = ""
     origin: str | None = None
     step: str | None = None

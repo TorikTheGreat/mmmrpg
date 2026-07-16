@@ -84,7 +84,7 @@ def parse_line(line: str, *, dm_node: str = "DM") -> tuple:
     if len(parts) < 3:
         return ("error", "usage: <node> <channel|dm> <text>")
     node, target, text = parts
-    if target == DM_TARGET:
+    if target.lower() == DM_TARGET:        # accept dm / DM / Dm
         return ("player", Message(node, "dm", None, dm_node, text))
     return ("player", Message(node, "channel", target, None, text))
 

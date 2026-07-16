@@ -37,19 +37,48 @@ USAGE = {
 # --- Dispatcher / gameplay messages ---
 NO_CHARACTER = "aún no tienes personaje. Escribe «crear <nombre>» para empezar."
 NOT_IMPLEMENTED = "«{verb}» todavía no está disponible."
+USE_ON_CHANNEL = "«{verb}» se hace en el canal del lugar (con !)."
+USE_BY_DM = "«{verb}» se hace por privado (DM al motor)."
 STATUS = "{name} — PV {hp}/{max_hp} · ATQ {attack} · PREC {hit_chance}% · Oro {gold}"
 LOOK_HERE = "Contigo aquí: {who}."
 LOOK_ALONE = "Estás solo aquí."
-HELP = (
-    "Comandos: mirar · estado · inventario · comprar <objeto> · ir <lugar> · "
-    "!atacar <objetivo> (en canal). Sin personaje: «crear <nombre>»."
-)
+HELP_LIST_HEADER = "Comandos"
+HELP_DETAIL_HINT = "Detalle: «ayuda <comando>»."
+HELP_UNKNOWN = "no existe el comando «{name}». Escribe «ayuda»."
+# How each command is issued, by route — shown in a command's detail.
+MEDIUM = {
+    "dm": "por mensaje directo al motor",
+    "channel": "en el canal del lugar (con !)",
+    "any": "por DM o en el canal (con !)",
+}
+# Command help: verb id -> (usage, one-line description). One entry per verb in
+# commands.VERBS (kept in sync by a test). The medium is shown from the route.
+COMMAND_HELP = {
+    "create":    ("crear <nombre>", "crea tu personaje"),
+    "look":      ("mirar", "dónde estás y quién hay"),
+    "status":    ("estado", "tus stats: PV, ataque, precisión y oro"),
+    "inventory": ("inventario", "lo que llevas encima"),
+    "move":      ("ir <lugar>", "moverte a otra ubicación activa"),
+    "buy":       ("comprar <objeto>", "comprar en la tienda"),
+    "attack":    ("atacar <objetivo>", "atacar en combate"),
+    "help":      ("ayuda", "lista de comandos; «ayuda <comando>» para detalle"),
+}
 
 # --- Character creation ---
 STAT_LABELS = {"max_hp": "PV máx", "gold": "Oro", "attack": "ATQ", "hit_chance": "PREC"}
 ALREADY_HAS_CHARACTER = "ya tienes un personaje: {name}."
-ASK_DESCRIPTION = "Creando a {name}. Descríbelo en una línea, o «-» para omitir."
+CREATING = "Creando a {name}."
+ASK_DESCRIPTION = "Por último, describe a {name} en una línea — qué lo mueve, qué ama, qué odia. O «-» para omitir."
 CHOOSE_ORIGIN = "Elige tu origen:\n{options}"
 INVALID_CHOICE = "Elige un número de la lista."
 CHOICE_MADE = "{lore}  ({effects})"
 BORN_SUFFIX = "Naces en {location}."
+BORN_PUBLIC = "{name} aparece."
+
+# --- Inventory & movement ---
+INVENTORY = "Inventario: {items}"
+INVENTORY_EMPTY = "Tu inventario está vacío."
+CANT_GO = "No puedes ir a «{place}». Aquí puedes ir a: {options}."
+ALREADY_HERE = "Ya estás en {place}."
+LEAVES = "{name} se marcha."
+ARRIVES = "{name} llega."

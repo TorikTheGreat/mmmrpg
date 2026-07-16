@@ -68,3 +68,7 @@ def test_empty_is_empty():
 def test_every_keyword_maps_to_a_known_verb():
     for kw, verb in vocab_es.KEYWORDS.items():
         assert verb in VERBS, f"keyword '{kw}' maps to unknown verb '{verb}'"
+
+
+def test_every_verb_has_help():
+    assert set(vocab_es.COMMAND_HELP) == set(VERBS), "every verb needs a COMMAND_HELP entry"
