@@ -49,3 +49,18 @@ def test_broken_effect_raises():
 def test_missing_file_raises():
     with pytest.raises(ContentError, match="not found"):
         load_campaign(FIX / "no_such_file.toml")
+
+
+def test_non_integer_stat_raises():
+    with pytest.raises(ContentError, match="must be an integer"):
+        load_campaign(FIX / "broken_stat.toml")
+
+
+def test_directory_path_raises():
+    with pytest.raises(ContentError):
+        load_campaign(ROOT / "content")   # a directory, not a file
+
+
+def test_duplicate_origin_id_raises():
+    with pytest.raises(ContentError, match="duplicate origin id"):
+        load_origins(FIX / "dup_origins")

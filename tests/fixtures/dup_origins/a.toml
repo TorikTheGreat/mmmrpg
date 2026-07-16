@@ -1,0 +1,11 @@
+# Two files in this dir declare the same origin id on purpose.
+[origin]
+id = "dup"
+name = "A"
+start = "s"
+
+[steps.s]
+prompt = "?"
+
+  [[steps.s.options]]
+  text = "x"

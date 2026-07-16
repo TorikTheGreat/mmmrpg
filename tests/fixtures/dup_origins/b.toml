@@ -1,0 +1,11 @@
+# Same origin id as a.toml — load_origins must reject the collision.
+[origin]
+id = "dup"
+name = "B"
+start = "s"
+
+[steps.s]
+prompt = "?"
+
+  [[steps.s.options]]
+  text = "y"

@@ -1,4 +1,4 @@
-"""Simulated transport + REPL — the Hito 2 test bench.
+"""Simulated transport + REPL — the engine's test bench.
 
 `SimTransport` implements the contract in memory: outgoing messages pile up
 in `outbox`, incoming ones are injected and drained with `receive()`. No game
@@ -25,6 +25,10 @@ DM_TARGET = "dm"  # reserved second token in the REPL meaning "send to the engin
 
 
 class SimTransport(Transport):
+    """In-memory Transport: outgoing messages accumulate in `outbox`,
+    incoming ones are injected with `inject()` and drained by `receive()`.
+    Used both by the REPL and by tests."""
+
     def __init__(self, dm_node: str = "DM") -> None:
         self.dm_node = dm_node
         self.outbox: list[Message] = []      # captured outgoing (tests / display)
@@ -58,25 +62,25 @@ def parse_line(line: str, *, dm_node: str = "DM") -> tuple:
     if not line:
         return ("noop", None)
 
-    if line in ("!help", "!h", "!?"):
+    parts = line.split(maxsplit=2)
+    head = parts[0]
+
+    if head in ("!help", "!h", "!?"):
         return ("help", None)
-    if line in ("!quit", "!q"):
+    if head in ("!quit", "!q"):
         return ("quit", None)
-    if line.startswith("!say"):
-        parts = line.split(maxsplit=2)
+    if head == "!say":
         if len(parts) < 3:
             return ("error", "usage: !say <channel> <text>")
         return ("say", parts[1], parts[2])
-    if line.startswith("!dm"):
-        parts = line.split(maxsplit=2)
+    if head == "!dm":
         if len(parts) < 3:
             return ("error", "usage: !dm <node> <text>")
         return ("dm", parts[1], parts[2])
-    if line.startswith("!"):
-        return ("error", f"unknown meta-command: {line.split()[0]}")
+    if head.startswith("!"):
+        return ("error", f"unknown meta-command: {head}")
 
     # player line: <node> <channel|dm> <text...>
-    parts = line.split(maxsplit=2)
     if len(parts) < 3:
         return ("error", "usage: <node> <channel|dm> <text>")
     node, target, text = parts
@@ -87,22 +91,24 @@ def parse_line(line: str, *, dm_node: str = "DM") -> tuple:
 
 # --- rendering ---------------------------------------------------------
 
-def format_incoming(m: Message) -> str:
+def _render(m: Message, arrow: str, dm_dest: str) -> str:
     if m.kind == "dm":
-        return f"  ← [DM] {m.sender} → engine: {m.text}"
-    return f"  ← [channel:{m.channel}] {m.sender}: {m.text}"
+        return f"  {arrow} [DM] {m.sender} → {dm_dest}: {m.text}"
+    return f"  {arrow} [channel:{m.channel}] {m.sender}: {m.text}"
+
+
+def format_incoming(m: Message) -> str:
+    return _render(m, "←", "engine")
 
 
 def format_outgoing(m: Message) -> str:
-    if m.kind == "dm":
-        return f"  → [DM] {m.sender} → {m.to}: {m.text}"
-    return f"  → [channel:{m.channel}] {m.sender}: {m.text}"
+    return _render(m, "→", m.to)
 
 
 # --- REPL --------------------------------------------------------------
 
 _BANNER = (
-    "MMMRPG — simulated transport (Hito 2, no game logic)\n"
+    "MMMRPG — simulated transport (no game logic)\n"
     "  <node> <channel> <text>   broadcast on a channel   (e.g. J1 plaza hola)\n"
     "  <node> dm <text>          DM to the engine         (e.g. J1 dm crear)\n"
     "  !say <channel> <text>     the engine broadcasts\n"
@@ -112,6 +118,8 @@ _BANNER = (
 
 
 def run_repl(transport: SimTransport | None = None) -> None:
+    """Read lines from stdin, route each through a SimTransport, and print
+    how it was routed. See the module docstring for the input syntax."""
     t = transport or SimTransport()
     print(_BANNER)
     while True:

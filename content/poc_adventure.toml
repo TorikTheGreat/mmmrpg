@@ -1,10 +1,10 @@
 # =====================================================================
-#  MMMRPG — Campaña de ejemplo del PoC: "La cripta del goblin"
+#  MMMRPG — Example PoC campaign: "La cripta del goblin"
 #
-#  Convención de nombres:
-#    - ids en snake_case minúscula  -> lo que referencia la máquina
-#    - name / title / description   -> texto para humanos
-#  El `to` de cada path y `start_node` referencian el id de un capítulo.
+#  Naming convention:
+#    - ids in lowercase snake_case  -> what the machine references
+#    - name / title / description   -> human-facing text
+#  Each path's `to` and `start_node` reference a chapter id.
 # =====================================================================
 
 [campaign]
@@ -13,7 +13,7 @@ description = "Un temible y horroroso goblin (?) está aterrorizando el pueblo. 
 start_node = "pueblo"
 
 # ---------------------------------------------------------------------
-#  Nodos de historia (grafo dirigido)
+#  Story nodes (directed graph)
 # ---------------------------------------------------------------------
 
 [chapters.pueblo]
@@ -23,7 +23,7 @@ locations = ["plaza", "tienda", "taberna"]
 
   [[chapters.pueblo.paths]]
   to = "dungeon"
-  conditions = ["party_moves.dungeon", "time_of_day.night"]   # lista = AND
+  conditions = ["party_moves.dungeon", "time_of_day.night"]   # a list means AND
 
   [[chapters.pueblo.paths]]
   to = "bosque"
@@ -51,7 +51,7 @@ locations = ["claro"]
   to = "derrota"
   conditions = ["narration.over"]
 
-# --- Nodos terminales (sin salidas) ---
+# --- Terminal nodes (no outgoing paths) ---
 
 [chapters.victoria]
 title = "Victoria"
@@ -66,9 +66,9 @@ terminal = true
 locations = []
 
 # ---------------------------------------------------------------------
-#  Ubicaciones (registro global; cada capítulo activa un subconjunto).
-#  El `channel` lógico se añadirá aquí cuando cerremos el mapeo
-#  ubicación -> canal (§5/§6).
+#  Locations (global registry; each chapter activates a subset).
+#  The logical `channel` will be added here once we settle the
+#  location -> channel mapping.
 # ---------------------------------------------------------------------
 
 [locations.plaza]
@@ -92,11 +92,11 @@ name = "Claro del bosque"
 description = "Lejos del deber. La vergüenza pesa más que la mochila."
 
 # ---------------------------------------------------------------------
-#  Valores de arranque del personaje (categoría 2: knobs de balance).
-#  Stats base compartidos por todos + un default de relleno para la
-#  descripción. `name` y la `description` real son datos de instancia:
-#  los aporta el jugador en la creación (runtime). `default_description`
-#  se usa SOLO si el jugador no escribe la suya.
+#  Character starting values (category 2: balance knobs).
+#  Base stats shared by everyone + a fallback for the description.
+#  `name` and the real `description` are instance data: the player
+#  provides them at creation (runtime). `default_description` is used
+#  ONLY if the player doesn't write their own.
 # ---------------------------------------------------------------------
 
 [character_start]
@@ -107,7 +107,7 @@ hit_chance = 70
 default_description = "No se dignó a describirse. Un misterio — o pereza."
 
 # ---------------------------------------------------------------------
-#  Tienda (atada a una ubicación)
+#  Shop (bound to a location)
 # ---------------------------------------------------------------------
 
 [shop]
@@ -126,7 +126,7 @@ location = "tienda"
   heal = 6
 
 # ---------------------------------------------------------------------
-#  Monstruos (lista; referenciados por id en las condiciones)
+#  Monsters (list; referenced by id in conditions)
 # ---------------------------------------------------------------------
 
 [[monsters]]

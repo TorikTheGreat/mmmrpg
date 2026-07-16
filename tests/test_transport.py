@@ -55,3 +55,9 @@ def test_parse_incomplete_is_error():
     assert tag == "error"
     tag2, _ = parse_line("!say plaza")        # missing text
     assert tag2 == "error"
+
+
+def test_parse_unknown_meta_command_is_error():
+    # a token that merely shares the '!say'/'!dm' prefix must not be misrouted
+    assert parse_line("!sayonara plaza hi")[0] == "error"
+    assert parse_line("!dmg J1 hello")[0] == "error"

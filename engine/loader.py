@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import tomllib
+from collections.abc import Callable
 from pathlib import Path
 
 from .errors import ContentError
@@ -32,14 +33,43 @@ def _read_toml(path) -> dict:
             return tomllib.load(f)
     except FileNotFoundError:
         raise ContentError(f"content file not found: {p}")
+    except OSError as e:
+        raise ContentError(f"cannot read content file {p}: {e}")
     except tomllib.TOMLDecodeError as e:
         raise ContentError(f"{p}: invalid TOML — {e}")
 
 
 def _require(d: dict, key: str, ctx: str):
+    """Return `d[key]`, or raise a ContentError naming the missing field."""
     if key not in d:
         raise ContentError(f"{ctx}: missing required field '{key}'")
     return d[key]
+
+
+def _as_int(value, key: str, ctx: str) -> int:
+    """Coerce a content value to int, or raise a readable ContentError."""
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        raise ContentError(f"{ctx}: field '{key}' must be an integer, got {value!r}")
+
+
+def _require_int(d: dict, key: str, ctx: str) -> int:
+    """Require `key` and coerce its value to int."""
+    return _as_int(_require(d, key, ctx), key, ctx)
+
+
+def _reachable(start: str, successors: Callable[[str], list[str]]) -> set[str]:
+    """Nodes reachable from `start`; `successors(node)` yields its out-neighbors."""
+    seen: set[str] = set()
+    frontier = [start]
+    while frontier:
+        n = frontier.pop()
+        if n in seen:
+            continue
+        seen.add(n)
+        frontier += successors(n)
+    return seen
 
 
 # --- Campaign ----------------------------------------------------------
@@ -73,10 +103,10 @@ def load_campaign(path) -> Campaign:
     cs = _require(raw, "character_start", ctx)
     csctx = f"{ctx} [character_start]"
     character_start = CharacterStart(
-        max_hp=int(_require(cs, "max_hp", csctx)),
-        gold=int(_require(cs, "gold", csctx)),
-        attack=int(_require(cs, "attack", csctx)),
-        hit_chance=int(_require(cs, "hit_chance", csctx)),
+        max_hp=_require_int(cs, "max_hp", csctx),
+        gold=_require_int(cs, "gold", csctx),
+        attack=_require_int(cs, "attack", csctx),
+        hit_chance=_require_int(cs, "hit_chance", csctx),
         default_description=cs.get("default_description", ""),
     )
 
@@ -89,7 +119,7 @@ def load_campaign(path) -> Campaign:
             props = {k: v for k, v in it.items() if k not in ("id", "name", "price")}
             items.append(ShopItem(
                 id=iid, name=it.get("name", iid),
-                price=int(_require(it, "price", f"{ctx} shop item '{iid}'")), props=props,
+                price=_require_int(it, "price", f"{ctx} shop item '{iid}'"), props=props,
             ))
         shop = Shop(location=_require(s, "location", f"{ctx} [shop]"), items=items)
 
@@ -99,8 +129,9 @@ def load_campaign(path) -> Campaign:
         mctx = f"{ctx} monster '{mid}'"
         monsters[mid] = Monster(
             id=mid, name=m.get("name", mid),
-            hp=int(_require(m, "hp", mctx)), damage=int(_require(m, "damage", mctx)),
-            hit_chance=int(_require(m, "hit_chance", mctx)), loot_gold=int(m.get("loot_gold", 0)),
+            hp=_require_int(m, "hp", mctx), damage=_require_int(m, "damage", mctx),
+            hit_chance=_require_int(m, "hit_chance", mctx),
+            loot_gold=_as_int(m.get("loot_gold", 0), "loot_gold", mctx),
             description=m.get("description", ""), locations=list(m.get("locations", [])),
         )
 
@@ -114,6 +145,9 @@ def load_campaign(path) -> Campaign:
 
 
 def _validate_campaign(c: Campaign, ctx: str) -> None:
+    """Check the story graph: the start node exists, every edge and location
+    reference resolves, all chapters are reachable, and the shop and monster
+    placements point at real locations."""
     ids = set(c.chapters)
     if c.start_node not in ids:
         raise ContentError(
@@ -129,14 +163,7 @@ def _validate_campaign(c: Campaign, ctx: str) -> None:
                 raise ContentError(
                     f"{ctx} [chapters.{cid}]: location '{loc}' is not in [locations]")
 
-    reachable: set[str] = set()
-    frontier = [c.start_node]
-    while frontier:
-        n = frontier.pop()
-        if n in reachable:
-            continue
-        reachable.add(n)
-        frontier += [p.to for p in c.chapters[n].paths]
+    reachable = _reachable(c.start_node, lambda n: [p.to for p in c.chapters[n].paths])
     orphans = sorted(ids - reachable)
     if orphans:
         raise ContentError(
@@ -162,11 +189,14 @@ def load_origins(directory) -> dict[str, Origin]:
         return origins
     for f in sorted(d.glob("*.toml")):
         o = load_origin(f)
+        if o.id in origins:
+            raise ContentError(f"duplicate origin id '{o.id}' in {f}")
         origins[o.id] = o
     return origins
 
 
 def load_origin(path) -> Origin:
+    """Load and validate a single origin file."""
     raw = _read_toml(path)
     ctx = str(path)
 
@@ -193,6 +223,9 @@ def load_origin(path) -> Origin:
 
 
 def _validate_origin(o: Origin, ctx: str) -> None:
+    """Check the origin's decision graph: the start step exists, every option
+    has a valid `next` (or none), effects act on known stats and are
+    well-formed, and all steps are reachable."""
     if o.start not in o.steps:
         raise ContentError(
             f"{ctx}: start '{o.start}' is not a step (available: {sorted(o.steps)})")
@@ -214,14 +247,7 @@ def _validate_origin(o: Origin, ctx: str) -> None:
                         f"{ctx} [steps.{sid}]: malformed effect '{stat}={e}' "
                         f"(use +2, -1, +1d4)")
 
-    reachable: set[str] = set()
-    frontier = [o.start]
-    while frontier:
-        n = frontier.pop()
-        if n in reachable:
-            continue
-        reachable.add(n)
-        frontier += [opt.next for opt in o.steps[n].options if opt.next]
+    reachable = _reachable(o.start, lambda n: [opt.next for opt in o.steps[n].options if opt.next])
     orphans = sorted(set(o.steps) - reachable)
     if orphans:
         raise ContentError(f"{ctx}: steps unreachable from '{o.start}': {orphans}")

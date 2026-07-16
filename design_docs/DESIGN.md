@@ -141,6 +141,7 @@ Cada nodo-de-historia **declara su propio conjunto de ubicaciones activas**. En 
   El núcleo de juego debe poder correr partidas enteras en la terminal (transporte simulado) antes de tocar hardware.
 - **Disciplina de arquitectura (mantiene barata la puerta a Rust y hace el motor testeable sin hardware):** separar limpiamente **lógica de juego** (reglas, estado, transiciones; Python puro, sin dependencias de la plataforma de malla) de **capa de transporte** (hablar con el nodo).
 - **Contenido de campaña en config files — TOML (decidido).** Parseo casi gratis (nativo en Python 3.11+ vía `tomllib`; en Rust vía `serde`). Convenciones fijadas: **ids en `snake_case` minúscula** para lo que referencia la máquina, y `name`/`title`/`description` para el texto humano; registro global de `[locations.*]` que cada capítulo activa por subconjunto; tienda y monstruos atados a ubicación. **Un archivo por origen** de personaje (`content/origins/<id>.toml`) para mantener plano el anidamiento — es el caso que activa el "formato híbrido" que se preveía aquí (diálogo ramificado). El loader **valida** al cargar (grafo conectado, ids existentes, efectos bien formados) y falla con mensaje claro. **La decisión de arquitectura más importante sigue siendo dibujar bien la frontera motor/contenido:** toda regla que un diseñador pudiera querer cambiar vive en config, no en el binario. Modelo de datos: §12.
+- **Idioma: código en inglés, texto player-facing localizable.** Identificadores, comentarios, docstrings, errores de contenido/dev y logs → **inglés** (proyecto open source). El contenido del juego (valores de los TOML) y la UI del jugador (keywords de comandos, ayuda, errores al jugador, narración) → **localizables**; hoy en español (playtests en Costa Rica). La capa localizable vive aparte (p. ej. `engine/vocab_es.py`), no mezclada con la lógica.
 - **Open source.** Elegir licencia desde el commit uno: MIT/Apache-2.0 (adopción) o copyleft/GPL (que las mejoras al motor vuelvan). Considerar licenciar el motor por separado de las campañas de ejemplo, para que la gente publique campañas bajo sus propios términos.
 
 ## 9. Prior art / posicionamiento
@@ -228,11 +229,11 @@ Cada hito tiene: **objetivo**, **pasos**, **listo cuando** (criterio verificable
 
 #### Hito 3 — Gramática de comandos y parser
 **Objetivo:** sintaxis compacta con prefijo, y parseo puro y testeable (§10).
-- [ ] Definir verbos del PoC: `crear`, `mirar`/contexto, `estado`/stats, `inventario`, `ir`, `comprar`, `atacar`, `ayuda`. Incluir los **comandos de consulta al DM** (contexto de historia, mapeo actual de canales).
-- [ ] **Enrutamiento por comando (público/privado, §5):** marcar cada verbo como canal (combate, `atacar`, movimiento) o DM (`crear`, `comprar`, `inventario`, `estado`, consultas).
-- [ ] Parser: texto → comando estructurado o error; función pura.
-- [ ] Formato de respuestas: cortas, telegráficas; marcado de la voz del DM.
-- **Listo cuando:** tests cubren cada verbo (válido + malformado) sin tocar estado de juego.
+- [x] Verbos del PoC (ids canónicos en inglés; keywords ES en `engine/vocab_es.py`): create, look, status, inventory, move, buy, attack, help.
+- [x] **Prefijo (§5):** en canal el comando lleva `!` (si no, es charla y se ignora); por DM el mensaje entero es comando (el `!` se tolera). Enrutamiento por verbo (DM / canal / any) en `VERBS`.
+- [x] Parser puro `parse_command(text, source)` (`engine/commands.py`) → `("command", Command) | ("chat" | "empty" | "error", …)`.
+- [~] Formato de respuestas (voz del DM, textos cortos): se define al generarlas, en el dispatcher (Hito 4).
+- **Listo cuando:** ✅ 11 tests de comandos (24 en total); demo `python -m engine.commands`.
 - **⛳ checkpoint:** revisar la gramática completa de un vistazo (es lo que el jugador teclea de verdad).
 
 #### Hito 4 — Núcleo del motor: despacho y comandos no-combate (primer jugable)

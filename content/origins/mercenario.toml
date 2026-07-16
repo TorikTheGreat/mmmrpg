@@ -1,18 +1,17 @@
 # =====================================================================
-#  MMMRPG — Origen de personaje: "Mercenario"
+#  MMMRPG — Character origin: "Mercenario"
 #
-#  Un origen es un pequeño GRAFO DE DECISIONES (mismo patrón que el
-#  grafo de historia, §6). Se entra por `start`; cada opción que elige
-#  el jugador aplica `effects` sobre los stats base de la campaña
-#  ([character_start]) y añade una línea de backstory. Una opción sin
-#  `next` termina la creación.
+#  An origin is a small DECISION GRAPH (same pattern as the story graph).
+#  It's entered at `start`; each option the player picks applies
+#  `effects` on top of the campaign base stats ([character_start]) and
+#  appends a backstory line. An option without `next` ends creation.
 #
-#  Gramática de un efecto:  "<signo><valor>"
-#    - valor entero:  "+2", "-1"
-#    - dado:          "+1d4"   (roll con el RNG SEMBRADO del personaje,
-#                               reproducible; ver §4/§7)
+#  Effect grammar:  "<sign><value>"
+#    - integer:  "+2", "-1"
+#    - die:      "+1d4"   (rolled with the character's SEEDED RNG,
+#                          reproducible)
 #
-#  Nota de medio: prompts y opciones cortos — se leen sobre LoRa.
+#  Medium note: keep prompts and options short — they're read over LoRa.
 # =====================================================================
 
 [origin]
@@ -43,7 +42,7 @@ prompt = "Un noble te ofrece oro por traicionar a tu capitán."
   text = "Aceptas el oro"
   lore = "El noble pagó. Tu capitán nunca lo supo."
   effects = { gold = "+10", hit_chance = "-5" }
-  # sin `next`: fin de la creación
+  # no `next`: ends creation
 
   [[steps.el_trato.options]]
   text = "Adviertes a tu capitán"

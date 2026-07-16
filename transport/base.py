@@ -1,7 +1,7 @@
 """Transport contract: the message envelope and the abstract interface.
 
-This is where DESIGN §8 draws the logic/transport boundary. The engine only
-knows this; nothing about Meshtastic leaks upward.
+This is where the logic/transport boundary is drawn. The engine only knows
+this; nothing about Meshtastic leaks upward.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ class Message:
     """A message, incoming or outgoing.
 
     - `kind == "channel"`: broadcast on a channel. `channel` is the location
-      (in this design a location *is* a channel, §5). `to` is None.
+      (in this design a location *is* a channel). `to` is None.
     - `kind == "dm"`: reliable direct message. `to` is the destination node;
       `channel` is None.
     """
@@ -28,7 +28,7 @@ class Message:
 
 
 class Transport(ABC):
-    """Minimal primitives the game logic uses (§8)."""
+    """Minimal primitives the game logic uses."""
 
     @abstractmethod
     def broadcast(self, location: str, text: str) -> None:

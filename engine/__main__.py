@@ -14,6 +14,8 @@ from .model import Campaign, Origin
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Load the campaign named on the command line, print a summary, and
+    return a process exit code (0 ok, 1 content error, 2 bad usage)."""
     argv = sys.argv[1:] if argv is None else argv
     if not argv:
         print("usage: python -m engine <campaign.toml>")
@@ -32,6 +34,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _print_summary(c: Campaign, origins: dict[str, Origin]) -> None:
+    """Print a human-readable overview of the loaded world."""
     print(f"Campaign: {c.name}")
     if c.description:
         print(f"  {c.description}")

@@ -1,0 +1,131 @@
+"""Command grammar and parser.
+
+Pure and testable: text (+ how it arrived) -> a structured `Command`, or a
+non-command result. No game state is touched here.
+
+Routing / prefix rule:
+  - A DM to the engine *is* a command: the whole text is parsed (a leading
+    `!` is tolerated and stripped).
+  - A channel message is a command only if it starts with the `!` prefix;
+    otherwise it's human chatter the engine ignores.
+
+Canonical verb ids are English; the keywords players type are localized in
+`vocab_es` (Spanish). When a guided flow is in progress (e.g. character
+creation), the dispatcher routes the player's text to that flow instead of
+calling this parser.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from . import vocab_es as vocab
+
+# Canonical verb ids.
+CREATE = "create"
+LOOK = "look"
+STATUS = "status"
+INVENTORY = "inventory"
+MOVE = "move"
+BUY = "buy"
+ATTACK = "attack"
+HELP = "help"
+
+# Expected route of a command (enforced later by the dispatcher).
+CHANNEL = "channel"
+DM = "dm"
+ANY = "any"
+
+DEFAULT_PREFIX = "!"
+
+
+@dataclass(frozen=True)
+class VerbSpec:
+    """How a verb behaves: its expected route (channel / DM / any) and how
+    many positional arguments it requires."""
+    route: str
+    min_args: int = 0
+
+
+VERBS: dict[str, VerbSpec] = {
+    CREATE:    VerbSpec(DM, min_args=1),
+    LOOK:      VerbSpec(DM),
+    STATUS:    VerbSpec(DM),
+    INVENTORY: VerbSpec(DM),
+    MOVE:      VerbSpec(ANY, min_args=1),
+    BUY:       VerbSpec(DM, min_args=1),
+    ATTACK:    VerbSpec(CHANNEL, min_args=1),
+    HELP:      VerbSpec(ANY),
+}
+
+
+@dataclass
+class Command:
+    """A parsed player command, ready for the dispatcher."""
+    verb: str                                # canonical id (English)
+    args: list[str] = field(default_factory=list)   # whitespace-split arguments
+    arg_text: str = ""                       # raw remainder (for free text, e.g. a name)
+    route: str = ANY                         # expected route of this verb
+
+
+def parse_command(text: str, *, source: str, prefix: str = DEFAULT_PREFIX) -> tuple:
+    """Parse an incoming message into a command.
+
+    `source` is the message kind: "channel" or "dm" (matches Message.kind).
+    Returns a tagged tuple:
+      ("command", Command) | ("chat", None) | ("empty", None) | ("error", msg)
+    """
+    text = (text or "").strip()
+    if not text:
+        return ("empty", None)
+
+    if source == CHANNEL:
+        if not text.startswith(prefix):
+            return ("chat", None)               # human chatter — engine ignores
+        text = text[len(prefix):].strip()
+    elif text.startswith(prefix):
+        # dm: the whole message is a command; tolerate a leading prefix
+        text = text[len(prefix):].strip()
+
+    if not text:                                # bare prefix, on channel or DM
+        return ("error", vocab.EMPTY_AFTER_PREFIX)
+
+    parts = text.split()
+    keyword = parts[0].lower()
+    verb = vocab.KEYWORDS.get(keyword)
+    if verb is None:
+        return ("error", vocab.UNKNOWN.format(kw=keyword))
+
+    spec = VERBS[verb]
+    args = parts[1:]
+    arg_text = text[len(parts[0]):].strip()
+    if len(args) < spec.min_args:
+        return ("error", vocab.USAGE.get(verb, f"usage: {verb}"))
+
+    return ("command", Command(verb=verb, args=args, arg_text=arg_text, route=spec.route))
+
+
+# --- tiny demo: `python -m engine.commands` ---------------------------
+
+def _demo() -> None:
+    samples = [
+        ("channel", "hola, alguien va al dungeon?"),
+        ("channel", "!atacar goblin"),
+        ("channel", "atacar goblin"),
+        ("dm", "comprar espada_corta"),
+        ("dm", "crear Grognak el Terrible"),
+        ("dm", "inv"),
+        ("dm", "comprar"),
+        ("dm", "volar"),
+    ]
+    for source, text in samples:
+        tag, payload = parse_command(text, source=source)
+        origin = f"[{source}] {text!r}"
+        if tag == "command":
+            print(f"{origin:44} -> {tag}: {payload.verb} args={payload.args} route={payload.route}")
+        else:
+            print(f"{origin:44} -> {tag}: {payload if payload else ''}")
+
+
+if __name__ == "__main__":
+    _demo()
