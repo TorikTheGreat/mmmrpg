@@ -66,6 +66,7 @@ class Command:
     args: list[str] = field(default_factory=list)   # whitespace-split arguments
     arg_text: str = ""                       # raw remainder (for free text, e.g. a name)
     route: str = ANY                         # expected route of this verb
+    keyword: str = ""                        # the keyword the player actually typed (localized)
 
 
 def parse_command(text: str, *, source: str, prefix: str = DEFAULT_PREFIX) -> tuple:
@@ -102,7 +103,8 @@ def parse_command(text: str, *, source: str, prefix: str = DEFAULT_PREFIX) -> tu
     if len(args) < spec.min_args:
         return ("error", vocab.USAGE.get(verb, f"usage: {verb}"))
 
-    return ("command", Command(verb=verb, args=args, arg_text=arg_text, route=spec.route))
+    return ("command", Command(verb=verb, args=args, arg_text=arg_text,
+                               route=spec.route, keyword=keyword))
 
 
 # --- tiny demo: `python -m engine.commands` ---------------------------

@@ -33,3 +33,14 @@ USAGE = {
     "buy": "uso: comprar <objeto>",
     "attack": "uso: !atacar <objetivo>",
 }
+
+# --- Dispatcher / gameplay messages ---
+NO_CHARACTER = "aún no tienes personaje. Escribe «crear <nombre>» para empezar."
+NOT_IMPLEMENTED = "«{verb}» todavía no está disponible."
+STATUS = "{name} — PV {hp}/{max_hp} · ATQ {attack} · PREC {hit_chance}% · Oro {gold}"
+LOOK_HERE = "Contigo aquí: {who}."
+LOOK_ALONE = "Estás solo aquí."
+HELP = (
+    "Comandos: mirar · estado · inventario · comprar <objeto> · ir <lugar> · "
+    "!atacar <objetivo> (en canal). Sin personaje: «crear <nombre>»."
+)
