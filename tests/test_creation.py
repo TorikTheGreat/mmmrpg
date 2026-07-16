@@ -1,0 +1,101 @@
+from pathlib import Path
+
+from engine.dispatch import handle_message
+from engine.loader import load_campaign, load_origins
+from engine.state import WorldState
+from transport.base import Message
+
+ROOT = Path(__file__).resolve().parent.parent
+CONTENT = ROOT / "content"
+
+
+def _fresh_world(world_seed=0):
+    campaign = load_campaign(CONTENT / "poc_adventure.toml")
+    origins = load_origins(CONTENT / "origins")
+    return WorldState.new(campaign, origins, world_seed=world_seed)
+
+
+def _dm(world, node, text):
+    return handle_message(world, Message(node, "dm", None, "DM", text))
+
+
+def _create_mercenario(world, node="J1", name="Grognak", desc="-"):
+    """Walk the full guided flow: name -> desc -> mercenario -> two choices."""
+    _dm(world, node, f"crear {name}")   # -> ask description
+    _dm(world, node, desc)              # -> list origins
+    _dm(world, node, "2")               # origins sorted: 1) clero  2) mercenario
+    _dm(world, node, "1")               # primera_sangre: fight to the end
+    return _dm(world, node, "1")        # el_trato: take the gold (ends creation)
+
+
+# --- the happy path ----------------------------------------------------
+
+def test_full_creation_births_a_character():
+    w = _fresh_world()
+    replies = _create_mercenario(w)
+    assert "J1" not in w.pending          # creation finished
+    c = w.characters["J1"]
+    assert c.name == "Grognak"
+    assert c.origin == "mercenario"
+    assert c.location == "plaza"          # first location of the start chapter
+    assert c.hp == c.max_hp               # born at full hp
+    assert len(c.backstory) == 2          # one lore line per choice
+    assert any("PV" in r.text for r in replies)   # final stats were reported
+
+
+def test_creation_applies_effects_from_the_seed():
+    w = _fresh_world()
+    _create_mercenario(w)
+    c = w.characters["J1"]
+    # base 3 +2 (fight) = 5 attack; base 15 +10 (gold) = 25 gold; hit 70 -5 = 65
+    assert c.attack == 5 and c.gold == 25 and c.hit_chance == 65
+    assert 21 <= c.max_hp <= 24           # base 20 + 1d4
+
+
+def test_creation_is_reproducible_for_a_world_seed():
+    a, b = _fresh_world(world_seed=7), _fresh_world(world_seed=7)
+    _create_mercenario(a)
+    _create_mercenario(b)
+    ca, cb = a.characters["J1"], b.characters["J1"]
+    assert (ca.max_hp, ca.attack, ca.gold, ca.hit_chance) == \
+           (cb.max_hp, cb.attack, cb.gold, cb.hit_chance)
+
+
+# --- description & branching -------------------------------------------
+
+def test_player_description_is_captured():
+    w = _fresh_world()
+    _dm(w, "J1", "crear Grim")
+    _dm(w, "J1", "Un bruto con un corazón secreto")
+    _dm(w, "J1", "2")
+    _dm(w, "J1", "1")
+    _dm(w, "J1", "1")
+    assert w.characters["J1"].description == "Un bruto con un corazón secreto"
+
+
+# --- guards ------------------------------------------------------------
+
+def test_dm_during_creation_is_not_a_command():
+    w = _fresh_world()
+    _dm(w, "J1", "crear Grognak")
+    _dm(w, "J1", "-")                    # now at choose_origin
+    replies = _dm(w, "J1", "estado")     # not a digit -> treated as an answer, not `status`
+    assert "J1" in w.pending             # still creating
+    assert replies and "número" in replies[0].text.lower()
+
+
+def test_invalid_origin_choice_reprompts():
+    w = _fresh_world()
+    _dm(w, "J1", "crear Grognak")
+    _dm(w, "J1", "-")
+    replies = _dm(w, "J1", "9")          # out of range
+    assert "J1" in w.pending
+    assert replies and "número" in replies[0].text.lower()
+
+
+def test_cannot_create_twice():
+    w = _fresh_world()
+    _create_mercenario(w)
+    replies = _dm(w, "J1", "crear Otro")
+    assert "ya tienes" in replies[0].text.lower()
+    assert w.characters["J1"].name == "Grognak"   # unchanged

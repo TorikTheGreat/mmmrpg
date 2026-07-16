@@ -21,7 +21,7 @@ from transport.sim import SimTransport, format_incoming, format_outgoing, parse_
 
 from . import dispatch
 from .errors import ContentError
-from .loader import load_campaign
+from .loader import load_campaign, load_origins
 from .state import WorldState, new_character
 
 _BANNER = (
@@ -38,12 +38,14 @@ def main(argv: list[str] | None = None) -> int:
     if not argv:
         print("usage: python -m engine.play <campaign.toml>")
         return 2
+    path = Path(argv[0])
     try:
-        campaign = load_campaign(Path(argv[0]))
+        campaign = load_campaign(path)
+        origins = load_origins(path.parent / "origins")
     except ContentError as e:
         print(f"content error: {e}")
         return 1
-    _repl(WorldState.new(campaign), SimTransport())
+    _repl(WorldState.new(campaign, origins), SimTransport())
     return 0
 
 

@@ -16,26 +16,23 @@ Two cross-cutting rules live here:
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
 
 from transport.base import Message
 
-from . import commands
+from . import commands, creation
 from . import vocab_es as vocab
 from .commands import Command
+from .reply import Reply
 from .state import Character, WorldState
-
-
-@dataclass
-class Reply:
-    """An outbound message the dispatcher wants the transport to send."""
-    kind: str      # "channel" | "dm"
-    target: str    # channel (location) for "channel", node id for "dm"
-    text: str
 
 
 def handle_message(world: WorldState, msg: Message) -> list[Reply]:
     """Process one incoming message and return the replies to send."""
+    # A DM from a player mid-creation is an answer to the guided flow,
+    # not a command.
+    if msg.kind == "dm" and msg.sender in world.pending:
+        return creation.advance_creation(world, msg.sender, msg.text)
+
     tag, payload = commands.parse_command(msg.text, source=msg.kind)
     if tag in ("chat", "empty", "noop"):
         return []                              # not a command — ignore
@@ -59,8 +56,7 @@ def _dispatch(world: WorldState, msg: Message, cmd: Command) -> list[Reply]:
     if cmd.verb == commands.HELP:
         return [_reply_to_sender(msg, vocab.HELP)]
     if cmd.verb == commands.CREATE:
-        # Guided creation is implemented in a later step.
-        return [Reply("dm", node, vocab.NOT_IMPLEMENTED.format(verb="crear"))]
+        return creation.start_creation(world, node, cmd.arg_text)
 
     if char is None:
         return [Reply("dm", node, vocab.NO_CHARACTER)]

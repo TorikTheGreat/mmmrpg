@@ -44,3 +44,12 @@ HELP = (
     "Comandos: mirar · estado · inventario · comprar <objeto> · ir <lugar> · "
     "!atacar <objetivo> (en canal). Sin personaje: «crear <nombre>»."
 )
+
+# --- Character creation ---
+STAT_LABELS = {"max_hp": "PV máx", "gold": "Oro", "attack": "ATQ", "hit_chance": "PREC"}
+ALREADY_HAS_CHARACTER = "ya tienes un personaje: {name}."
+ASK_DESCRIPTION = "Creando a {name}. Descríbelo en una línea, o «-» para omitir."
+CHOOSE_ORIGIN = "Elige tu origen:\n{options}"
+INVALID_CHOICE = "Elige un número de la lista."
+CHOICE_MADE = "{lore}  ({effects})"
+BORN_SUFFIX = "Naces en {location}."

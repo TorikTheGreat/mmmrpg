@@ -126,7 +126,7 @@ Cada nodo-de-historia **declara su propio conjunto de ubicaciones activas**. En 
 - **Nodo-DM portátil autónomo:** SBC de bajo consumo + baterías (p. ej. 18650) + panel solar, transportable.
 - **Elegir SBC por vatios, no por CPU** (sobra cómputo). Candidatos: Raspberry Pi Zero 2 W (cómodo, familiar) o placas más frugales (Luckfox / Milk-V Duo; más autonomía, entorno más espartano). *Consumos a verificar contra specs actuales antes de comprar.*
 - **Solar:** el punto delicado es el buffer y la protección (cargador/BMS con MPPT, protección de sobredescarga, batería para noches/nublados si semipermanente). Patrón simple para sesiones móviles: cargar en casa, usar el panel para extender.
-- **Persistencia transaccional obligatoria:** un nodo solar se quedará sin batería o reiniciará en el campo. Escribir estado a disco de forma transaccional (flush tras cada transición, o SQLite) para que un corte no corrompa inventarios ni pierda la sesión. Trivial dado que el estado es pequeño y estructurado.
+- **Persistencia transaccional obligatoria:** un nodo solar se quedará sin batería o reiniciará en el campo. Escribir estado a disco de forma transaccional (flush tras cada transición, o SQLite) para que un corte no corrompa inventarios ni pierda la sesión. Trivial dado que el estado es pequeño y estructurado. Mecanismo: abstracción `Store` (ver §12); en el PoC, snapshot JSON atómico; SQLite para producción.
 - **Ajustes de red para sesiones densas** (casa/oficina/convención): bajar hop limit (default 3) a 1 (o 0 directo) porque los nodos se oyen de cerca; preset rápido (MediumFast/ShortFast) que reduce tiempo de aire a costa de alcance innecesario en interiores. *Verificar comportamiento de hop limit 0/1 con la versión de firmware usada.*
 
 
@@ -305,6 +305,13 @@ Ocupación por ubicación (quién está dónde — base de la presencia-como-aut
 
 ### Contenido (config)
 Campaña (`content/poc_adventure.toml`): capítulos/grafo, `[locations.*]`, `[character_start]`, `[shop]`, `[[monsters]]`. Orígenes de personaje, uno por archivo (`content/origins/<id>.toml`, §13). Convenciones e ids: §8.
+
+### Persistencia (estado de runtime → `Store`)
+El estado de runtime se persiste detrás de una abstracción **`Store`** (mismo patrón que el transporte: interfaz + backend intercambiable); la lógica de juego nunca habla con el almacenamiento directamente — trabaja sobre `WorldState` en memoria, y el `Store` carga al arrancar y guarda tras cada transición.
+
+- **Qué se persiste:** solo runtime (personajes, capítulo actual, interacciones pendientes, y más adelante estado de turno / stock de tienda). El **contenido** (campaña, orígenes) vive en los TOML y se recarga al bootear — no se guarda.
+- **Backend del PoC:** snapshot **JSON atómico** (escritura a temporal + `os.replace`). Un único escritor (el nodo-DM), estado pequeño y estructurado → suficiente, y legible/editable a ojo. **SQLite** queda documentado como backend de producción, enchufable tras la misma interfaz cuando el nodo salga al campo.
+- **Portabilidad (objetivo de diseño):** una partida guardada es un archivo portable. El save es **relativo al contenido** (referencia capítulos/objetos/orígenes por id) y lleva el identificador de la campaña a la que pertenece; al cargar se valida contra el contenido para no mezclar. Portar una partida = llevar el bundle de contenido (TOML) + el save. Esto habilita continuar en otro nodo, descargar campañas ya empezadas, y **one-shots** con un save inicial escrito a mano (todo definido de antemano).
 
 ## 13. Creación de personaje
 

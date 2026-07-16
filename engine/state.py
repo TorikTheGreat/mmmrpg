@@ -13,7 +13,7 @@ import random
 import re
 from dataclasses import dataclass, field
 
-from .model import Campaign, CharacterStart
+from .model import Campaign, CharacterStart, Origin
 
 # Stats an effect may act on (must match the loader's validation set).
 STATS = ("max_hp", "gold", "attack", "hit_chance")
@@ -111,20 +111,57 @@ def apply_effects(character: Character, effects: dict[str, str], rng: random.Ran
         setattr(character, stat, getattr(character, stat) + roll_effect(effects[stat], rng))
 
 
+# --- Pending interactions ---------------------------------------------
+
+@dataclass
+class PendingCreation:
+    """A character being built through the guided origin flow.
+
+    Only serializable data is kept — no live RNG. The rolls are replayed
+    from `seed` over the chosen options' `effects` when creation finalizes,
+    so the whole character is reproducible from the seed and the choices.
+    """
+    name: str
+    seed: int
+    stage: str = "describe"        # describe -> choose_origin -> step -> (finalize)
+    description: str = ""
+    origin: str | None = None
+    step: str | None = None
+    effects: list[dict] = field(default_factory=list)   # chosen options' effects, in order
+    backstory: list[str] = field(default_factory=list)  # chosen options' lore, in order
+
+
 # --- World state -------------------------------------------------------
 
 @dataclass
 class WorldState:
-    """The mutable state of a running game: the loaded campaign, the
-    characters in play (keyed by their node id), and the current chapter."""
+    """The mutable state of a running game: the content it runs on (campaign
+    + origins), the characters in play (keyed by their node id), the current
+    chapter, and any in-progress guided interactions.
+
+    `world_seed` + `seed_counter` deterministically mint a fresh per-character
+    creation seed, so a whole session is reproducible from the world seed.
+    """
     campaign: Campaign
     current_chapter: str
     characters: dict[str, Character] = field(default_factory=dict)
+    origins: dict[str, Origin] = field(default_factory=dict)
+    pending: dict[str, PendingCreation] = field(default_factory=dict)
+    world_seed: int = 0
+    seed_counter: int = 0
 
     @classmethod
-    def new(cls, campaign: Campaign) -> "WorldState":
+    def new(cls, campaign: Campaign, origins: dict[str, Origin] | None = None,
+            *, world_seed: int = 0) -> "WorldState":
         """Start a fresh game at the campaign's start node."""
-        return cls(campaign=campaign, current_chapter=campaign.start_node)
+        return cls(campaign=campaign, current_chapter=campaign.start_node,
+                   origins=origins or {}, world_seed=world_seed)
+
+    def next_seed(self) -> int:
+        """Mint a fresh, deterministic per-character creation seed."""
+        seed = random.Random(f"{self.world_seed}:{self.seed_counter}").randrange(2 ** 31)
+        self.seed_counter += 1
+        return seed
 
     def occupants(self, location: str) -> list[Character]:
         """Characters currently present in a location."""
