@@ -52,20 +52,29 @@ def _dispatch(world: WorldState, msg: Message, cmd: Command) -> list[Reply]:
     node = msg.sender
     char = world.characters.get(node)
 
-    # A verb must arrive on its expected medium (channel vs DM).
-    if not _route_ok(cmd.route, msg.kind):
-        return _wrong_medium(world, msg, cmd)
-
-    # Commands allowed before you have a character.
+    # Help is always available, on any medium.
     if cmd.verb == commands.HELP:
         return _handle_help(msg, cmd)
-    if cmd.verb == commands.CREATE:
-        return creation.start_creation(world, node, cmd.arg_text)
 
+    # Onboarding takes priority over route enforcement: someone without a
+    # character is either creating one or being pointed at `crear`.
     if char is None:
-        # Answer someone who DMed us; ignore anonymous channel commands so a
-        # bystander never gets an unsolicited DM.
+        if cmd.verb == commands.CREATE:
+            if msg.kind == "dm":
+                return creation.start_creation(world, node, cmd.arg_text)
+            # `!crear` on a channel: nudge them to do it privately.
+            return [Reply("dm", node, vocab.USE_BY_DM.format(verb=cmd.keyword))]
+        # Any other verb without a character: prompt on DM, ignore on a channel
+        # (so a bystander never gets an unsolicited DM).
         return [Reply("dm", node, vocab.NO_CHARACTER)] if msg.kind == "dm" else []
+
+    # From here the sender has a character.
+    if cmd.verb == commands.CREATE:
+        return [_reply_to_sender(msg, vocab.ALREADY_HAS_CHARACTER.format(name=char.name))]
+
+    # A verb must arrive on its expected medium (channel vs DM).
+    if not _route_ok(cmd.route, msg.kind):
+        return _wrong_medium(msg, cmd)
 
     # Presence as authorization: acting on a channel requires being there.
     if msg.kind == "channel" and char.location != msg.channel:
@@ -73,7 +82,7 @@ def _dispatch(world: WorldState, msg: Message, cmd: Command) -> list[Reply]:
 
     handler = _HANDLERS.get(cmd.verb)
     if handler is None:
-        return [Reply("dm", node, vocab.NOT_IMPLEMENTED.format(verb=cmd.keyword))]
+        return [_reply_to_sender(msg, vocab.NOT_IMPLEMENTED.format(verb=cmd.keyword))]
     return handler(world, node, char, cmd)
 
 
@@ -82,15 +91,12 @@ def _route_ok(route: str, kind: str) -> bool:
     return route == commands.ANY or route == kind
 
 
-def _wrong_medium(world: WorldState, msg: Message, cmd: Command) -> list[Reply]:
-    """Nudge the sender to the right medium — but never DM an anonymous bystander."""
-    node = msg.sender
+def _wrong_medium(msg: Message, cmd: Command) -> list[Reply]:
+    """Privately nudge a player to the right medium for a command."""
     if cmd.route == commands.CHANNEL:       # arrived by DM, belongs on a channel
-        return [Reply("dm", node, vocab.USE_ON_CHANNEL.format(verb=cmd.keyword))]
+        return [Reply("dm", msg.sender, vocab.USE_ON_CHANNEL.format(verb=cmd.keyword))]
     # cmd.route == DM: arrived on a channel, belongs in a DM
-    if node in world.characters:
-        return [Reply("dm", node, vocab.USE_BY_DM.format(verb=cmd.keyword))]
-    return []
+    return [Reply("dm", msg.sender, vocab.USE_BY_DM.format(verb=cmd.keyword))]
 
 
 def _handle_help(msg: Message, cmd: Command) -> list[Reply]:
@@ -119,7 +125,49 @@ def _handle_look(world: WorldState, node: str, char: Character, cmd: Command) ->
 def _handle_inventory(world: WorldState, node: str, char: Character, cmd: Command) -> list[Reply]:
     if not char.inventory:
         return [Reply("dm", node, vocab.INVENTORY_EMPTY)]
-    return [Reply("dm", node, vocab.INVENTORY.format(items=", ".join(char.inventory)))]
+    names = ", ".join(render.item_names(world, char.inventory))
+    return [Reply("dm", node, vocab.INVENTORY.format(items=names))]
+
+
+def _handle_buy(world: WorldState, node: str, char: Character, cmd: Command) -> list[Reply]:
+    shop = world.campaign.shop
+    if shop is None or char.location != shop.location:
+        return [Reply("dm", node, vocab.BUY_NO_SHOP_HERE)]
+    item = shop.by_id().get(cmd.args[0])
+    if item is None:
+        return [Reply("dm", node, vocab.BUY_NO_ITEM.format(item=cmd.args[0]))]
+    if item.stock is not None and world.shop_stock.get(item.id, 0) <= 0:
+        return [Reply("dm", node, vocab.BUY_NO_STOCK.format(item=item.name))]
+    if char.gold < item.price:
+        return [Reply("dm", node, vocab.BUY_NO_GOLD.format(
+            item=item.name, price=item.price, gold=char.gold))]
+
+    char.gold -= item.price
+    char.inventory.append(item.id)
+    if item.stock is not None:
+        world.shop_stock[item.id] -= 1
+    return [Reply("dm", node, vocab.BUY_OK.format(item=item.name, price=item.price, gold=char.gold))]
+
+
+def _handle_attack(world: WorldState, node: str, char: Character, cmd: Command) -> list[Reply]:
+    loc = char.location   # attack is channel-route + presence-checked: loc == the channel
+    monster = world.monsters.get(cmd.args[0])
+    if monster is None or not monster.alive or monster.location != loc:
+        return [Reply("channel", loc, vocab.ATTACK_NO_TARGET.format(target=cmd.args[0]))]
+
+    if world.combat_roll(100) > char.hit_chance:
+        return [Reply("channel", loc, vocab.ATTACK_MISS.format(attacker=char.name, target=monster.name))]
+
+    monster.hp = max(0, monster.hp - char.attack)
+    replies = [Reply("channel", loc, vocab.ATTACK_HIT.format(
+        attacker=char.name, target=monster.name, damage=char.attack))]
+    if not monster.alive:
+        replies.append(Reply("channel", loc, vocab.MONSTER_DOWN.format(target=monster.name)))
+        if monster.loot_gold:
+            char.gold += monster.loot_gold
+            replies.append(Reply("channel", loc, vocab.LOOT.format(
+                attacker=char.name, loot=monster.loot_gold)))
+    return replies
 
 
 def _handle_move(world: WorldState, node: str, char: Character, cmd: Command) -> list[Reply]:
@@ -147,6 +195,8 @@ _HANDLERS: dict[str, Handler] = {
     commands.LOOK: _handle_look,
     commands.INVENTORY: _handle_inventory,
     commands.MOVE: _handle_move,
+    commands.BUY: _handle_buy,
+    commands.ATTACK: _handle_attack,
 }
 
 

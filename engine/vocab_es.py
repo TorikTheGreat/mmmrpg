@@ -82,3 +82,18 @@ CANT_GO = "No puedes ir a «{place}». Aquí puedes ir a: {options}."
 ALREADY_HERE = "Ya estás en {place}."
 LEAVES = "{name} se marcha."
 ARRIVES = "{name} llega."
+
+# --- Shop ---
+SHOP_HEADER = "En venta:"
+BUY_OK = "Compras {item} por {price}o. Te quedan {gold}o."
+BUY_NO_SHOP_HERE = "aquí no hay tienda."
+BUY_NO_ITEM = "no existe «{item}» en la tienda."
+BUY_NO_STOCK = "«{item}» está agotado."
+BUY_NO_GOLD = "no te alcanza: «{item}» cuesta {price}o y tienes {gold}o."
+
+# --- Combat ---
+ATTACK_NO_TARGET = "no hay «{target}» aquí."
+ATTACK_MISS = "{attacker} falla contra {target}."
+ATTACK_HIT = "{attacker} golpea a {target} por {damage}."
+MONSTER_DOWN = "{target} cae."
+LOOT = "{attacker} recoge {loot} de oro."

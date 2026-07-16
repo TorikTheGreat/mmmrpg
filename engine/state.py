@@ -128,6 +128,23 @@ class PendingCreation:
     backstory: list[str] = field(default_factory=list)  # chosen options' lore, in order
 
 
+@dataclass
+class MonsterInstance:
+    """A monster in play: its live hp and location, plus the combat stats
+    copied from its definition."""
+    id: str
+    name: str
+    hp: int
+    location: str
+    damage: int
+    hit_chance: int
+    loot_gold: int
+
+    @property
+    def alive(self) -> bool:
+        return self.hp > 0
+
+
 # --- World state -------------------------------------------------------
 
 @dataclass
@@ -144,15 +161,35 @@ class WorldState:
     characters: dict[str, Character] = field(default_factory=dict)
     origins: dict[str, Origin] = field(default_factory=dict)
     pending: dict[str, PendingCreation] = field(default_factory=dict)
+    shop_stock: dict[str, int] = field(default_factory=dict)      # live count of finite-stock items
+    monsters: dict[str, MonsterInstance] = field(default_factory=dict)   # monsters in play
     world_seed: int = 0
     seed_counter: int = 0
+    combat_counter: int = 0
 
     @classmethod
     def new(cls, campaign: Campaign, origins: dict[str, Origin] | None = None,
             *, world_seed: int = 0) -> "WorldState":
         """Start a fresh game at the campaign's start node."""
+        stock: dict[str, int] = {}
+        if campaign.shop:
+            stock = {it.id: it.stock for it in campaign.shop.items if it.stock is not None}
+        monsters = {
+            m.id: MonsterInstance(
+                id=m.id, name=m.name, hp=m.hp,
+                location=(m.locations[0] if m.locations else ""),
+                damage=m.damage, hit_chance=m.hit_chance, loot_gold=m.loot_gold)
+            for m in campaign.monsters.values()
+        }
         return cls(campaign=campaign, current_chapter=campaign.start_node,
-                   origins=origins or {}, world_seed=world_seed)
+                   origins=origins or {}, shop_stock=stock, monsters=monsters,
+                   world_seed=world_seed)
+
+    def combat_roll(self, sides: int) -> int:
+        """A deterministic combat die roll (1..sides), advancing the combat stream."""
+        r = random.Random(f"{self.world_seed}:combat:{self.combat_counter}").randint(1, sides)
+        self.combat_counter += 1
+        return r
 
     def next_seed(self) -> int:
         """Mint a fresh, deterministic per-character creation seed."""

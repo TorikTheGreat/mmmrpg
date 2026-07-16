@@ -60,9 +60,9 @@ def test_channel_command_ignored_when_not_present():
 
 def test_channel_command_passes_presence_when_present():
     w, _ = _world_with_char(location="plaza")
-    # present in plaza; attack isn't implemented yet -> a "not available" DM
+    # present in plaza; attack isn't implemented yet -> "not available" ON THE CHANNEL
     replies = handle_message(w, _msg("J1", "channel", "plaza", "!atacar goblin"))
-    assert replies and replies[0].kind == "dm"
+    assert replies and replies[0].kind == "channel" and replies[0].target == "plaza"
 
 
 # --- no character yet --------------------------------------------------
@@ -118,7 +118,7 @@ def test_inventory_lists_items():
     w, c = _world_with_char()
     c.inventory = ["espada_corta"]
     replies = handle_message(w, _msg("J1", "dm", None, "inventario"))
-    assert "espada_corta" in replies[0].text
+    assert "Espada corta" in replies[0].text   # resolved to the display name
 
 
 # --- movement ----------------------------------------------------------
@@ -165,3 +165,17 @@ def test_bystander_channel_command_gets_no_dm():
     w = WorldState.new(load_campaign(CAMPAIGN))            # J9 has no character
     replies = handle_message(w, _msg("J9", "channel", "plaza", "!mirar"))
     assert replies == []                                   # no unsolicited DM
+
+
+# --- onboarding takes priority over route enforcement ------------------
+
+def test_create_on_channel_without_character_nudges_dm():
+    w = WorldState.new(load_campaign(CAMPAIGN))
+    replies = handle_message(w, _msg("J9", "channel", "plaza", "!crear Grognak"))
+    assert replies and replies[0].kind == "dm" and "privado" in replies[0].text.lower()
+
+
+def test_channel_verb_by_dm_without_character_prompts_create():
+    w = WorldState.new(load_campaign(CAMPAIGN))
+    replies = handle_message(w, _msg("J9", "dm", None, "atacar goblin"))
+    assert replies and "crear" in replies[0].text.lower()   # onboarding, not medium advice

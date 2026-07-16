@@ -246,9 +246,10 @@ Cada hito tiene: **objetivo**, **pasos**, **listo cuando** (criterio verificable
 
 #### Hito 5 — Tienda y economía
 **Objetivo:** slice vertical de compra (está explícito en el alcance).
-- [ ] Estado de tienda (stock, precios) desde config; oro del personaje.
-- [ ] `comprar`: valida oro y stock, transfiere objeto al inventario, descuenta oro; errores legibles (sin oro / sin stock / objeto inexistente).
-- **Listo cuando:** compro un arma en la tienda, aparece en inventario y el oro baja; casos de error dan mensaje corto.
+- [x] Estado de tienda: stock inicial en config (`ShopItem.stock`, None = ilimitado), stock vivo en `WorldState.shop_stock`; oro del personaje.
+- [x] `comprar` (`_handle_buy`): exige estar en la ubicación de la tienda; valida objeto/stock/oro; añade al inventario y descuenta oro y stock; errores legibles.
+- [x] La tienda se ve con `mirar` (wares con id/precio/stock); el inventario muestra nombres.
+- **Listo cuando:** ✅ compro en la tienda, aparece en inventario y baja el oro; agotado / sin oro / objeto inexistente dan mensaje corto. 8 tests (77 total).
 - **⛳ checkpoint:** revisar economía y textos antes de meter combate.
 
 #### Hito 6 — Combate y máquina de turnos

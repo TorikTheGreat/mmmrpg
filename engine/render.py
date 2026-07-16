@@ -5,6 +5,7 @@ the guided flows so a given piece of text is formatted in exactly one place.
 from __future__ import annotations
 
 from . import vocab_es as vocab
+from .model import Shop
 from .state import Character, WorldState
 
 
@@ -29,11 +30,30 @@ def help_list() -> str:
 
 
 def look_text(world: WorldState, char: Character) -> str:
-    """Describe a character's current location and who else is present."""
+    """Describe a character's location, who else is present, and — if there's
+    a shop here — what's for sale."""
     parts: list[str] = []
     loc = world.campaign.locations.get(char.location)
     if loc:
         parts.append(f"{loc.name}: {loc.description}")
     others = [c.name for c in world.occupants(char.location) if c is not char]
     parts.append(vocab.LOOK_HERE.format(who=", ".join(others)) if others else vocab.LOOK_ALONE)
+    shop = world.campaign.shop
+    if shop and shop.location == char.location:
+        parts.append(_shop_wares(world, shop))
     return " | ".join(parts)
+
+
+def _shop_wares(world: WorldState, shop: Shop) -> str:
+    lines = [vocab.SHOP_HEADER]
+    for it in shop.items:
+        qty = "" if it.stock is None else f" [x{world.shop_stock.get(it.id, 0)}]"
+        lines.append(f"{it.name} ({it.id}) — {it.price}o{qty}")
+    return "\n".join(lines)
+
+
+def item_names(world: WorldState, item_ids: list[str]) -> list[str]:
+    """Display names for inventory item ids (building the index once, so
+    rendering is linear in the inventory size). Unknown ids fall back to the id."""
+    index = world.campaign.shop.by_id() if world.campaign.shop else {}
+    return [index[i].name if i in index else i for i in item_ids]

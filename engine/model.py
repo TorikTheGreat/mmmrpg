@@ -50,11 +50,13 @@ class Chapter:
 
 @dataclass
 class ShopItem:
-    """An item for sale. `props` holds the remaining item-specific fields
-    (e.g. `damage` for a weapon, `heal` for a potion)."""
+    """An item for sale. `stock` is the initial quantity (None = unlimited);
+    the live count is runtime state. `props` holds the remaining
+    item-specific fields (e.g. `damage` for a weapon, `heal` for a potion)."""
     id: str
     name: str
     price: int
+    stock: int | None = None      # None = unlimited
     props: dict = field(default_factory=dict)
 
 
@@ -63,6 +65,10 @@ class Shop:
     """A shop, bound to a single location."""
     location: str
     items: list[ShopItem] = field(default_factory=list)
+
+    def by_id(self) -> dict[str, ShopItem]:
+        """Items indexed by id — the single source for item lookups."""
+        return {it.id: it for it in self.items}
 
 
 @dataclass

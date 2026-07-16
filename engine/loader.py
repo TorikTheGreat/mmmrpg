@@ -114,10 +114,13 @@ def load_campaign(path) -> Campaign:
         items = []
         for it in s.get("items", []):
             iid = _require(it, "id", f"{ctx} [[shop.items]]")
-            props = {k: v for k, v in it.items() if k not in ("id", "name", "price")}
+            props = {k: v for k, v in it.items() if k not in ("id", "name", "price", "stock")}
+            stock = (_as_int(it["stock"], "stock", f"{ctx} shop item '{iid}'")
+                     if "stock" in it else None)
             items.append(ShopItem(
                 id=iid, name=it.get("name", iid),
-                price=_require_int(it, "price", f"{ctx} shop item '{iid}'"), props=props,
+                price=_require_int(it, "price", f"{ctx} shop item '{iid}'"),
+                stock=stock, props=props,
             ))
         shop = Shop(location=_require(s, "location", f"{ctx} [shop]"), items=items)
 
