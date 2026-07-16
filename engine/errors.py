@@ -1,7 +1,7 @@
 class ContentError(Exception):
-    """Error en el contenido de campaña u origen.
+    """Error in campaign or origin content.
 
-    Lleva un mensaje legible para el diseñador (qué archivo, qué campo,
-    qué está mal), no un stacktrace. El loader (§Hito 1) valida al cargar
-    y falla con uno de estos en vez de reventar más adelante.
+    Carries a message aimed at the content author (which file, which field,
+    what is wrong), not a stack trace. The loader validates on load and
+    raises one of these instead of blowing up later.
     """

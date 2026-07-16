@@ -135,9 +135,9 @@ Cada nodo-de-historia **declara su propio conjunto de ubicaciones activas**. En 
 - **Lenguaje: Python** para la primera versión. Razón: minimizar tiempo de desarrollo (la restricción real es tiempo, no vatios), familiaridad, librería oficial de Meshtastic en Python (E/S de radio regalada), agnosticismo de plataforma (mismo código en laptop y SBC).
 - **Rust: reconsiderar luego.** Valdría por robustez (nodo desatendido), footprint bajo, binario único, y como aprendizaje — NO principalmente por energía (el proceso está inactivo ~99% del tiempo esperando mensajes; Rust vs Python dormido consume casi lo mismo; manda el SBC y la radio). Si se porta, se traduce un diseño ya probado.
 - **Capa de transporte abstracta.** Interfaz que la lógica de juego usa sin saber qué plataforma hay debajo. Primitivas mínimas:
-  - `broadcast(ubicacion, mensaje)` — enviar al canal de una ubicación.
-  - `recibir()` — stream de mensajes entrantes; cada mensaje trae node-ID de origen, canal, y **si llegó por canal o por DM**.
-  - `enviar_dm(jugador, mensaje)` — mensaje directo **fiable** (con ACK). **Necesario, no opcional:** lo usan el onboarding, la creación de personaje y todos los comandos personales (`comprar`, `inventario`, `estado`, consultas). Ver enrutamiento público/privado (§5).
+  - `broadcast(location, text)` — enviar al canal de una ubicación.
+  - `receive()` — stream de mensajes entrantes; cada mensaje trae node-ID de origen, canal, y **si llegó por canal o por DM**.
+  - `send_dm(node, text)` — mensaje directo **fiable** (con ACK). **Necesario, no opcional:** lo usan el onboarding, la creación de personaje y todos los comandos personales (`comprar`, `inventario`, `estado`, consultas). Ver enrutamiento público/privado (§5).
   El núcleo de juego debe poder correr partidas enteras en la terminal (transporte simulado) antes de tocar hardware.
 - **Disciplina de arquitectura (mantiene barata la puerta a Rust y hace el motor testeable sin hardware):** separar limpiamente **lógica de juego** (reglas, estado, transiciones; Python puro, sin dependencias de la plataforma de malla) de **capa de transporte** (hablar con el nodo).
 - **Contenido de campaña en config files — TOML (decidido).** Parseo casi gratis (nativo en Python 3.11+ vía `tomllib`; en Rust vía `serde`). Convenciones fijadas: **ids en `snake_case` minúscula** para lo que referencia la máquina, y `name`/`title`/`description` para el texto humano; registro global de `[locations.*]` que cada capítulo activa por subconjunto; tienda y monstruos atados a ubicación. **Un archivo por origen** de personaje (`content/origins/<id>.toml`) para mantener plano el anidamiento — es el caso que activa el "formato híbrido" que se preveía aquí (diálogo ramificado). El loader **valida** al cargar (grafo conectado, ids existentes, efectos bien formados) y falla con mensaje claro. **La decisión de arquitectura más importante sigue siendo dibujar bien la frontera motor/contenido:** toda regla que un diseñador pudiera querer cambiar vive en config, no en el binario. Modelo de datos: §12.
@@ -220,10 +220,10 @@ Cada hito tiene: **objetivo**, **pasos**, **listo cuando** (criterio verificable
 
 #### Hito 2 — Interfaz de transporte + transporte simulado (banco de pruebas)
 **Objetivo:** primitivas mínimas del §8, y una REPL para "jugar" en terminal simulando varios nodos/canales.
-- [ ] Interfaz abstracta: `broadcast(ubicacion, mensaje)`, `enviar_dm(jugador, mensaje)` **fiable**, `recibir()` (stream con node-ID, canal, y **si es canal o DM**). El DM ya no es opcional (§5/§8).
-- [ ] Sobre de mensaje: `(node_id, canal, texto)`.
-- [ ] Transporte simulado: REPL que permite teclear como distintos nodos (p. ej. prefijo de quién habla), enruta a canales y muestra la narración del DM marcada (`[DM]`).
-- **Listo cuando:** puedo abrir la REPL, "hablar" como J1 y J2 en un canal, y ver los mensajes enrutados — sin lógica de juego aún.
+- [x] Interfaz abstracta `Transport` (`transport/base.py`): `broadcast(location, text)`, `send_dm(node, text)` **fiable**, `receive()` (drena `Message`).
+- [x] Sobre de mensaje: `Message(sender, kind, channel, to, text)` — `kind` distingue canal vs DM.
+- [x] Transporte simulado `SimTransport` + REPL (`python -m transport`): tecleas como distintos nodos en canal o por DM y ves el enrutamiento; `!say`/`!dm` simulan al motor.
+- **Listo cuando:** ✅ la REPL enruta J1/J2 en canal, DM al motor y salidas del motor; 8 tests de transporte verdes (13 en total).
 - **⛳ checkpoint:** confirmar que la interfaz es suficiente y agnóstica (nada filtra detalles de Meshtastic al motor). Es el contrato que el transporte real del Hito 8 implementará sin cambiar el motor.
 
 #### Hito 3 — Gramática de comandos y parser
@@ -277,7 +277,7 @@ Cada hito tiene: **objetivo**, **pasos**, **listo cuando** (criterio verificable
 - [ ] Nodos en mano (DM + jugadores) y provisionados con el pool de canales físicos.
 
 **Pasos:**
-- [ ] **Transporte Meshtastic real:** implementación de `broadcast`/`recibir` sobre `SerialInterface` (un puerto por nodo), detrás de la misma interfaz del Hito 2. El motor no cambia.
+- [ ] **Transporte Meshtastic real:** implementación de `broadcast`/`receive` sobre `SerialInterface` (un puerto por nodo), detrás de la misma interfaz del Hito 2. El motor no cambia.
 - [ ] **Cliente-de-jugador CLI:** programa por terminal, atado a un puerto serial, que envía/recibe en un canal (el equivalente real a "un jugador" de la REPL simulada).
 - [ ] **Rig de banco:** DM + jugadores por USB en la misma máquina; separación física para evitar desensibilización por proximidad; hub USB con alimentación si hace falta.
 - [ ] Correr la aventura completa (crear → comprar → dungeon → goblin) sobre RF con 2–3 jugadores reales.

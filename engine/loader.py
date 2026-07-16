@@ -1,8 +1,8 @@
-"""Carga y valida el contenido (campaña + orígenes) desde TOML.
+"""Load and validate content (campaign + origins) from TOML.
 
-Regla: validar al cargar y fallar con `ContentError` legible, en vez de
-reventar más adelante. Los chequeos son los mismos que veníamos haciendo
-a mano: grafo conectado, ids existentes, efectos bien formados.
+Rule: validate on load and fail with a readable `ContentError`, instead of
+blowing up later. The checks are the ones we were doing by hand: connected
+graph, existing ids, well-formed effects.
 """
 
 from __future__ import annotations
@@ -17,9 +17,9 @@ from .model import (
     OriginOption, OriginStep, Shop, ShopItem,
 )
 
-# Stats numéricos del personaje sobre los que un efecto puede actuar.
+# Numeric character stats an effect may act on.
 STATS = ("max_hp", "gold", "attack", "hit_chance")
-# Gramática de un efecto: "<signo><valor>", valor entero o dado NdM.
+# Effect grammar: "<sign><value>", value is an integer or an NdM die.
 _EFFECT_RE = re.compile(r"^[+-]?(\d+|\d*d\d+)$")
 
 
@@ -31,18 +31,18 @@ def _read_toml(path) -> dict:
         with p.open("rb") as f:
             return tomllib.load(f)
     except FileNotFoundError:
-        raise ContentError(f"no existe el archivo: {p}")
+        raise ContentError(f"content file not found: {p}")
     except tomllib.TOMLDecodeError as e:
-        raise ContentError(f"{p}: TOML inválido — {e}")
+        raise ContentError(f"{p}: invalid TOML — {e}")
 
 
 def _require(d: dict, key: str, ctx: str):
     if key not in d:
-        raise ContentError(f"{ctx}: falta el campo obligatorio '{key}'")
+        raise ContentError(f"{ctx}: missing required field '{key}'")
     return d[key]
 
 
-# --- Campaña -----------------------------------------------------------
+# --- Campaign ----------------------------------------------------------
 
 def load_campaign(path) -> Campaign:
     raw = _read_toml(path)
@@ -117,17 +117,17 @@ def _validate_campaign(c: Campaign, ctx: str) -> None:
     ids = set(c.chapters)
     if c.start_node not in ids:
         raise ContentError(
-            f"{ctx}: start_node '{c.start_node}' no es un capítulo (existen: {sorted(ids)})")
+            f"{ctx}: start_node '{c.start_node}' is not a chapter (available: {sorted(ids)})")
 
     for cid, ch in c.chapters.items():
         for p in ch.paths:
             if p.to not in ids:
                 raise ContentError(
-                    f"{ctx} [chapters.{cid}]: path apunta a '{p.to}', que no existe")
+                    f"{ctx} [chapters.{cid}]: path points to '{p.to}', which does not exist")
         for loc in ch.locations:
             if loc not in c.locations:
                 raise ContentError(
-                    f"{ctx} [chapters.{cid}]: ubicación '{loc}' no está en [locations]")
+                    f"{ctx} [chapters.{cid}]: location '{loc}' is not in [locations]")
 
     reachable: set[str] = set()
     frontier = [c.start_node]
@@ -140,22 +140,22 @@ def _validate_campaign(c: Campaign, ctx: str) -> None:
     orphans = sorted(ids - reachable)
     if orphans:
         raise ContentError(
-            f"{ctx}: capítulos inalcanzables desde '{c.start_node}': {orphans}")
+            f"{ctx}: chapters unreachable from '{c.start_node}': {orphans}")
 
     if c.shop and c.shop.location not in c.locations:
         raise ContentError(
-            f"{ctx} [shop]: location '{c.shop.location}' no está en [locations]")
+            f"{ctx} [shop]: location '{c.shop.location}' is not in [locations]")
     for mid, m in c.monsters.items():
         for loc in m.locations:
             if loc not in c.locations:
                 raise ContentError(
-                    f"{ctx} monster '{mid}': ubicación '{loc}' no está en [locations]")
+                    f"{ctx} monster '{mid}': location '{loc}' is not in [locations]")
 
 
-# --- Orígenes ----------------------------------------------------------
+# --- Origins -----------------------------------------------------------
 
 def load_origins(directory) -> dict[str, Origin]:
-    """Carga todos los `*.toml` de un directorio de orígenes."""
+    """Load every `*.toml` in an origins directory."""
     d = Path(directory)
     origins: dict[str, Origin] = {}
     if not d.is_dir():
@@ -195,24 +195,24 @@ def load_origin(path) -> Origin:
 def _validate_origin(o: Origin, ctx: str) -> None:
     if o.start not in o.steps:
         raise ContentError(
-            f"{ctx}: start '{o.start}' no es un paso (existen: {sorted(o.steps)})")
+            f"{ctx}: start '{o.start}' is not a step (available: {sorted(o.steps)})")
 
     for sid, st in o.steps.items():
         if not st.options:
-            raise ContentError(f"{ctx} [steps.{sid}]: sin opciones")
+            raise ContentError(f"{ctx} [steps.{sid}]: has no options")
         for opt in st.options:
             if opt.next is not None and opt.next not in o.steps:
                 raise ContentError(
-                    f"{ctx} [steps.{sid}]: opción salta a '{opt.next}', que no existe")
+                    f"{ctx} [steps.{sid}]: option jumps to '{opt.next}', which does not exist")
             for stat, e in opt.effects.items():
                 if stat not in STATS:
                     raise ContentError(
-                        f"{ctx} [steps.{sid}]: efecto sobre stat desconocido '{stat}' "
-                        f"(válidos: {list(STATS)})")
+                        f"{ctx} [steps.{sid}]: effect on unknown stat '{stat}' "
+                        f"(valid: {list(STATS)})")
                 if not _EFFECT_RE.match(str(e)):
                     raise ContentError(
-                        f"{ctx} [steps.{sid}]: efecto mal formado '{stat}={e}' "
-                        f"(usa +2, -1, +1d4)")
+                        f"{ctx} [steps.{sid}]: malformed effect '{stat}={e}' "
+                        f"(use +2, -1, +1d4)")
 
     reachable: set[str] = set()
     frontier = [o.start]
@@ -224,4 +224,4 @@ def _validate_origin(o: Origin, ctx: str) -> None:
         frontier += [opt.next for opt in o.steps[n].options if opt.next]
     orphans = sorted(set(o.steps) - reachable)
     if orphans:
-        raise ContentError(f"{ctx}: pasos inalcanzables desde '{o.start}': {orphans}")
+        raise ContentError(f"{ctx}: steps unreachable from '{o.start}': {orphans}")

@@ -1,5 +1,5 @@
-"""MMMRPG — lógica de juego pura (sin dependencias de la plataforma de malla).
+"""MMMRPG — pure game logic (no mesh-platform dependencies).
 
-Separada a propósito de `transport/` (§8 del DESIGN): el motor debe poder
-correr y testearse sin hardware.
+Kept deliberately separate from `transport/` (DESIGN §8): the engine must
+run and be testable without hardware.
 """

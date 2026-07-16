@@ -1,8 +1,8 @@
-"""Estructuras de CONTENIDO (config de campaña/orígenes).
+"""CONTENT structures (campaign / origin config).
 
-Esto es el "esquema" (categoría 1 de §12): la forma fija que el motor
-entiende. Los valores concretos viven en los TOML; el estado de runtime
-(Character, ocupación, turnos, PendingInteraction) se define aparte.
+This is the "schema" (category 1 in DESIGN §12): the fixed shape the engine
+understands. Concrete values live in the TOML files; runtime state
+(Character, occupancy, turns, PendingInteraction) is defined elsewhere.
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 
-# --- Campaña -----------------------------------------------------------
+# --- Campaign ----------------------------------------------------------
 
 @dataclass
 class Location:
@@ -21,8 +21,8 @@ class Location:
 
 @dataclass
 class Edge:
-    """Arista del grafo de historia (§6): a qué capítulo se salta y bajo
-    qué condiciones (lista = AND)."""
+    """Story-graph edge (DESIGN §6): which chapter it jumps to and under
+    what conditions (a list means AND)."""
     to: str
     conditions: list[str] = field(default_factory=list)
 
@@ -42,7 +42,7 @@ class ShopItem:
     id: str
     name: str
     price: int
-    props: dict = field(default_factory=dict)  # damage, heal, ... (varía por objeto)
+    props: dict = field(default_factory=dict)  # damage, heal, ... (varies per item)
 
 
 @dataclass
@@ -65,7 +65,7 @@ class Monster:
 
 @dataclass
 class CharacterStart:
-    """Valores de arranque (categoría 2 de §12): stats base + relleno."""
+    """Starting values (category 2 in DESIGN §12): base stats + fallback."""
     max_hp: int
     gold: int
     attack: int
@@ -85,14 +85,14 @@ class Campaign:
     monsters: dict[str, Monster]
 
 
-# --- Orígenes de personaje (§13) --------------------------------------
+# --- Character origins (DESIGN §13) -----------------------------------
 
 @dataclass
 class OriginOption:
     text: str
     lore: str = ""
     effects: dict[str, str] = field(default_factory=dict)  # stat -> "+2" / "+1d4"
-    next: str | None = None  # None => la opción termina la creación
+    next: str | None = None  # None => this option ends creation
 
 
 @dataclass
