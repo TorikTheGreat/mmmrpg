@@ -1,0 +1,12 @@
+[project]
+name = "mmmrpg"
+version = "0.0.1"
+description = "Massively Multiplayer Meshed RPG — motor determinista de texto sobre malla LoRa"
+requires-python = ">=3.11"
+dependencies = []          # el runtime del motor no depende de nada externo (tomllib es stdlib)
+
+# Dev: pytest (tests), graphviz (visualizador de sandbox.ipynb). Instalar aparte.
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]         # para que `import engine` funcione al correr pytest desde la raíz

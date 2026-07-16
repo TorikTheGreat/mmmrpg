@@ -1,0 +1,12 @@
+# Fixture roto a propósito: un efecto mal formado ("abc" no es +N ni +NdM).
+[origin]
+id = "roto"
+name = "Roto"
+start = "s1"
+
+[steps.s1]
+prompt = "?"
+
+  [[steps.s1.options]]
+  text = "opción"
+  effects = { max_hp = "abc" }

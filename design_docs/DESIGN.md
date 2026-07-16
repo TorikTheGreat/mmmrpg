@@ -1,0 +1,333 @@
+# MMMRPG — Design Doc (borrador v0.4)
+
+**MMMRPG = Massively Multiplayer Meshed Role Playing Game.** El nombre cambia una sola letra de "MMORPG" (Online → Meshed), comunicando de un vistazo qué es y qué lo hace distinto.
+
+> Estado: borrador de diseño, documento vivo. Pensado como contexto para desarrollo asistido (Claude Code). Recoge las decisiones tomadas hasta ahora y marca explícitamente lo pendiente de definir o verificar.
+
+## 1. Resumen
+
+Un MMORPG de texto por turnos, estilo MUD clásico, jugado sobre una red LoRa off-grid (Meshtastic). Un nodo central conectado a una computadora (el "motor" / DM) mantiene el estado del mundo y de los jugadores. El juego es un CRPG determinista convencional (no usa LLM en tiempo de ejecución). El motor es genérico; el contenido de cada campaña (setting, historia, reglas, mapa) vive en archivos de configuración editables, para que cualquiera diseñe sus propias campañas. Proyecto open source.
+
+Las **ubicaciones** del mundo (taberna, tienda, dungeon) se mapean a **canales compartidos** de la malla, donde ocurre toda la interacción: charla entre jugadores, comandos al DM, y narración del DM. El personaje de un jugador existe donde el jugador está físicamente; llevar un nodo a un sitio es "entrar" al mundo.
+
+Visión que ancla el diseño: un nodo-DM autónomo (SBC de bajo consumo + baterías + panel solar) transportable a donde estén los jugadores. Casos de uso: sesión en un parque, campaña efímera en una convención, o —el caso que cristaliza la estética— **un grupo de amigos con nodos en la oficina jugando una campaña de fondo mientras trabajan, interactuando ocasionalmente, con turnos de límite largo**. El medio (asíncrono, lento, de bajo tráfico) deja de ser limitación y se vuelve la estética: un MMO que respira al ritmo de tu día.
+
+## 2. Objetivos y no-objetivos
+
+### Objetivos
+- Jugable enteramente por texto sobre la malla LoRa, sin internet ni infraestructura externa.
+- Estado del mundo persistente y coherente (inventario, experiencia, posición, economía).
+- **Interacción real entre jugadores**: los presentes en una ubicación se oyen y coordinan en un canal compartido. Sin esto no es multijugador.
+- Motor genérico + contenido en config, con una frontera limpia entre ambos.
+- Bajo consumo suficiente para operar con energía solar en sesiones de varias horas.
+- Open source, con formato de campaña documentado para terceros.
+
+### No-objetivos (por ahora)
+- Tiempo real / baja latencia. El diseño abraza la latencia; los turnos pueden tener límites de minutos u horas.
+- Gráficos o mapas visuales. Todo es texto telegráfico estilo MUD.
+- LLM en el bucle de juego (ver §4).
+- Escala masiva. Objetivo: sesión local/regional, un puñado de ubicaciones activas a la vez.
+- Seguridad fuerte contra atacantes decididos. Modelo de amenaza = amigos; ver §5 y §9.
+
+## 3. Restricciones del medio (LoRa)
+
+Moldean todo el diseño:
+
+- **Tamaño de mensaje pequeño.** Payload útil ~200+ bytes por paquete (verificar valor exacto de la versión de firmware; máximo de paquete LoRa ~256 bytes). Obliga a comandos compactos y respuestas cortas. Existe fragmentación automática (p. ej. meshing-around parte mensajes >~160 chars), pero diseñar para brevedad, no depender de ella.
+- **Canales = broadcast sin garantía de entrega.** + los canales son solo-difusión y flood-routed; un mensaje de canal existe en el momento en que se transmite. Si estás fuera de rango o apagado, lo pierdes en silencio. **Consecuencia:** la fiabilidad no se resuelve con ACKs de canal, sino con reenvío escalonado + acción como acuse (§5).
+- **Pertenencia a canal no controlable por servidor.** Un canal se define por nombre + PSK; cualquiera con la clave recibe y descifra. El DM no puede conceder/revocar pertenencia ni silenciar por radio. **Esto no importa para el diseño** porque la presencia se hace cumplir como autorización de comandos, no como confidencialidad (§5).
+- **Tope bajo de canales simultáneos por dispositivo** (~8 incl. el primario en Meshtastic). "Un canal por ubicación" NO escala a un mundo con muchas salas. **Consecuencia de diseño:** reutilizar un conjunto pequeño de canales para las ubicaciones activas en cada momento (ver §5). Encaja bien porque en la práctica solo hay pocos lugares con gente a la vez.
+- **Sin duty cycle en 915 MHz.** El límite del 10% es europeo (EU_433/EU_868). En US/ANZ el cuello de botella es físico: congestión y colisiones, no un límite legal.
+- **Tiempo de aire compartido.** Canales con el mismo preset/región comparten frecuencia física y compiten por el aire. Broadcast (1 transmisión para N oyentes) es mucho mejor que N unicasts
+
+
+### Región (Costa Rica) — PENDIENTE DE VERIFICAR
+Costa Rica usa 915 MHz pero **no aparece en la tabla oficial de región por país de Meshtastic**. Vecinos mapean a **ANZ** (no US); ambas son 915 MHz y difieren en sub-rango y potencia. **Acción:** confirmar contra el plan de frecuencias de SUTEL qué segmento de 902–928 MHz es de uso libre → US o ANZ. Única pieza legal bloqueante antes de transmitir.
+
+## 4. Por qué CRPG determinista y no un LLM
+
+El DM en runtime es un programa convencional (máquina de estados, tablas, tiradas deterministas), no un LLM:
+- **Recursos/energía:** corre en SBC de bajo consumo; un LLM añade latencia (sobre canal ya lento), consumo y dependencia de hardware pesado o internet, en contra del espíritu off-grid.
+- **Ajuste al medio:** el estilo telegráfico produce respuestas cortas de forma natural; un LLM tiende a lo verboso e impredecible, peleando contra el límite de tamaño.
+- **Determinismo y estado:** economía/inventario persistentes exigen coherencia y reproducibilidad. Cada comando es una transición determinista sobre el estado (única fuente de verdad). Un LLM arriesga incoherencia/alucinación.
+- La lógica clave (parseo de comandos, autorización por presencia, enforcement de turnos) es máquina de estados pura.
+
+**Uso admisible del LLM (opcional, fuera del bucle):** generación de contenido *offline* en la máquina de desarrollo — descripciones de sala, diálogo de NPC, loot tables con sabor. Se genera una vez, se revisa, se hornea en tablas estáticas. Runtime 100% determinista.
+
+### Determinismo = reproducibilidad, no ausencia de azar
+"Determinista" aquí significa **reproducible**, no "sin dados". El juego usa azar (creación de personaje, combate), pero **toda tirada sale de un RNG sembrado y el seed se persiste** con el estado (p. ej. `creation_seed` por personaje; un seed de mundo para el combate). Así, tras un reinicio en el campo (§7) o al re-ejecutar el test canónico del playthrough, el mismo estado + el mismo seed producen exactamente el mismo resultado. Regla dura: **ninguna tirada usa `random()` a pelo**; todas derivan del RNG sembrado.
+
+Modelo mental: motor de MUD clásico (DikuMUD/LPMud) con la capa de transporte telnet/TCP sustituida por la malla LoRa.
+
+## 5. Arquitectura de interacción (núcleo del diseño)
+
+### Ubicaciones = canales compartidos
+Cada ubicación con jugadores presentes se mapea a un canal de la malla. Cuando J1 ataca al dragón, el mensaje va al canal del dungeon **una sola vez** y todos los presentes lo oyen en una transmisión. Esto resuelve a la vez la eficiencia y la interacción entre jugadores (se oyen y coordinan en el mismo canal). Un dungeon *es* un canal compartido.
+
+### Un solo canal, tres flujos
+El mismo canal transporta tres tipos de mensaje, distinguidos por convención:
+1. **Charla entre jugadores** (humano↔humano). El DM la **ignora**.
+2. **Comandos de jugador → DM.** Prefijados con un **keyword de comando** (provisional: `/dm`; ver nota de colisión abajo). El DM parsea solo estos.
+3. **Narración del DM → canal** ("el dragón ruge", "es el turno de J3", "J1 golpea por 6"). **Debe ir marcada** (p. ej. prefijo `[DM]` o nombre de nodo reconocible) para que sea legible entre la charla humana. No es problema de parseo (los humanos leen bien) sino de legibilidad en el cliente.
+
+> Nota de colisión del prefijo: elegir un prefijo corto e inequívoco que no choque con comandos de clientes (algunos interpretan `/`) ni se teclee por accidente en charla normal. Decisión pendiente de afinar.
+
+### Presencia = autorización, no confidencialidad
+La presencia de un personaje (en qué ubicación está) es una variable en el software del DM. **No importa que un jugador oiga el chatter de un canal donde no está presente; importa que no pueda *actuar* donde no está.** El DM hace cumplir esto **ignorando comandos de personajes cuya ubicación no coincide con el canal**. No se requiere ninguna garantía de la radio. El muteo de canales (descartado como mecanismo) sería a lo sumo una comodidad para no recibir chatter irrelevante, nunca seguridad.
+
+### Fiabilidad del turno = reenvío escalonado condicional
+Problema: los canales no garantizan entrega, y el "es tu turno" no puede perderse. Además, **de quién es el turno es información compartida** que todo el grupo debe ver (para coordinar, meter presión, no actuar fuera de orden) — por eso el aviso de turno va al **canal**, NO por DM.
+
+Mecanismo:
+- Al iniciar el turno de J3, el DM anuncia "turno de J3" en el canal, junto con un timestamp que describe el momento en que su turno caduca.
+- Si a **1/3** del límite de turno J3 no ha actuado, **reenvía** (idealmente con tiempo restante: "turno de J3 — quedan 20s").
+- Si a **2/3** sigue sin actuar, reenvía otra vez.
+- Al agotarse el límite, el turno pasa al siguiente.
+- **Los reenvíos son condicionales:** si J3 ya actuó, el combate avanza y los reenvíos pendientes se cancelan.
+
+La **acción del jugador es el acuse implícito**: no necesitamos ACKs de la radio; la confirmación de que el mensaje llegó es que el jugador respondió. Los reenvíos sirven doble propósito: fiabilidad y conciencia compartida del ritmo del combate. Este patrón ("anunciar en el canal + reenvío escalonado hasta que la acción esperada lo confirme") 
+### Nodo privilegiado (game master humano)
+Separar el rol de *motor* (resuelve reglas, determinista) del de *game master humano* (ajusta la partida en vivo). Un nodo designado puede emitir comandos privilegiados: cambiar duración de turnos, ritmo, pausar la campaña, intervenciones narrativas. Es la perilla que adapta el juego al contexto social del grupo (p. ej. "hoy estamos ocupados, turnos de 2 horas") sin reconfigurar el sistema — habilita directamente el caso de uso de la oficina.
+
+**Autorización (decisión de seguridad consciente, no trivial — pendiente):** los comandos privilegiados descansan en identidad de nodo. La radio no autentica de forma fuerte (Meshtastic usa TOFU; un nodo podría en principio suplantar a otro). Para el modelo de amenaza real (amigos: evitar comandos de admin por accidente o broma, no resistir a un atacante decidido) probablemente basta con que el DM tenga configurado el node-ID del admin y solo acepte comandos privilegiados de él. Anotar como consciente: cualquier privilegio en el juego (admin, o "de quién es este personaje") es tan fuerte como lo permita la identidad de nodo de la plataforma.
+
+De forma alternativa, se podría conectar directamente al nodo DM por medio de bluetooth y cambiar los parámetros directamente ahí, si solo el admin tiene la contraseña de bluetooth.
+
+### Enrutamiento de comandos: público (canal) vs privado (DM)
+Cada interacción se clasifica por si es **compartida** o **personal**, y eso decide por dónde viaja:
+- **Compartida → canal (broadcast).** Lo que los demás necesitan ver para coordinar: narración del DM, combate (`atacar`), anuncios de turno, charla entre jugadores, y la llegada/salida al moverse.
+- **Personal → DM fiable.** Lo que solo concierne a un jugador: `crear` personaje, `comprar`, `inventario`, `estado`/stats, consultas de contexto y de mapeo de canales.
+
+Beneficios del DM para lo personal: **ahorra aire** (no ensucia el canal con lo que solo te importa a ti; §3), da **privacidad** (nadie ve qué compras) y es **fiable** (los DM llevan ACK, así una transacción de economía no se pierde ni desincroniza tu oro). No contradice "broadcast > N unicasts" (§3): aquello aplica cuando N personas necesitan la *misma* info; para info que necesita *una* persona, el DM (unicast) es lo correcto.
+
+**La presencia se sigue verificando en el DM:** que `comprar` viaje por DM no salta la autorización — el DM comprueba que tu personaje está en la ubicación de la tienda antes de vender. El canal por el que llega el comando no cambia quién puede actuar dónde.
+
+### Onboarding y entrega de canales por DM
+Un jugador nuevo entra **por DM**: manda un mensaje directo al nodo-DM pidiendo crear personaje, y todo el flujo de creación (§13) ocurre por DM. Al terminar, el personaje "nace" en la ubicación inicial de la campaña.
+
+El DM también **entrega el mapeo de canales por DM**: qué canal físico corresponde ahora a qué ubicación, y en cuál estás. Puede mandar incluso **nombre + PSK** de un canal como texto para que el jugador lo configure (copiar/pegar en la app estándar; auto-aplicado por el cliente-CLI propio, §11 Hito 8).
+
+Precondición ineludible: un DM necesita **al menos un canal compartido previo** para viajar (por PSK compartida, o por haber intercambiado claves públicas vía NodeInfo). Ese "bootstrap" lo cubre de fábrica el **canal primario por defecto**; solo si se quiere un primario privado el jugador configura una cosa, una vez. *Detalle dependiente de firmware (PKC/DM); verificar en hardware (§10).*
+
+### Interacción con estado (`PendingInteraction`)
+La mayoría de comandos son de un tiro (`atacar`, `comprar`). Pero algunos son **multi-paso**: el DM presenta opciones y espera la elección siguiente (creación de personaje; a futuro, NPCs conversables o tiendas interactivas). El DM mantiene por jugador una **interacción pendiente** (`PendingInteraction`: tipo, etapa, y el borrador de estado a medio construir) y enruta la siguiente respuesta de ese jugador hacia ese flujo. Es un mecanismo único reutilizable por cualquier diálogo guiado.
+
+## 6. Modelo narrativo (grafo de historia)
+
+La campaña se estructura como un **grafo dirigido de nodos-de-historia**. Cada nodo es un "capítulo" o escena del mundo. Las **aristas son condiciones** que, al cumplirse, provocan el salto al siguiente nodo (mató al dragón, reunió las tres llaves, el grupo eligió la ruta norte). Desde un nodo pueden salir **varias aristas**, lo que da **narrativa no lineal** (ramas, rutas alternativas, finales distintos). Es la estructura clásica de las gamebooks / máquinas de estado narrativas, y encaja de forma natural con el motor determinista: "evaluar qué arista se dispara" es el mismo tipo de chequeo de condiciones que el motor ya realiza.
+
+### El grafo resuelve el límite de canales
+Cada nodo-de-historia **declara su propio conjunto de ubicaciones activas**. En cada momento de la historia solo existen las salas relevantes a ese capítulo; al saltar de nodo, el conjunto de ubicaciones (y por tanto de canales físicos) se recicla. Esto convierte el límite de ~8 canales simultáneos (§3) de una restricción global del mundo en un **presupuesto por-capítulo**, mucho más fácil de respetar. Beneficio secundario: da ritmo narrativo, porque cada nodo se siente como una escena con su propio escenario. Este es el mecanismo que resuelve el pendiente "mapeo ubicaciones↔canales" de versiones anteriores.
+
+
+
+## 7. Hardware y energía
+
+- **Nodo-DM portátil autónomo:** SBC de bajo consumo + baterías (p. ej. 18650) + panel solar, transportable.
+- **Elegir SBC por vatios, no por CPU** (sobra cómputo). Candidatos: Raspberry Pi Zero 2 W (cómodo, familiar) o placas más frugales (Luckfox / Milk-V Duo; más autonomía, entorno más espartano). *Consumos a verificar contra specs actuales antes de comprar.*
+- **Solar:** el punto delicado es el buffer y la protección (cargador/BMS con MPPT, protección de sobredescarga, batería para noches/nublados si semipermanente). Patrón simple para sesiones móviles: cargar en casa, usar el panel para extender.
+- **Persistencia transaccional obligatoria:** un nodo solar se quedará sin batería o reiniciará en el campo. Escribir estado a disco de forma transaccional (flush tras cada transición, o SQLite) para que un corte no corrompa inventarios ni pierda la sesión. Trivial dado que el estado es pequeño y estructurado.
+- **Ajustes de red para sesiones densas** (casa/oficina/convención): bajar hop limit (default 3) a 1 (o 0 directo) porque los nodos se oyen de cerca; preset rápido (MediumFast/ShortFast) que reduce tiempo de aire a costa de alcance innecesario en interiores. *Verificar comportamiento de hop limit 0/1 con la versión de firmware usada.*
+
+
+## 8. Stack técnico
+
+- **Lenguaje: Python** para la primera versión. Razón: minimizar tiempo de desarrollo (la restricción real es tiempo, no vatios), familiaridad, librería oficial de Meshtastic en Python (E/S de radio regalada), agnosticismo de plataforma (mismo código en laptop y SBC).
+- **Rust: reconsiderar luego.** Valdría por robustez (nodo desatendido), footprint bajo, binario único, y como aprendizaje — NO principalmente por energía (el proceso está inactivo ~99% del tiempo esperando mensajes; Rust vs Python dormido consume casi lo mismo; manda el SBC y la radio). Si se porta, se traduce un diseño ya probado.
+- **Capa de transporte abstracta.** Interfaz que la lógica de juego usa sin saber qué plataforma hay debajo. Primitivas mínimas:
+  - `broadcast(ubicacion, mensaje)` — enviar al canal de una ubicación.
+  - `recibir()` — stream de mensajes entrantes; cada mensaje trae node-ID de origen, canal, y **si llegó por canal o por DM**.
+  - `enviar_dm(jugador, mensaje)` — mensaje directo **fiable** (con ACK). **Necesario, no opcional:** lo usan el onboarding, la creación de personaje y todos los comandos personales (`comprar`, `inventario`, `estado`, consultas). Ver enrutamiento público/privado (§5).
+  El núcleo de juego debe poder correr partidas enteras en la terminal (transporte simulado) antes de tocar hardware.
+- **Disciplina de arquitectura (mantiene barata la puerta a Rust y hace el motor testeable sin hardware):** separar limpiamente **lógica de juego** (reglas, estado, transiciones; Python puro, sin dependencias de la plataforma de malla) de **capa de transporte** (hablar con el nodo).
+- **Contenido de campaña en config files — TOML (decidido).** Parseo casi gratis (nativo en Python 3.11+ vía `tomllib`; en Rust vía `serde`). Convenciones fijadas: **ids en `snake_case` minúscula** para lo que referencia la máquina, y `name`/`title`/`description` para el texto humano; registro global de `[locations.*]` que cada capítulo activa por subconjunto; tienda y monstruos atados a ubicación. **Un archivo por origen** de personaje (`content/origins/<id>.toml`) para mantener plano el anidamiento — es el caso que activa el "formato híbrido" que se preveía aquí (diálogo ramificado). El loader **valida** al cargar (grafo conectado, ids existentes, efectos bien formados) y falla con mensaje claro. **La decisión de arquitectura más importante sigue siendo dibujar bien la frontera motor/contenido:** toda regla que un diseñador pudiera querer cambiar vive en config, no en el binario. Modelo de datos: §12.
+- **Open source.** Elegir licencia desde el commit uno: MIT/Apache-2.0 (adopción) o copyleft/GPL (que las mejoras al motor vuelvan). Considerar licenciar el motor por separado de las campañas de ejemplo, para que la gente publique campañas bajo sus propios términos.
+
+## 9. Prior art / posicionamiento
+
+Existen las piezas, no el conjunto:
+- **Bots de Meshtastic con minijuegos:** meshing-around (mesh_bot.py) es lo más maduro — participación por DM/canal, monitoreo de canales, fragmentación automática. Sus juegos son minijuegos sueltos, no un MMORPG persistente. Buen candidato como referencia de primitivas / base sobre la que construir.
+- **RPGs de texto multijugador con el diseño deseado** (party, turnos, inventario, tiendas, dungeons, presencia por sala): abundan sobre Discord (EPIC RPG, VibeBot) o como TTRPG con IA (Friends & Fables), pero asumen internet y salas con membresía real.
+- **Hueco que llena este proyecto:** cruzar el modelo RPG-por-salas con una malla LoRa off-grid, resolviendo la presencia como autorización en software del DM. No se encontró proyecto público equivalente (no prueba que no exista en privado).
+
+## 10. Pendientes / próximos pasos
+
+Ordenados por dependencia (atacar de arriba abajo):
+
+- [~] **Modelo de datos** — definido en §12 (frontera contenido/runtime: personaje, `[character_start]`, orígenes, estado de mundo). Falta materializarlo en código (Hito 1).
+- [~] **Gramática de comandos** — enrutamiento público/privado decidido (§5); verbos del PoC listados (Hito 3). Falta afinar el prefijo (`/dm`) y el formato exacto de respuestas.
+- [~] **Mapeo ubicaciones ↔ canales** — entrega decidida: el DM comunica el mapeo por DM y puede empujar nombre+PSK (§5). Falta la asignación concreta de los ≤8 slots físicos a las ubicaciones activas del capítulo actual.
+- [ ] **Máquina de turnos:** implementar el reenvío escalonado condicional (1/3, 2/3, expiración) con cancelación al actuar.
+- [ ] **Autorización del nodo privilegiado:** definir el mecanismo (node-ID configurado) y documentarlo como decisión de seguridad consciente (§5).
+- [x] Formato de archivo de campaña — TOML (§8/§12) + ejemplo mínimo (`content/poc_adventure.toml`, `content/origins/mercenario.toml`).
+- [ ] Verificar región Meshtastic para Costa Rica (SUTEL) → US vs ANZ.
+- [ ] Verificar límites de firmware (tamaño de payload, hop limit 0/1, comportamiento de canales/DMs) en la versión usada, y el estado del tooling Python para MeshCore si se evalúa esa plataforma.
+- [ ] Elegir SBC concreto y dimensionar presupuesto energético contra specs reales.
+- [ ] Elegir licencia.
+
+## 11. Plan de ejecución — PoC "micro aventura"
+
+Roadmap paso a paso para el primer artefacto jugable. Pensado para avanzar en **trozos pequeños e independientemente revisables**: cada hito termina en algo que se puede ejecutar y verificar en pocos minutos antes de seguir.
+
+El motor se desarrolla y se testea contra un **transporte simulado** en terminal (rápido, determinista, sin hardware), y la abstracción de transporte (§8) permite hacer el **playtest sobre malla LoRa real** — varios nodos Meshtastic por USB, cada jugador en su terminal — como un simple cambio de implementación, sin tocar la lógica de juego. Ambos caminos son parte del PoC.
+
+### Alcance del PoC
+
+**Dentro:**
+- Una campaña de ejemplo con **3 nodos-de-historia**: tienda, taverna y Dungeon (sala del goblin).
+- **Crear personaje** por DM: flujo guiado por un origen (grafo de decisiones con efectos + RNG sembrado) + descripción libre del jugador (§13).
+- **Comprar equipamiento** en la tienda (economía: oro, stock).
+- **Moverse** del pueblo al dungeon (cambio de ubicación = cambio de canal lógico).
+- **Combate por turnos** contra un goblin, determinista, con máquina de turnos (reenvío escalonado 1/3–2/3–expiración, cancelación al actuar).
+- **Comandos de consulta al DM**: contexto/historia, mirar sala, inventario, stats, y mapeo actual de canales.
+- **Presencia = autorización**: el DM ignora comandos cuyo personaje no está en el canal.
+- **Multijugador**: 2 jugadores compartiendo canal (prueba mínima del núcleo). Simulados en desarrollo; **2–3 reales en el playtest**. *Reducible a 1 si hace falta desbloquear.*
+- **Playtest en malla real**: rig de banco con nodos Meshtastic por USB (DM + jugadores), cada jugador en su terminal vía un **cliente-de-jugador CLI**, sobre RF real. Valida las restricciones del medio (payload, broadcast, pérdida silenciosa, aire) que el simulador oculta.
+
+**Fuera (explícito, para no arrastrarlo):**
+
+- Cálculo de tiempo de aire (§3) — diferido, no bloquea el PoC.
+- Solar, persistencia transaccional robusta (un guardado/cargado simple basta), muchas ubicaciones, escalado.
+- Contenido generado por LLM offline — el contenido del PoC se escribe a mano.
+
+### Decisiones a fijar antes del Hito 0 (rápidas, algunas ya inclinadas)
+- [ ] **Prefijo de comando al DM.** El doc usa `/dm` provisional; confirmar o cambiar (§5, nota de colisión).
+- [ ] **Formato de contenido:** TOML para empezar (§8). Confirmar.
+- [ ] **Versión de Python** y gestor de entorno (venv estándar).
+- [ ] **Licencia placeholder** para el commit uno (§8): decidir o dejar `LICENSE` pendiente marcado.
+
+### Convención de trabajo por hito
+Cada hito tiene: **objetivo**, **pasos**, **listo cuando** (criterio verificable), y **⛳ checkpoint** (punto donde paro y revisas antes de seguir). La lógica pura (parser, combate, transiciones) lleva un test mínimo para no depender de replays manuales; la REPL simulada es el banco de pruebas manual.
+
+---
+
+#### Hito 0 — Andamiaje del repo
+**Objetivo:** estructura de proyecto que respeta la frontera motor/contenido (§8) y la separación lógica/transporte.
+- [x] Layout: `engine/` (lógica pura), `transport/` (interfaz + simulado — Hito 2), `content/` (config), `tests/`, y runner CLI (`engine/__main__.py`).
+- [x] `pyproject.toml` (con config de pytest), `.gitignore`, `LICENSE`, README.
+- [x] Runner que arranca y sale limpio.
+- **Listo cuando:** ✅ `python -m engine content/poc_adventure.toml` corre sin error (imprime un resumen del mundo). *(Módulo `engine`, no `mmmrpg`, para encajar en el layout plano.)*
+- **⛳ checkpoint:** revisar layout y nombres antes de poner lógica.
+
+#### Hito 1 — Modelo de datos y carga de contenido
+**Objetivo:** aquí vive la frontera motor/contenido. Definir qué es *estado de mundo* (runtime) vs *contenido de campaña* (config).
+- [x] **Contenido (config):** modelo en `engine/model.py` (Campaign, Chapter, Edge, Location, Shop, Monster, CharacterStart, Origin…) + `content/poc_adventure.toml` y `content/origins/{mercenario,clero}.toml`.
+- [~] **Estado runtime:** `Character` y `PendingInteraction` (§12) se materializan cuando se usen (dispatcher, Hito 4), para no dejar código muerto.
+- [x] **Loader + validación** (`engine/loader.py`): carga campaña y orígenes; falla con `ContentError` legible (grafo conectado, ids existentes, efectos bien formados).
+- [x] Ejemplo mínimo jugable escrito y validado.
+- **Listo cuando:** ✅ el loader carga campaña + orígenes; 5 tests en verde (carga OK + arista rota / efecto mal formado / archivo faltante).
+- **⛳ checkpoint:** revisar dónde cae cada campo (motor vs config) — es la decisión arquitectónica nº1.
+
+#### Hito 2 — Interfaz de transporte + transporte simulado (banco de pruebas)
+**Objetivo:** primitivas mínimas del §8, y una REPL para "jugar" en terminal simulando varios nodos/canales.
+- [ ] Interfaz abstracta: `broadcast(ubicacion, mensaje)`, `enviar_dm(jugador, mensaje)` **fiable**, `recibir()` (stream con node-ID, canal, y **si es canal o DM**). El DM ya no es opcional (§5/§8).
+- [ ] Sobre de mensaje: `(node_id, canal, texto)`.
+- [ ] Transporte simulado: REPL que permite teclear como distintos nodos (p. ej. prefijo de quién habla), enruta a canales y muestra la narración del DM marcada (`[DM]`).
+- **Listo cuando:** puedo abrir la REPL, "hablar" como J1 y J2 en un canal, y ver los mensajes enrutados — sin lógica de juego aún.
+- **⛳ checkpoint:** confirmar que la interfaz es suficiente y agnóstica (nada filtra detalles de Meshtastic al motor). Es el contrato que el transporte real del Hito 8 implementará sin cambiar el motor.
+
+#### Hito 3 — Gramática de comandos y parser
+**Objetivo:** sintaxis compacta con prefijo, y parseo puro y testeable (§10).
+- [ ] Definir verbos del PoC: `crear`, `mirar`/contexto, `estado`/stats, `inventario`, `ir`, `comprar`, `atacar`, `ayuda`. Incluir los **comandos de consulta al DM** (contexto de historia, mapeo actual de canales).
+- [ ] **Enrutamiento por comando (público/privado, §5):** marcar cada verbo como canal (combate, `atacar`, movimiento) o DM (`crear`, `comprar`, `inventario`, `estado`, consultas).
+- [ ] Parser: texto → comando estructurado o error; función pura.
+- [ ] Formato de respuestas: cortas, telegráficas; marcado de la voz del DM.
+- **Listo cuando:** tests cubren cada verbo (válido + malformado) sin tocar estado de juego.
+- **⛳ checkpoint:** revisar la gramática completa de un vistazo (es lo que el jugador teclea de verdad).
+
+#### Hito 4 — Núcleo del motor: despacho y comandos no-combate (primer jugable)
+**Objetivo:** conectar parser + estado + transporte; presencia-como-autorización.
+- [ ] Despachador: (comando parseado + estado + node emisor) → nuevo estado + mensajes salientes.
+- [ ] **Enforcement de presencia:** ignorar comandos cuyo personaje no está en el canal del mensaje.
+- [ ] Implementar: **`crear` como flujo guiado por DM** (§13: caminar el grafo del origen, aplicar efectos con RNG sembrado, `PendingInteraction`), `mirar`, `estado`, `inventario`, `ir` (cambia ubicación lógica; el DM responde el mapeo de canal vigente). Comandos personales por DM (§5).
+- **Listo cuando:** en la REPL puedo crear un personaje, mirar la plaza, ver mis stats y moverme entre ubicaciones; un comando fuera de mi canal es ignorado.
+- **⛳ checkpoint:** primera sesión jugable end-to-end (sin economía ni combate). Revisar sensación de los comandos.
+
+#### Hito 5 — Tienda y economía
+**Objetivo:** slice vertical de compra (está explícito en el alcance).
+- [ ] Estado de tienda (stock, precios) desde config; oro del personaje.
+- [ ] `comprar`: valida oro y stock, transfiere objeto al inventario, descuenta oro; errores legibles (sin oro / sin stock / objeto inexistente).
+- **Listo cuando:** compro un arma en la tienda, aparece en inventario y el oro baja; casos de error dan mensaje corto.
+- **⛳ checkpoint:** revisar economía y textos antes de meter combate.
+
+#### Hito 6 — Combate y máquina de turnos
+**Objetivo:** el hito grande. Combate determinista + reenvío escalonado condicional (§5).
+- [ ] Resolución de combate determinista: tiradas/tablas de daño, hp, IA mínima del goblin, victoria/derrota, loot al matar.
+- [ ] `atacar` como transición de turno.
+- [ ] **Máquina de turnos:** anuncio en canal con timestamp de expiración; reenvío a 1/3 y 2/3 (con tiempo restante); expiración pasa turno; **cancelación de reenvíos pendientes al actuar**.
+- [ ] **Reloj controlable** en el simulador (tiempo inyectable) para que los reenvíos/expiración sean deterministas y testeables sin esperar en tiempo real.
+- [ ] Prueba con **2 jugadores** turnándose contra el goblin (núcleo multijugador y conciencia compartida del turno).
+- **Listo cuando:** tests deterministas cubren victoria, expiración de turno con reenvíos, y cancelación al actuar; en REPL dos jugadores derrotan al goblin por turnos.
+- **⛳ checkpoint:** revisar el ritmo de los reenvíos y la legibilidad de la narración de combate.
+
+#### Hito 7 — Grafo de historia + playthrough integrado (PoC "listo")
+**Objetivo:** cablear el mecanismo del grafo (§6) aunque sean pocos nodos-de-historia, y validar la aventura completa.
+- [ ] Evaluación de aristas: al morir el goblin se dispara la condición → salto de nodo; el nuevo nodo declara sus ubicaciones activas y el DM anuncia el nuevo mapeo de canales.
+- [ ] Recorrido completo: crear personaje → comprar espada en el pueblo → ir al dungeon → derrotar al goblin → nodo final/victoria.
+- [ ] Sesión canónica reproducible (script de la partida) como test de regresión end-to-end.
+- **Listo cuando:** el playthrough completo corre en terminal y como test; el salto de nodo recicla ubicaciones correctamente.
+- **⛳ checkpoint:** **motor jugable end-to-end en simulador.** A partir de aquí, el playtest en malla real (Hito 8).
+
+#### Hito 8 — Playtest en malla real (cierra el PoC)
+**Objetivo:** implementar la interfaz de transporte del Hito 2 contra Meshtastic real y jugar la micro aventura sobre RF, sin tocar la lógica del motor — prueba de que la abstracción funciona y de que el diseño aguanta las restricciones reales del medio.
+
+**Prerequisitos (bloqueantes, cerrar antes de transmitir):**
+- [ ] **Región Meshtastic de Costa Rica** (US vs ANZ, SUTEL) — §3/§10. En cuanto se transmite deja de ser diferible.
+- [ ] **Límites de firmware** verificados (tamaño de payload real, hop limit 0/1, comportamiento de canales) — §10.
+- [ ] Nodos en mano (DM + jugadores) y provisionados con el pool de canales físicos.
+
+**Pasos:**
+- [ ] **Transporte Meshtastic real:** implementación de `broadcast`/`recibir` sobre `SerialInterface` (un puerto por nodo), detrás de la misma interfaz del Hito 2. El motor no cambia.
+- [ ] **Cliente-de-jugador CLI:** programa por terminal, atado a un puerto serial, que envía/recibe en un canal (el equivalente real a "un jugador" de la REPL simulada).
+- [ ] **Rig de banco:** DM + jugadores por USB en la misma máquina; separación física para evitar desensibilización por proximidad; hub USB con alimentación si hace falta.
+- [ ] Correr la aventura completa (crear → comprar → dungeon → goblin) sobre RF con 2–3 jugadores reales.
+- **Listo cuando:** el playthrough completo se juega sobre malla real; se observan y anotan las restricciones que el simulador ocultaba (truncado de payload, pérdidas, ritmo de aire).
+- **⛳ checkpoint:** **PoC terminado.** Revisar la experiencia real y decidir siguientes pasos (persistencia transaccional, SBC/solar, más contenido, portar a Rust).
+
+---
+
+## 12. Modelo de datos (frontera contenido / runtime)
+
+La frontera motor/contenido (§8) se concreta en **tres categorías**, y saber en cuál cae cada dato es la decisión de diseño nº1:
+
+1. **Esquema (la forma).** Qué campos existen y de qué tipo. Vive en el **código del motor** (structs/dataclasses). El diseñador no lo declara ni lo cambia; el motor no sabría qué hacer con un campo inventado.
+2. **Valores de arranque / knobs de balance.** Los números iniciales de *esta* campaña. Viven en **config** y son concretos a propósito (son la decisión de diseño). Ej.: `[character_start]` con `max_hp`, `gold`, `attack`, `hit_chance`, y un `default_description` de relleno.
+3. **Datos de instancia.** Lo propio de cada jugador/partida, capturado en runtime y persistido. Ej.: `name`, `description`, hp actual, oro, inventario, ubicación, `creation_seed`.
+
+### Personaje
+- **En config (`[character_start]`):** solo categoría 2 — stats base compartidos por todos + `default_description`.
+- **En runtime (`Character`):** `name` (input del jugador), `description` (texto libre del jugador: identidad, motivaciones — categoría 3), `backstory[]` (líneas de *sucesos* acumuladas en la creación, §13), `hp`/`max_hp`, `gold`, `attack`, `hit_chance`, `location`, `inventory[]`, y `creation_seed` (semilla RNG persistida, §4).
+- **Por qué `name`/`description` no van en config:** un valor fijo ahí haría que *todos* los personajes nazcan iguales; son identidad, y la identidad es lo que distingue a dos jugadores que eligieron el mismo camino.
+
+### Estado de mundo (runtime)
+Ocupación por ubicación (quién está dónde — base de la presencia-como-autorización, §5), nodo-de-historia actual, estado de turno (§5), `PendingInteraction` por jugador (§5) y el estado de economía (stock de tienda). Todo pequeño y estructurado → persistencia transaccional trivial (§7).
+
+### Contenido (config)
+Campaña (`content/poc_adventure.toml`): capítulos/grafo, `[locations.*]`, `[character_start]`, `[shop]`, `[[monsters]]`. Orígenes de personaje, uno por archivo (`content/origins/<id>.toml`, §13). Convenciones e ids: §8.
+
+## 13. Creación de personaje
+
+La creación es una mecánica de rol de primera clase, no un delta fijo: el jugador construye su personaje **eligiendo a través de una pequeña historia** (inspiración: Fear & Hunger). Ocurre por DM (§5), antes de "nacer" en la ubicación inicial.
+
+### Un origen es un grafo de decisiones
+Mismo patrón que el grafo de historia (§6): nodos = *prompts* del DM, aristas = *opciones* del jugador. Cada opción carga **efectos** (deltas de stats) y una línea de **lore**, y apunta al siguiente paso (`next`); una opción sin `next` termina la creación. Se entra por `start`. Un archivo por origen (`content/origins/<id>.toml`).
+
+### Efectos y azar
+Un efecto se escribe `"<signo><valor>"` con valor entero (`"+2"`, `"-1"`) o dado (`"+1d4"`). Las tiradas usan el `creation_seed` del personaje → reproducibles (§4). El loader valida que cada stat exista y cada efecto esté bien formado.
+
+### Narrar sucesos, no personalidad
+El `lore` de las opciones describe **hechos y consecuencias** ("Escapaste con la bolsa y una cicatriz nueva"), **no** rasgos internos ("eres un cobarde"). El árbol aporta el *qué pasó* (→ `backstory[]`); el jugador aporta el *quién es* mediante su `description` libre. Así dos jugadores con el mismo camino no quedan clonados. Si el jugador no escribe descripción, se usa `default_description`.
+
+### Flujo (por DM, con `PendingInteraction`)
+1. `crear <nombre>` → el DM crea el borrador (base de `[character_start]` + `creation_seed`), pide una `description` libre (opcional) y lista los orígenes.
+2. El jugador elige origen → se carga su archivo, se va a `start`, se muestran prompt + opciones.
+3. El jugador elige opción → se aplican `effects` (tiradas con el seed), se añade `lore` al `backstory`, se salta a `next`. Sin `next` → **finaliza**: coloca al personaje en la ubicación inicial y anuncia stats + mapeo de canales.
+
+### Alcance en el PoC
+Construir el **mecanismo** (caminar el grafo + efectos + RNG sembrado + `PendingInteraction`) con **contenido mínimo**: 2 orígenes, 2–3 pasos, 2 opciones por paso. Clases/point-buy elaborados = iteración posterior (añadir archivos, no rediseñar).
+
+---
+
+## Apéndice: principio de coherencia del diseño
+
+Cada decisión refuerza a la siguiente: el juego es ligero *porque* es determinista y de texto; esa ligereza hace viable el nodo solar portátil; el nodo portátil hace posible "llevar el mundo a los jugadores"; el texto telegráfico encaja con el límite de tamaño de LoRa; el modelo de canales-por-ubicación da eficiencia (broadcast) e interacción social en una sola decisión; la presencia-como-autorización elimina la necesidad de garantías de la radio; el reenvío escalonado logra fiabilidad sin depender de la plataforma; y la frontera motor/contenido convierte un juego en una plataforma para que la comunidad haga juegos. El resultado: un MMO asíncrono que respira al ritmo del día de sus jugadores.

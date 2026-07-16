@@ -1,0 +1,45 @@
+# =====================================================================
+#  MMMRPG — Origen de personaje: "Hijo del clero"
+#
+#  Mismo patrón que mercenario.toml (§13 del DESIGN):
+#  grafo de decisiones; cada opción aplica `effects` sobre
+#  [character_start] y añade una línea de backstory (sucesos, no
+#  personalidad). Se entra por `start`; opción sin `next` = fin.
+#
+#  Efecto:  "<signo><valor>"  entero ("+2","-1") o dado ("+1d4").
+# =====================================================================
+
+[origin]
+id = "clero"
+name = "Hijo del clero"
+intro = "Criado entre incienso y silencio, bajo la mano dura del templo."
+start = "voto"
+
+[steps.voto]
+prompt = "El templo te exige un voto de por vida."
+
+  [[steps.voto.options]]
+  text = "Lo juras"
+  lore = "El templo te viste y te alimenta."
+  effects = { max_hp = "+2", hit_chance = "+5" }
+  next = "milagro"
+
+  [[steps.voto.options]]
+  text = "Escapas en la noche"
+  lore = "Te llevaste el cepillo de las limosnas."
+  effects = { gold = "+12", attack = "+1" }
+  next = "milagro"
+
+[steps.milagro]
+prompt = "Un moribundo te pide un milagro que no sabes hacer."
+
+  [[steps.milagro.options]]
+  text = "Rezas con él hasta el alba"
+  lore = "Amaneció vivo. Nadie sabe por qué."
+  effects = { max_hp = "+1d4" }
+  # sin `next`: fin de la creación
+
+  [[steps.milagro.options]]
+  text = "Le vendes una reliquia falsa"
+  lore = "Pagó. Desapareciste antes del amanecer."
+  effects = { gold = "+8", hit_chance = "-5" }

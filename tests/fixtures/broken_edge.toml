@@ -1,0 +1,18 @@
+# Fixture roto a propósito: un path apunta a un capítulo inexistente.
+[campaign]
+name = "Rota"
+start_node = "a"
+
+[chapters.a]
+title = "A"
+locations = []
+
+  [[chapters.a.paths]]
+  to = "no_existe"
+  conditions = ["x"]
+
+[character_start]
+max_hp = 10
+gold = 0
+attack = 1
+hit_chance = 50

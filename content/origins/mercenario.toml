@@ -1,0 +1,51 @@
+# =====================================================================
+#  MMMRPG — Origen de personaje: "Mercenario"
+#
+#  Un origen es un pequeño GRAFO DE DECISIONES (mismo patrón que el
+#  grafo de historia, §6). Se entra por `start`; cada opción que elige
+#  el jugador aplica `effects` sobre los stats base de la campaña
+#  ([character_start]) y añade una línea de backstory. Una opción sin
+#  `next` termina la creación.
+#
+#  Gramática de un efecto:  "<signo><valor>"
+#    - valor entero:  "+2", "-1"
+#    - dado:          "+1d4"   (roll con el RNG SEMBRADO del personaje,
+#                               reproducible; ver §4/§7)
+#
+#  Nota de medio: prompts y opciones cortos — se leen sobre LoRa.
+# =====================================================================
+
+[origin]
+id = "mercenario"
+name = "Mercenario"
+intro = "Espada en mano y hambre en el estómago desde niño."
+start = "primera_sangre"
+
+[steps.primera_sangre]
+prompt = "Tu primer contrato salió mal. Sangre en la nieve."
+
+  [[steps.primera_sangre.options]]
+  text = "Peleas hasta el final"
+  lore = "Sobreviviste. Los otros no."
+  effects = { attack = "+2", max_hp = "+1d4" }
+  next = "el_trato"
+
+  [[steps.primera_sangre.options]]
+  text = "Huyes y vives"
+  lore = "Escapaste con la bolsa y una cicatriz nueva."
+  effects = { hit_chance = "+10", max_hp = "-1" }
+  next = "el_trato"
+
+[steps.el_trato]
+prompt = "Un noble te ofrece oro por traicionar a tu capitán."
+
+  [[steps.el_trato.options]]
+  text = "Aceptas el oro"
+  lore = "El noble pagó. Tu capitán nunca lo supo."
+  effects = { gold = "+10", hit_chance = "-5" }
+  # sin `next`: fin de la creación
+
+  [[steps.el_trato.options]]
+  text = "Adviertes a tu capitán"
+  lore = "Tu capitán te debe la vida."
+  effects = { hit_chance = "+10", attack = "+1" }
