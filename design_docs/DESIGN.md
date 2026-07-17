@@ -119,6 +119,9 @@ La campaña se estructura como un **grafo dirigido de nodos-de-historia**. Cada 
 ### El grafo resuelve el límite de canales
 Cada nodo-de-historia **declara su propio conjunto de ubicaciones activas**. En cada momento de la historia solo existen las salas relevantes a ese capítulo; al saltar de nodo, el conjunto de ubicaciones (y por tanto de canales físicos) se recicla. Esto convierte el límite de ~8 canales simultáneos (§3) de una restricción global del mundo en un **presupuesto por-capítulo**, mucho más fácil de respetar. Beneficio secundario: da ritmo narrativo, porque cada nodo se siente como una escena con su propio escenario. Este es el mecanismo que resuelve el pendiente "mapeo ubicaciones↔canales" de versiones anteriores.
 
+### Condiciones y transición (implementado)
+Cada arista lleva una lista de condiciones (AND). El motor (`engine/story.py`) las evalúa contra el estado tras cada comando; la **primera arista lista** dispara el salto. DSL soportado: `monster_dead.<id>`, `party_at.<ubicación>`, `party_defeated`. Una condición **desconocida se evalúa como falsa** (nunca dispara), así que el contenido puede llevar aristas aspiracionales que el motor aún no sabe evaluar. Al saltar: el grupo vivo se reubica en la primera ubicación del nuevo capítulo, los combates se descartan, y cada jugador recibe por DM el nuevo capítulo + su contexto (el "mapeo" que promete §5). En el PoC, `ir entrada` (boca de la cripta) dispara pueblo→dungeon, y `monster_dead.goblin` dispara dungeon→victoria.
+
 
 
 ## 7. Hardware y energía
@@ -264,10 +267,10 @@ Cada hito tiene: **objetivo**, **pasos**, **listo cuando** (criterio verificable
 
 #### Hito 7 — Grafo de historia + playthrough integrado (PoC "listo")
 **Objetivo:** cablear el mecanismo del grafo (§6) aunque sean pocos nodos-de-historia, y validar la aventura completa.
-- [ ] Evaluación de aristas: al morir el goblin se dispara la condición → salto de nodo; el nuevo nodo declara sus ubicaciones activas y el DM anuncia el nuevo mapeo de canales.
-- [ ] Recorrido completo: crear personaje → comprar espada en el pueblo → ir al dungeon → derrotar al goblin → nodo final/victoria.
-- [ ] Sesión canónica reproducible (script de la partida) como test de regresión end-to-end.
-- **Listo cuando:** el playthrough completo corre en terminal y como test; el salto de nodo recicla ubicaciones correctamente.
+- [x] Evaluación de aristas (`engine/story.py`): DSL de condiciones (`monster_dead.<id>`, `party_at.<loc>`, `party_defeated`; desconocidas = false); tras cada comando se dispara la primera arista lista → salto de capítulo, reubicando al grupo y anunciando el nuevo capítulo/contexto por DM.
+- [x] Recorrido completo: crear → comprar espada → `ir entrada` (→ dungeon) → matar al goblin (→ victoria).
+- [x] Sesión canónica reproducible como test de regresión end-to-end (`test_canonical_playthrough`).
+- **Listo cuando:** ✅ el playthrough completo corre en terminal y como test; el salto de capítulo recicla ubicaciones. 8 tests de story (104 total).
 - **⛳ checkpoint:** **motor jugable end-to-end en simulador.** A partir de aquí, el playtest en malla real (Hito 8).
 
 #### Hito 8 — Playtest en malla real (cierra el PoC)
@@ -333,6 +336,9 @@ El `lore` de las opciones describe **hechos y consecuencias** ("Escapaste con la
 3. Por cada paso, el jugador elige una opción → se registran sus `effects` y su `lore`; se salta a `next`. Sin `next` → termina el árbol.
 4. **Al final** se pide la `description` libre (opcional). Se pide *última* a propósito, para que la inspire el backstory recién construido.
 5. **Finaliza:** se aplican todos los `effects` registrados con el RNG sembrado (reproducible), se compone el `backstory`, y el personaje **nace** en la ubicación inicial — anuncio público en el canal + stats por DM.
+
+### Muerte y reaparición
+Un personaje muerto (hp ≤ 0) deja de aceptar acciones: el DM **ignora todas sus acciones de personaje** (atacar, moverse, comprar…) en una **sola puerta** del dispatcher — por eso las acciones individuales no chequean la vida. El jugador simplemente vuelve a `crear` un personaje, que reemplaza al muerto; `ayuda` sigue disponible. (La vida es una variable de personaje, no de jugador: el mismo nodo puede volver a jugar creando de nuevo.)
 
 ### Alcance en el PoC
 Construir el **mecanismo** (caminar el grafo + efectos + RNG sembrado + `PendingInteraction`) con **contenido mínimo**: 2 orígenes, 2–3 pasos, 2 opciones por paso. Clases/point-buy elaborados = iteración posterior (añadir archivos, no rediseñar).

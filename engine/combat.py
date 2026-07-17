@@ -31,10 +31,10 @@ from .state import Character, CombatState, MonsterInstance, WorldState
 # --- public entry points ----------------------------------------------
 
 def player_attack(world: WorldState, node: str, char: Character, cmd, now: float) -> list[Reply]:
-    """Resolve a player's `atacar <target>` and advance the turn."""
-    if char.hp <= 0:
-        return [Reply("dm", node, vocab.YOU_ARE_DOWN)]
+    """Resolve a player's `atacar <target>` and advance the turn.
 
+    The caller guarantees `char` is alive (dead characters are gated out in the
+    dispatcher), so no hp check is needed here."""
     loc = char.location
     monster = world.monsters.get(cmd.args[0])
     if monster is None or not monster.alive or monster.location != loc:

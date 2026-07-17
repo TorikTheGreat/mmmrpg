@@ -89,13 +89,27 @@ def test_acting_cancels_pending_reminders():
 
 # --- review regressions ------------------------------------------------
 
-def test_downed_player_cannot_attack():
+def test_dead_character_channel_action_is_ignored():
     w = _make_world([("J1", "Ann")], hit_chance=100, attack=5)
-    w.characters["J1"].hp = 0                           # already down
-    replies = _atk(w, "J1", now=0)
-    assert any("fuera de combate" in r.text.lower() for r in replies)
-    assert "cripta" not in w.combats                    # no combat started
-    assert w.monsters["goblin"].hp == 10                # untouched
+    w.characters["J1"].hp = 0
+    replies = _atk(w, "J1", now=0)                       # !atacar on a channel
+    assert replies == []                                # ignored, no combat
+    assert "cripta" not in w.combats and w.monsters["goblin"].hp == 10
+
+
+def test_dead_character_dm_action_gets_dead_message():
+    w = _make_world([("J1", "Ann")], hit_chance=100)
+    w.characters["J1"].hp = 0
+    replies = handle_message(w, Message("J1", "dm", None, "DM", "estado"))
+    assert any("muerto" in r.text.lower() for r in replies)
+
+
+def test_dead_character_can_create_a_new_one():
+    w = _make_world([("J1", "Ann")], hit_chance=100)
+    w.characters["J1"].hp = 0
+    replies = handle_message(w, Message("J1", "dm", None, "DM", "crear Bob"))
+    assert "J1" in w.pending                             # creation started
+    assert not any("ya tienes" in r.text.lower() for r in replies)
 
 
 def test_cannot_move_during_combat():

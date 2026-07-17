@@ -19,7 +19,7 @@ from collections.abc import Callable
 
 from transport.base import Message
 
-from . import combat, commands, creation, render
+from . import combat, commands, creation, render, story
 from . import vocab_es as vocab
 from .commands import Command
 from .reply import Reply
@@ -31,14 +31,15 @@ def handle_message(world: WorldState, msg: Message, now: float = 0.0) -> list[Re
     # A DM from a player mid-creation is an answer to the guided flow,
     # not a command.
     if msg.kind == "dm" and msg.sender in world.pending:
-        return creation.advance_creation(world, msg.sender, msg.text)
+        return creation.advance_creation(world, msg.sender, msg.text) + story.advance_story(world)
 
     tag, payload = commands.parse_command(msg.text, source=msg.kind)
     if tag in ("chat", "empty", "noop"):
         return []                              # not a command — ignore
     if tag == "error":
         return [_reply_to_sender(msg, payload)]
-    return _dispatch(world, msg, payload, now)
+    replies = _dispatch(world, msg, payload, now)
+    return replies + story.advance_story(world)   # the command may trigger a chapter jump
 
 
 def _reply_to_sender(msg: Message, text: str) -> Reply:
@@ -56,21 +57,19 @@ def _dispatch(world: WorldState, msg: Message, cmd: Command, now: float) -> list
     if cmd.verb == commands.HELP:
         return _handle_help(msg, cmd)
 
-    # Onboarding takes priority over route enforcement: someone without a
-    # character is either creating one or being pointed at `crear`.
+    # `crear` is how you get — or, once dead, replace — a character.
+    if cmd.verb == commands.CREATE:
+        return _handle_create(world, msg, cmd, char)
+
+    # No character yet: prompt to create on DM; ignore anonymous channel commands
+    # (so a bystander never gets an unsolicited DM).
     if char is None:
-        if cmd.verb == commands.CREATE:
-            if msg.kind == "dm":
-                return creation.start_creation(world, node, cmd.arg_text)
-            # `!crear` on a channel: reply on the channel — never an unsolicited DM.
-            return [_reply_to_sender(msg, vocab.USE_BY_DM.format(verb=cmd.keyword))]
-        # Any other verb without a character: prompt on DM, ignore on a channel
-        # (so a bystander never gets an unsolicited DM).
         return [Reply("dm", node, vocab.NO_CHARACTER)] if msg.kind == "dm" else []
 
-    # From here the sender has a character.
-    if cmd.verb == commands.CREATE:
-        return [_reply_to_sender(msg, vocab.ALREADY_HAS_CHARACTER.format(name=char.name))]
+    # A dead character ignores every action — the player is expected to `crear`
+    # a new one. This single gate is why individual actions don't check hp.
+    if not char.alive:
+        return [Reply("dm", node, vocab.YOU_ARE_DEAD)] if msg.kind == "dm" else []
 
     # A verb must arrive on its expected medium (channel vs DM).
     if not _route_ok(cmd.route, msg.kind):
@@ -87,6 +86,21 @@ def _dispatch(world: WorldState, msg: Message, cmd: Command, now: float) -> list
     if handler is None:
         return [_reply_to_sender(msg, vocab.NOT_IMPLEMENTED.format(verb=cmd.keyword))]
     return handler(world, node, char, cmd)
+
+
+def _handle_create(world: WorldState, msg: Message, cmd: Command, char) -> list[Reply]:
+    """`crear`: get a character, or replace a dead one. A live character can't
+    re-create; `!crear` on a channel is guided to DM; a terminal chapter has no
+    room to be born into."""
+    node = msg.sender
+    if char is not None and char.alive:
+        return [_reply_to_sender(msg, vocab.ALREADY_HAS_CHARACTER.format(name=char.name))]
+    if msg.kind != "dm":
+        # `!crear` on a channel: reply on the channel, never an unsolicited DM.
+        return [_reply_to_sender(msg, vocab.USE_BY_DM.format(verb=cmd.keyword))]
+    if not world.active_locations():
+        return [Reply("dm", node, vocab.ADVENTURE_OVER)]
+    return creation.start_creation(world, node, cmd.arg_text)
 
 
 def _route_ok(route: str, kind: str) -> bool:

@@ -93,7 +93,7 @@ def test_worldstate_starts_at_start_node():
     campaign = load_campaign(ROOT / "content" / "poc_adventure.toml")
     w = WorldState.new(campaign)
     assert w.current_chapter == campaign.start_node == "pueblo"
-    assert set(w.active_locations()) == {"plaza", "tienda", "taberna"}
+    assert set(w.active_locations()) == {"plaza", "tienda", "taberna", "entrada"}
 
 
 def test_worldstate_occupants():

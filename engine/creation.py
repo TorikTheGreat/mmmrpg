@@ -22,7 +22,7 @@ from .state import (
 def start_creation(world: WorldState, node: str, name: str) -> list[Reply]:
     """Begin creating a character for `node`, or refuse if it already has one."""
     existing = world.characters.get(node)
-    if existing is not None:
+    if existing is not None and existing.alive:        # a dead character may be replaced
         return [Reply("dm", node, vocab.ALREADY_HAS_CHARACTER.format(name=existing.name))]
     world.pending[node] = PendingCreation(name=name, seed=world.next_seed())
     intro = vocab.CREATING.format(name=name)

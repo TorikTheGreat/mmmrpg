@@ -19,11 +19,11 @@ start_node = "pueblo"
 [chapters.pueblo]
 title = "Empieza la aventura"
 description = "Nuestros héroes llegan a un pueblo aterrorizado."
-locations = ["plaza", "tienda", "taberna"]
+locations = ["plaza", "tienda", "taberna", "entrada"]
 
   [[chapters.pueblo.paths]]
   to = "dungeon"
-  conditions = ["party_moves.dungeon", "time_of_day.night"]   # a list means AND
+  conditions = ["party_at.entrada"]   # asomarse a la boca de la cripta hace descender
 
   [[chapters.pueblo.paths]]
   to = "bosque"
@@ -40,7 +40,7 @@ locations = ["cripta"]
 
   [[chapters.dungeon.paths]]
   to = "derrota"
-  conditions = ["monster_wins.goblin"]
+  conditions = ["party_defeated"]
 
 [chapters.bosque]
 title = "Vergonzosa escapatoria"
@@ -86,6 +86,10 @@ description = "Cerveza tibia y rumores calientes."
 [locations.cripta]
 name = "La cripta del goblin"
 description = "Húmeda, oscura, con olor a naipes marcados."
+
+[locations.entrada]
+name = "Entrada a la cripta"
+description = "Una boca oscura en la ladera. Huele a humedad y a naipes viejos."
 
 [locations.claro]
 name = "Claro del bosque"
