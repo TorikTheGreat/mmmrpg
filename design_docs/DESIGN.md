@@ -277,16 +277,30 @@ Cada hito tiene: **objetivo**, **pasos**, **listo cuando** (criterio verificable
 **Objetivo:** implementar la interfaz de transporte del Hito 2 contra Meshtastic real y jugar la micro aventura sobre RF, sin tocar la lógica del motor — prueba de que la abstracción funciona y de que el diseño aguanta las restricciones reales del medio.
 
 **Prerequisitos (bloqueantes, cerrar antes de transmitir):**
-- [ ] **Región Meshtastic de Costa Rica** (US vs ANZ, SUTEL) — §3/§10. En cuanto se transmite deja de ser diferible.
-- [ ] **Límites de firmware** verificados (tamaño de payload real, hop limit 0/1, comportamiento de canales) — §10.
-- [ ] Nodos en mano (DM + jugadores) y provisionados con el pool de canales físicos.
+- [x] **Región: US** confirmada (915 MHz, legal en CR).
+- [~] **Límites de firmware** (payload, hop limit, canales) — se observan sobre la marcha en el rig.
+- [x] Nodos en mano y **provisionados** con el pool de canales de juego (`scripts/setup_channels.py`, idempotente; nunca toca el canal 0/LongFast).
 
 **Pasos:**
-- [ ] **Transporte Meshtastic real:** implementación de `broadcast`/`receive` sobre `SerialInterface` (un puerto por nodo), detrás de la misma interfaz del Hito 2. El motor no cambia.
-- [ ] **Cliente-de-jugador CLI:** programa por terminal, atado a un puerto serial, que envía/recibe en un canal (el equivalente real a "un jugador" de la REPL simulada).
-- [ ] **Rig de banco:** DM + jugadores por USB en la misma máquina; separación física para evitar desensibilización por proximidad; hub USB con alimentación si hace falta.
-- [ ] Correr la aventura completa (crear → comprar → dungeon → goblin) sobre RF con 2–3 jugadores reales.
-- **Listo cuando:** el playthrough completo se juega sobre malla real; se observan y anotan las restricciones que el simulador ocultaba (truncado de payload, pérdidas, ritmo de aire).
+- [x] **Transporte Meshtastic real** (`transport/meshtastic_transport.py`): `broadcast`/`send_dm`/`receive` sobre `SerialInterface`, detrás de la misma interfaz del Hito 2 — **el motor no cambia** (107 tests del sim intactos). Broadcast (nunca canal 0) y DM (por canal de juego compartido; PKC aún no intercambia claves) validados sobre RF.
+- [x] **Nodo-DM** (`engine/mesh_host.py`): corre el motor sobre el transporte real, con reciclaje de canales por-capítulo. El envío en un salto de capítulo usa `transition_aware_send`: emite bajo la **unión** del mapa viejo y el nuevo, para que el feedback de la sala que dejas (p.ej. `Goblin cae`/`¡Victoria!`) **y** el scene-set de la sala nueva lleguen ambos, y luego se asienta en el mapa nuevo para el enrutamiento de entrada.
+- [x] **Cliente-de-jugador CLI** (`transport/client.py`): comandos personales por DM, canal para combate/chat, impresión en hilo de fondo.
+- [x] **Rig de banco:** la aventura completa (crear → comprar → bajar → **combatir al goblin** → victoria) se jugó de punta a punta sobre RF real con el motor sin cambios (`scripts/rf_playtest.py`).
+- [x] **Cortesía de aire:** `MeshtasticTransport(send_gap=...)` espacia nuestras transmisiones un mínimo de segundos (banco: 3 s) para no saturar la banda LoRa compartida — ni la nuestra ni la de otros mesheros.
+- **Bug raíz encontrado y corregido:** los DMs llegaban pero **ningún broadcast de canal** subía al motor. Causa: `BROADCAST_NUM` estaba **sin definir** en `_on_receive`, así que cualquier paquete no-DM lanzaba `NameError` y se descartaba (los DMs retornaban antes, por eso funcionaban). El síntoma engañaba a "desensibilización por proximidad": el radio **sí** recibía y almacenaba los broadcasts (se volcaban al reconectar un cliente) — el RF siempre estuvo bien. Lección: el radio guarda y **reproduce** su historial al cliente que se conecta; un DM addressed+ACK es robusto (reintenta, PKC), un broadcast es un disparo único sin ACK.
+- **Listo cuando:** ~~el playthrough completo se juega sobre malla real~~ ✅ — restricciones reales anotadas: latencia de ~2–6 s por salto, aire compartido muy cargado por la malla pública local (conviene el `send_gap`), y los DMs salen por PKC (canal 0/PKI) en cuanto hay clave pública, lo que los hace más fiables que los broadcasts.
+- **Pasada de code review (corregidos):**
+  - **Salto de capítulo tragaba respuestas de la sala anterior** (el remap iba antes del envío) → `transition_aware_send` con envío por unión de mapas (test de regresión en `tests/test_mesh_host.py`).
+  - **DM en texto plano por canal 0/LongFast se aceptaba como comando** → solo se acepta un DM cifrado por PKC o llegado por canal de juego; el texto plano por LongFast se ignora.
+  - **Aprovisionamiento desalineado** (`setup_channels.py` escribía en el primer slot libre) → escribe en los índices exactos [2,3,4,5] del runtime y **verifica el PSK**, no solo el nombre; se niega a pisar un canal ajeno.
+  - **`send_gap` no llegaba a producción** → el nodo-DM y el cliente lo pasan (fuente única en `transport/channels.py`).
+  - **Robustez del transporte:** guard de `packet["from"]` ausente (evita que el hilo lector muera), lock del mapa de canales (carrera main/lector), y aviso al truncar si un capítulo tiene más salas activas que canales.
+  - **Limpieza:** `overnight_rf_test.py` (copia ~95% de `rf_playtest.py`) eliminado; el runner comparte los helpers del host; constantes de canal unificadas.
+  - **Validación:** el fix del salto de capítulo (#1) se **confirmó sobre RF real** — el player recibe `Goblin cae`/botín/`¡Victoria!` en el golpe mortal (antes se descartaban). El resto de fixes se cubren con unit tests (110 en verde, incl. regresión en `tests/test_mesh_host.py`).
+  - **Diferido (no reproducible en este banco, documentado a propósito):**
+    - *Guard de DM texto-plano por canal 0 (#2):* correcto por inspección; validarlo requiere un nodo hostil externo que emita un DM en claro por LongFast.
+    - *Aprovisionamiento en índices exactos (#3):* nuestras radios ya están en 2-5, así que el camino de "radio de fábrica" (primer slot libre = 1) no se ejercita aquí; se probaría con una radio virgen.
+    - *Resend de DM a nivel de aplicación (#6):* hoy se apoya en el ARQ del firmware (`wantAck` reintenta hasta el ACK); el runner de test hace resend propio, producción no.
 - **⛳ checkpoint:** **PoC terminado.** Revisar la experiencia real y decidir siguientes pasos (persistencia transaccional, SBC/solar, más contenido, portar a Rust).
 
 ---
