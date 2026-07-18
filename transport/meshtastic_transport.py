@@ -26,6 +26,7 @@ import time
 from collections import deque
 from collections.abc import Iterator
 
+from meshtastic.protobuf import portnums_pb2
 from meshtastic.serial_interface import SerialInterface
 from pubsub import pub
 
@@ -42,10 +43,17 @@ def node_id(num: int) -> str:
 
 class MeshtasticTransport(Transport):
     def __init__(self, port: str, location_channels: dict[str, int], dm_channel: int,
-                 send_gap: float = 0.0) -> None:
+                 send_gap: float = 0.0, debug: bool = False, telemetry=None,
+                 dm_tries: int = 3) -> None:
         if dm_channel == PRIMARY_CHANNEL:
             raise ValueError("refusing to send DMs on channel 0 (LongFast)")
         self.dm_channel = dm_channel
+        self.dm_tries = dm_tries        # resend a DM only on an EXPLICIT firmware failure verdict
+        #                                 (routing MAX_RETRANSMIT), never on a timeout — a slow but
+        #                                 eventually-successful ACK must not trigger a duplicate
+        self.debug = debug              # log every received text packet + the accept/drop decision,
+        #                                 and log-and-accept (rather than drop) suspicious DMs
+        self.telemetry = telemetry      # optional Telemetry: a CSV row per rx/tx/ack for later analysis
         self.send_gap = send_gap        # min seconds between our transmissions (airtime courtesy)
         self._last_send = 0.0
         self._inbox: deque[Message] = deque()
@@ -82,18 +90,49 @@ class MeshtasticTransport(Transport):
         if idx is None:
             return                     # location has no channel now — drop, never fall back to 0
         self._throttle()
+        if self.telemetry:
+            self.telemetry.log("tx_chan", direction="out", channel=f"{idx}:{location}", text=text)
         self._iface.sendText(text, channelIndex=idx)
 
     def send_dm(self, node: str, text: str) -> None:
-        # Addressed to the node and encrypted with a shared game channel's key,
-        # so it decrypts without a prior PKC key exchange. It rides a game
-        # channel (never 0/LongFast); other nodes ignore it because it is
-        # addressed, not a broadcast. wantAck=True makes the firmware retransmit
-        # until the recipient ACKs (link-layer ARQ) — the reliability the
-        # Transport contract promises. (Application-level resend on top is left
-        # to the caller; the RF test runner does it.)
-        self._throttle()
-        self._iface.sendText(text, destinationId=node, channelIndex=self.dm_channel, wantAck=True)
+        # Addressed and PKC-encrypted to the recipient (symmetric with how nodes
+        # DM us), never a broadcast, never channel 0/LongFast. wantAck gives the
+        # firmware's link-layer ARQ and, crucially, a definitive verdict per
+        # message: routing NONE == delivered, MAX_RETRANSMIT == the firmware
+        # tried and gave up. We act on that verdict, not on a clock: resend ONLY
+        # on an explicit failure. A slow-but-successful ACK (seen up to ~30s)
+        # thus never triggers a duplicate, while a genuine loss is recovered.
+        self._send_dm(node, text, attempt=1)
+
+    def _send_dm(self, node: str, text: str, attempt: int) -> None:
+        if attempt == 1:
+            self._throttle()           # resends follow a ~30s failure, already well-spaced
+        if self.telemetry:
+            self.telemetry.log("tx_dm", direction="out", node=node, text=text,
+                               detail=(f"attempt {attempt}" if attempt > 1 else ""))
+        t0 = time.monotonic()
+
+        def _ack(packet) -> None:
+            dec = packet.get("decoded", {}) or {}
+            routing = dec.get("routing", {})
+            err = routing.get("errorReason", "NONE") if isinstance(routing, dict) else routing
+            latency = time.monotonic() - t0
+            if self.debug:
+                print(f"[ack-rx] to={node} routing={err} (+{latency:.1f}s) attempt {attempt}",
+                      flush=True)
+            if self.telemetry:
+                self.telemetry.log("ack", direction="in", node=node, routing=err,
+                                   latency_s=f"{latency:.1f}",
+                                   detail=f"attempt {attempt} snr={packet.get('rxSnr')} "
+                                          f"rssi={packet.get('rxRssi')}")
+            if err != "NONE" and attempt < self.dm_tries:
+                self._send_dm(node, text, attempt + 1)   # explicit failure -> one more attempt
+
+        self._iface.sendData(
+            text.encode("utf-8"), destinationId=node,
+            portNum=portnums_pb2.PortNum.TEXT_MESSAGE_APP,
+            wantAck=True, pkiEncrypted=True,
+            onResponse=_ack, onResponseAckPermitted=True)
 
     def receive(self) -> Iterator[Message]:
         while self._inbox:
@@ -116,6 +155,7 @@ class MeshtasticTransport(Transport):
         if frm is None:
             return                     # malformed packet (common on lossy LoRa) — ignore
         sender = node_id(frm)
+        sig = f"snr={packet.get('rxSnr')} rssi={packet.get('rxRssi')}"   # link quality of this rx
 
         to = packet.get("to")
         if to == self._my_num:
@@ -123,8 +163,16 @@ class MeshtasticTransport(Transport):
             # game channel; a plaintext direct message on channel 0 (LongFast)
             # is public-mesh traffic, never a game command.
             channel = packet.get("channel", 0)
-            pki = packet.get("pkiEncrypted") or packet.get("pki_encrypted")
-            if channel == PRIMARY_CHANNEL and not pki:
+            pki = bool(packet.get("pkiEncrypted") or packet.get("pki_encrypted"))
+            plaintext_longfast = channel == PRIMARY_CHANNEL and not pki
+            if self.debug:
+                verdict = "WOULD-DROP (plaintext LongFast)" if plaintext_longfast else "accept"
+                print(f"[rx dm] from={sender} ch={channel} pki={pki} {verdict} {text!r}", flush=True)
+            if self.telemetry:
+                self.telemetry.log("rx_dm", direction="in", node=sender, channel=channel, pki=pki,
+                                   detail=sig + (" plaintext_longfast" if plaintext_longfast else ""),
+                                   text=text)
+            if plaintext_longfast and not self.debug:
                 return
             self._inbox.append(Message(sender, "dm", None, self.node, text))
             return
@@ -133,9 +181,19 @@ class MeshtasticTransport(Transport):
 
         channel = packet.get("channel", 0)
         if channel == PRIMARY_CHANNEL:
+            if self.debug:
+                print(f"[rx drop] LongFast broadcast from={sender} {text!r}", flush=True)
+            if self.telemetry:
+                self.telemetry.log("rx_drop", direction="in", node=sender, channel=channel,
+                                   detail="longfast_broadcast " + sig, text=text)
             return                     # ignore LongFast broadcast chatter
         with self._lock:
             location = self.channel_locations.get(channel)
+        if self.debug:
+            print(f"[rx chan] from={sender} ch={channel} loc={location} {text!r}", flush=True)
+        if self.telemetry:
+            self.telemetry.log("rx_chan", direction="in", node=sender,
+                               channel=f"{channel}:{location}", detail=sig, text=text)
         if location is not None:
             self._inbox.append(Message(sender, "channel", location, None, text))
 

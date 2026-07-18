@@ -13,19 +13,30 @@ handles both — see its docstring.
     python -m engine.mesh_host content/poc_adventure.toml /dev/ttyUSB0
 """
 
+import os
 import sys
 import time
 from pathlib import Path
 
 from transport.channels import DM_CHANNEL, GAME_CHANNELS, SEND_GAP
 from transport.meshtastic_transport import MeshtasticTransport
+from transport.telemetry import Telemetry
 
 from . import combat, dispatch, story
 from .errors import ContentError
 from .loader import load_campaign, load_origins
 from .state import WorldState
 
+ROOT = Path(__file__).resolve().parent.parent
+TELEMETRY_PATH = ROOT / "telemetry.csv"   # one CSV row per rx/tx/ack/chapter, for later analysis
 POLL_SECONDS = 1.0
+REPLY_DELAY = float(os.environ.get("MESH_REPLY_DELAY", "3.0"))
+# Wait this long after receiving a player's message before answering, so their radio has left its
+# transmit/ACK window (LoRa half-duplex). Telemetry: a reply landing in a free window is ACKed in
+# ~3s; one landing in a busy window takes ~30s and often MAX_RETRANSMITs, then costs a resend — so a
+# slightly longer wait is counter-intuitively FASTER end to end. The best value is environment-
+# dependent (mesh size, hops, distance): tunable via MESH_REPLY_DELAY, the seed of `calibrar`.
+DEBUG = os.environ.get("MESH_DEBUG") == "1"   # log every message/reply (for playtests)
 
 
 def chapter_channels(world: WorldState) -> dict[str, int]:
@@ -89,24 +100,41 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     world = WorldState.new(campaign, origins, world_seed=0)
-    transport = MeshtasticTransport(port, chapter_channels(world),
-                                    dm_channel=DM_CHANNEL, send_gap=SEND_GAP)
+    telemetry = Telemetry(TELEMETRY_PATH)
+    transport = MeshtasticTransport(port, chapter_channels(world), dm_channel=DM_CHANNEL,
+                                    send_gap=SEND_GAP, debug=DEBUG, telemetry=telemetry)
     chapter = world.current_chapter
-    print(f"DM node {transport.node} up on {port}")
+    telemetry.log("session_start", detail=f"node={transport.node} chapter={chapter}")
+    print(f"DM node {transport.node} up on {port}  (debug={DEBUG}, telemetry={TELEMETRY_PATH.name})")
     print(f"chapter {chapter}: channels {transport.location_channels}")
+
+    log_send = (lambda r: print(f"-> {r.kind}->{r.target} {r.text!r}", flush=True)) if DEBUG else None
+
+    def send_and_track(replies) -> None:
+        nonlocal chapter
+        prev = chapter
+        chapter = transition_aware_send(transport, replies, world, chapter, on_send=log_send)
+        if chapter != prev:
+            telemetry.log("chapter", detail=chapter)
 
     try:
         while True:
             now = time.monotonic()
             for msg in transport.receive():
+                if DEBUG:
+                    print(f"<- {msg.kind} from {msg.sender} ch={msg.channel} {msg.text!r}", flush=True)
                 replies = dispatch.handle_message(world, msg, now)   # may jump chapters
-                chapter = transition_aware_send(transport, replies, world, chapter)
+                if replies:
+                    time.sleep(REPLY_DELAY)   # let the sender's radio free up before we answer
+                send_and_track(replies)
             timed = combat.tick(world, now) + story.advance_story(world)   # expiry/defeat
-            chapter = transition_aware_send(transport, timed, world, chapter)
+            send_and_track(timed)
             time.sleep(POLL_SECONDS)
     except KeyboardInterrupt:
         print("\nbye")
     finally:
+        telemetry.log("session_end")
+        telemetry.close()
         transport.close()
     return 0
 

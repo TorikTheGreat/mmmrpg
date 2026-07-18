@@ -11,3 +11,7 @@ overnight_rf.log
 overnight_rf.stdout
 rf_playtest.log
 rf_playtest.stdout
+mesh_host.log
+mesh_host.stdout
+telemetry.csv
+calib.log

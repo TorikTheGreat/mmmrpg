@@ -378,6 +378,33 @@ Una variante de `ir` en la que la llegada **no se difunde** al canal del lugar. 
 - **Interacción con la máquina de turnos:** un monstruo que falla la percepción queda inconsciente del intruso → ronda de sorpresa / ventaja, y no actúa hasta que note (al ser atacado, o re-tirada posterior).
 - ¿Re-percepción por turno mientras el sigiloso permanece?
 
+### Calibración de timing por ambiente
+Camino de depuración (con lo aprendido, incluidas las conclusiones prematuras que hubo que retractar):
+- **Los ACKs no se pierden, llegan lentos.** Instrumentando la latencia del ACK en juego real: el `routing=NONE` (entregado) del firmware llega entre **~3 s y ~27 s**, muy variable (congestión del mesh público). El `wantAck`/ARQ del firmware **entrega de forma fiable por su cuenta**; solo tarda.
+- **Los duplicados los causaba nuestro propio reenvío.** Un `ack_timeout` corto (14 s) declaraba "falló" mientras el ACK lento seguía en vuelo, así que reenviábamos un mensaje **que ya se había entregado** → el jugador lo veía 2–3 veces. La solución: **quitar el reenvío a nivel de app y confiar en el ARQ del firmware** (`send_dm` es fire-and-forget con `wantAck`).
+- **No se aisló PKC vs clave-de-canal.** Se cambió a responder por PKC *y* la fiabilidad mejoró, pero la calibración solo probó delays ≥0.5 s (una eternidad para estos sistemas), sin control a delay ~0 ni comparación de cifrado a igualdad de condiciones. Así que **no hay evidencia de que PKC sea la causa** — queda como hipótesis, no como conclusión.
+- **Ráfagas (airtime):** mandar varios mensajes seguidos desde el DM sí se pierde apretado (sonda de bursts: 4 s → 3/3, 0.3 s → 1/3), porque un radio half-duplex no oye mientras transmite. Lo cubre el **throttle** (`send_gap`) entre transmisiones consecutivas.
+
+Mitigación actual: **fire-and-forget con `wantAck`** (el ARQ del firmware entrega) + **`send_gap`** para espaciar ráfagas + un **`REPLY_DELAY`** pequeño de margen. Sin reenvío de app → sin duplicados. Pendiente de aislar con rigor (control a delay ~0, PKC vs canal a igualdad de condiciones) qué factores importan de verdad — justo lo que motiva el comando `calibrar`.
+
+**Idea:** estos parámetros dependen fuerte del **ambiente y del tamaño del mesh** (número de saltos, congestión, hardware), así que no hay un valor único correcto. Enviar el release con **herramientas de calibración**: un script/comando que mide el delay mínimo que entrega al primer intento en *ese* despliegue y ajusta los knobs. En juego podría ser un **comando `calibrar` votable** — si los jugadores notan duplicados o pérdidas, votan para dispararlo y el nodo-DM re-mide y re-sintoniza.
+- Encaja con la filosofía de la plataforma: el motor es determinista, pero el **medio** es físico y variable; exponer sus knobs (no esconderlos) es coherente con "el contenido y la operación en manos de la comunidad".
+- Barato de arrancar: el andamiaje de medición ya existe (sondas de ACK/burst usadas para diagnosticar el #6).
+
+### Proximidad y potencia de TX (regla de campo)
+**Síntoma engañoso:** jugadores muy cerca (mismo cuarto) con ~50% de `MAX_RETRANSMIT`, pero **canal libre** (ChUtil ~4%) y **SNR bueno** en los mensajes que sí llegan. No es congestión (canal libre) ni señal débil (SNR alto).
+
+**Causa:** la señal llega **demasiado fuerte** (RSSI ~−28 dBm) y **satura/desensibiliza el receptor**; con *RX boosted gain* encendido es peor (amplifica lo que ya sobra). La pista fina: al bajar la potencia, el **SNR SUBE** (6→12 dB) — firma de que el front-end estaba saturado, no limpio.
+
+**Fix (medido en banco):** bajar `tx_power` (30→10 dBm) y apagar `sx126x_rx_boosted_gain` en **ambas** radios → RSSI −28→−75 dBm (rango sano), `MAX_RETRANSMIT` ~50%→**0%**, entrega al primer intento en ~3 s.
+
+**Regla operativa:** *si los jugadores están muy cerca y no reciben bien los mensajes, baja la potencia de TX (y apaga RX boosted gain).* Contraintuitivo — menos potencia entrega mejor de cerca. Candidato directo para el comando `calibrar`: detectar RSSI muy alto (p.ej. > −40 dBm) y sugerir/ajustar potencia a la baja.
+
+### Etiquetar salas con su canal (UX de playtest)
+Feedback de campo: la app de Meshtastic no dice qué canal físico es cada sala, así que el jugador no sabe en cuál mandar `!atacar`. Cuando el DM nombre una ubicación debería anexar su canal actual, p.ej. *"Naces en la plaza del pueblo (mmm-a)"* o *"Desciendes a la cripta (mmm-a)"*.
+- **Dónde vive:** en la capa **host/transporte**, no en el motor — el motor es agnóstico al transporte (no conoce `mmm-a`); el nodo-DM tiene el mapeo `ubicación→canal` y puede reescribir/anexar la etiqueta al enviar. Encaja con "el DM entrega el mapeo de canales por DM" (§7).
+- Como los canales se reciclan por capítulo, la etiqueta debe ser la del mapeo **vigente** al momento de enviar.
+
 ---
 
 ## Apéndice: principio de coherencia del diseño
