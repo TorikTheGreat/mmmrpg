@@ -11,6 +11,7 @@
 name = "La cripta del goblin"
 description = "Un temible y horroroso goblin (?) está aterrorizando el pueblo. Los héroes deben sacarlo de su cripta."
 start_node = "pueblo"
+turn_limit = 120   # segundos por turno de combate — holgado para la latencia de RF
 
 # ---------------------------------------------------------------------
 #  Story nodes (directed graph)

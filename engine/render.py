@@ -22,6 +22,16 @@ def loc_name(world: WorldState, location: str) -> str:
     return loc.name if loc else location
 
 
+def go_options(world: WorldState, char: Character) -> str:
+    """Where a character can currently `ir` — active locations except the one
+    they're already in — as 'Name (id)' so they see what it is and what to type."""
+    dests = [d for d in world.active_locations() if d != char.location]
+    if not dests:
+        return vocab.GO_NOWHERE
+    listed = ", ".join(f"{loc_name(world, d)} ({d})" for d in dests)
+    return vocab.GO_OPTIONS.format(options=listed)
+
+
 def help_list() -> str:
     """The compact list of command names shown by a bare `ayuda` (one short line
     to fit a single LoRa payload). Per-command detail is `ayuda <comando>`."""

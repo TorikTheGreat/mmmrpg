@@ -39,7 +39,18 @@ def handle_message(world: WorldState, msg: Message, now: float = 0.0) -> list[Re
     if tag == "error":
         return [_reply_to_sender(msg, payload)]
     replies = _dispatch(world, msg, payload, now)
-    return replies + story.advance_story(world)   # the command may trigger a chapter jump
+    char = world.characters.get(msg.sender)
+    at_after_cmd = char.location if char else None
+    story_replies = story.advance_story(world)     # the command may trigger a chapter jump
+    if char is not None and payload.verb == commands.MOVE and char.location != at_after_cmd:
+        # Stepping onto a threshold (e.g. the crypt's mouth) instantly descends the
+        # party into the next chapter, relocating them. The move's own "you arrive"
+        # replies are for a place they no longer occupy — drop the stale threshold
+        # arrival (its channel) and personal look (DM); the new chapter sends its scene.
+        replies = [r for r in replies
+                   if r.target != at_after_cmd
+                   and not (r.kind == "dm" and r.target == msg.sender)]
+    return replies + story_replies
 
 
 def _reply_to_sender(msg: Message, text: str) -> Reply:
@@ -55,7 +66,7 @@ def _dispatch(world: WorldState, msg: Message, cmd: Command, now: float) -> list
 
     # Help is always available, on any medium.
     if cmd.verb == commands.HELP:
-        return _handle_help(msg, cmd)
+        return _handle_help(world, msg, cmd, char)
 
     # `crear` is how you get — or, once dead, replace — a character.
     if cmd.verb == commands.CREATE:
@@ -116,8 +127,10 @@ def _wrong_medium(msg: Message, cmd: Command) -> list[Reply]:
     return [Reply("dm", msg.sender, vocab.USE_BY_DM.format(verb=cmd.keyword))]
 
 
-def _handle_help(msg: Message, cmd: Command) -> list[Reply]:
-    """`ayuda` -> compact command list; `ayuda <comando>` -> that command's detail."""
+def _handle_help(world: WorldState, msg: Message, cmd: Command, char) -> list[Reply]:
+    """`ayuda` -> compact command list; `ayuda <comando>` -> that command's detail.
+    `ayuda ir` additionally lists where you can currently go — a player must
+    always be able to discover their options."""
     if not cmd.args:
         return [_reply_to_sender(msg, render.help_list())]
     keyword = cmd.args[0].lower()
@@ -126,7 +139,10 @@ def _handle_help(msg: Message, cmd: Command) -> list[Reply]:
         return [_reply_to_sender(msg, vocab.HELP_UNKNOWN.format(name=keyword))]
     usage, desc = vocab.COMMAND_HELP[verb]
     medium = vocab.MEDIUM[commands.VERBS[verb].route]
-    return [_reply_to_sender(msg, f"{usage} — {desc}. {medium}.")]
+    replies = [_reply_to_sender(msg, f"{usage} — {desc}. {medium}.")]
+    if verb == commands.MOVE and char is not None:
+        replies.append(_reply_to_sender(msg, render.go_options(world, char)))
+    return replies
 
 
 # --- command handlers --------------------------------------------------

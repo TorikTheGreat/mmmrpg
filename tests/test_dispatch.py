@@ -92,6 +92,22 @@ def test_help_detail_for_unknown_command():
     assert "no existe" in replies[0].text.lower()
 
 
+def test_help_ir_lists_current_destinations():
+    w, _ = _world_with_char(location="plaza")
+    replies = handle_message(w, _msg("J1", "dm", None, "ayuda ir"))
+    assert len(replies) == 2                         # usage + a second message with destinations
+    dests = replies[1].text
+    for d in ("tienda", "taberna", "entrada"):
+        assert d in dests
+    assert "plaza" not in dests                       # can't go to where you already are
+
+
+def test_help_ir_without_character_omits_destinations():
+    w = WorldState.new(load_campaign(CAMPAIGN))
+    replies = handle_message(w, _msg("J9", "dm", None, "ayuda ir"))
+    assert len(replies) == 1                          # just the usage; no character -> no destinations
+
+
 # --- error routing -----------------------------------------------------
 
 def test_dm_error_answered_by_dm():
@@ -145,6 +161,17 @@ def test_move_already_here():
     replies = handle_message(w, _msg("J1", "dm", None, "ir plaza"))
     assert c.location == "plaza"
     assert "ya estás" in replies[0].text.lower()
+
+
+def test_threshold_move_descends_without_stale_arrival():
+    # stepping onto 'entrada' triggers the pueblo -> dungeon jump, relocating to 'cripta'
+    w, c = _world_with_char(location="plaza")
+    replies = handle_message(w, _msg("J1", "dm", None, "ir entrada"))
+    assert w.current_chapter == "dungeon" and c.location == "cripta"
+    # exactly one personal room description — the crypt's, not the threshold's too
+    look_dms = [r for r in replies if r.kind == "dm" and r.target == "J1"]
+    assert len(look_dms) == 1 and "cripta" in look_dms[0].text.lower()
+    assert not any(r.target == "entrada" for r in replies)   # no stale arrival on the threshold channel
 
 
 # --- route / medium enforcement ----------------------------------------

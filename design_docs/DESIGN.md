@@ -405,6 +405,17 @@ Feedback de campo: la app de Meshtastic no dice qué canal físico es cada sala,
 - **Dónde vive:** en la capa **host/transporte**, no en el motor — el motor es agnóstico al transporte (no conoce `mmm-a`); el nodo-DM tiene el mapeo `ubicación→canal` y puede reescribir/anexar la etiqueta al enviar. Encaja con "el DM entrega el mapeo de canales por DM" (§7).
 - Como los canales se reciclan por capítulo, la etiqueta debe ser la del mapeo **vigente** al momento de enviar.
 
+### Mecánicas de juego (futuro, cuando la historia esté más establecida)
+Feedback de playtest, para cuando el PoC crezca a algo más serio:
+- **Trueques entre jugadores** — intercambio directo de objetos/oro.
+- **Recap de la historia** — un comando que resume lo ocurrido hasta ahora para el jugador (útil en un MMO asíncrono donde te reincorporas días después).
+- **NPCs con árboles de diálogo** — interacción ramificada, no solo la tienda.
+- **Side quests** que cada jugador puede tomar por separado.
+- **Parties (equipos)** — agrupar jugadores para moverse juntos y/o darles **canales propios** para la aventura del grupo; encaja con el modelo de canales-por-ubicación (§6) y el grafo de historia (§7).
+- **Más mecánicas de canal compartido** — hoy casi todo pasa por interacción privada con el DM; el canal del lugar podría llevar más juego social/cooperativo, no solo combate.
+- **Redacción del nacimiento** — «Naces en …» suena raro para un personaje que *llega*; cambiar a «Llegas a …» (o variar por origen).
+- **Descubribilidad de destinos** — *(parcialmente resuelto)* `ayuda ir` ya manda un segundo mensaje con las ubicaciones a las que puedes ir ahora. Falta lo complementario: etiquetar cada referencia a sala con su canal físico (ver arriba).
+
 ---
 
 ## Apéndice: principio de coherencia del diseño
