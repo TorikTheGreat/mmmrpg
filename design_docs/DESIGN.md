@@ -122,7 +122,30 @@ Cada nodo-de-historia **declara su propio conjunto de ubicaciones activas**. En 
 ### Condiciones y transición (implementado)
 Cada arista lleva una lista de condiciones (AND). El motor (`engine/story.py`) las evalúa contra el estado tras cada comando; la **primera arista lista** dispara el salto. DSL soportado: `monster_dead.<id>`, `party_at.<ubicación>`, `party_defeated`. Una condición **desconocida se evalúa como falsa** (nunca dispara), así que el contenido puede llevar aristas aspiracionales que el motor aún no sabe evaluar. Al saltar: el grupo vivo se reubica en la primera ubicación del nuevo capítulo, los combates se descartan, y cada jugador recibe por DM el nuevo capítulo + su contexto (el "mapeo" que promete §5). En el PoC, `ir entrada` (boca de la cripta) dispara pueblo→dungeon, y `monster_dead.goblin` dispara dungeon→victoria.
 
+### Estructura de canales del alpha (asignación fija por rol)
+Decisión para el **alpha** (revisable si los playtests apuntan a otra cosa). Los 7 slots secundarios (índices 1-7; el **0 = LongFast, nunca lleva tráfico de juego**) se reparten por **rol fijo**:
 
+- **3 — mundo.** El hub persistente. Uno de ellos es el **canal público de entrada garantizado**: el piso para el jugador nuevo que llega con la lista vacía. Comprimir el mundo a 3 es deliberado: **la escasez de lugares concentra a la gente**, y con pocos jugadores un mundo amplio los dispersa en salas vacías.
+- **2 — aventura.** Bastan porque las aventuras se juegan en equipo. Y no es solo presupuesto: dos canales habilitan **dividir al grupo** (dos frentes simultáneos) como recurso táctico y dramático — conviene diseñar aventuras que lo exploten. El reciclaje por capítulo queda confinado a estos dos.
+- **1 — settlement**, atado a la facción del personaje. **No se asigna: se gana**, completando una serie de sidequests difíciles. El efecto buscado no es el canal en sí: la **adversidad compartida** hace que ese grupo se conozca y se deba cosas, así que el canal llega **ya cargado de significado social** — algo que repartirlos administrativamente nunca lograría.
+- **1 — wildcard**, reservado a los canales secretos de la economía (§14). Se configura a mano; la idea es que cambie poco y sea difícil de conseguir. La v1 puede tener **cero o uno**: un slot visiblemente vacío **ya anuncia que los secretos existen**.
+
+**3+2+1+1 = 7, exacto: cero holgura.** Cualquier categoría nueva tendrá que desplazar a otra — coherente con que la escasez sea el diseño.
+
+**Dos consecuencias a tener presentes:**
+- **Exclusividad:** un solo slot de settlement obliga a elegir facción; no puedes pertenecer a todo. Es **necesario** para que la diplomacia signifique algo, pero **no suficiente** contra el colapso mono-facción — siguen haciendo falta los trade-offs (rivalidades, obligaciones, recursos disputados).
+- **La rotación de claves se vuelve portante ya en el alpha:** como el canal está atado a la membresía, quien se va, es expulsado o traiciona **ya tiene el PSK y no se le puede quitar**. La única salida es **rotar y repartir de nuevo** — así que esa herramienta importa desde que existan settlements, no solo cuando existan canales secretos.
+
+La opción de **swap libre de canales** (el jugador cambia a voluntad, §14) se reconsiderará solo si hacemos un **cliente propio que aplique los canales automáticamente**; con la app estándar el peaje de configuración manual es demasiado alto.
+
+### Fases del alpha (interfaz)
+**Fase 1 — app stock (decidido).** El alpha se juega con la **app estándar de Meshtastic**. La asignación fija de canales de arriba se eligió precisamente por eso: es la que funciona sin cliente propio. Los playtests validan si la estructura aguanta antes de construir nada encima.
+
+**Fase 2 — considerar una interfaz propia (no decidido).** A evaluar **después** de los playtests, no antes: el valor entero de un cliente propio es **hacer invisible la gestión de canales**, y construir UI para un modelo que aún puede cambiar sería trabajo tirado. Solo con ese cliente tendría sentido reconsiderar el swap libre.
+
+*Sugerencia de implementación (investigada, no elegida):* una **PWA con `@meshtastic/js` sobre Web Bluetooth**. La API de cliente por BLE está documentada (`toradio`/`fromradio`/`fromnum` con protobufs) y los canales se escriben como `ChannelSettings` en **admin messages** — es decir, un cliente propio **sí puede** cambiarlos programáticamente. Existe además un web client oficial open-source (PWA auto-hospedable) como referencia.
+- **Caveat decisivo:** Web Bluetooth **no existe en Safari/iOS**; ese camino cubre Android y escritorio, no iPhone. Cubrir iOS exigiría app nativa (esfuerzo mucho mayor + distribución). **El costo real no es el código, es fragmentar la base de jugadores por plataforma.**
+- A favor: una PWA se instala una vez con internet y luego **funciona offline**, así que no contradice el juego off-grid; y ser auto-hospedable encaja con la filosofía del proyecto.
 
 ## 7. Hardware y energía
 
@@ -362,6 +385,78 @@ Construir el **mecanismo** (caminar el grafo + efectos + RNG sembrado + `Pending
 ## 14. Ideas a futuro (backlog)
 
 Ideas post-PoC, apuntadas para no perderlas. No comprometidas.
+
+### Mundo persistente + aventuras instanciadas (estructura open/close híbrida)
+Inspirado en los PBM (play-by-mail), que se dividen en *open-ended* (mundo que no termina) y *close-ended* (aventuras con condiciones de victoria). No hay que elegir una: **un mundo persistente abierto, con aventuras cerradas instanciadas encima.**
+
+- **Mundo (open-ended) = mapa.** Topología plana y estable de ubicaciones (plaza, tienda, taberna…) que siempre existen. **Sin grafo de capítulos, sin condición de victoria.** Es el hub donde los jugadores entran, socializan, hacen quests pequeños, hablan con NPCs y se enteran de la historia.
+- **Aventura (close-ended) = grafo narrativo.** Exactamente el motor actual: capítulos, condiciones, victoria/derrota, canales reciclados. Se **instancia**, corre y termina; se **lanza desde el mundo y devuelve a él**.
+- **Historia overarching: emergente**, no un grafo — la secuencia de aventuras que corren + los flags persistentes que dejan + NPCs/bulletin board que las reflejan (una campaña viva).
+
+**Arquitectura (un motor, una PC, varias radios/antenas):**
+- El split mundo/aventura **mapea sobre las radios**: radio-hub = canales del mundo (estables); radio-aventura = canales del grafo (reciclados). Cada radio suma ~7 canales secundarios → escala el presupuesto de canales.
+- **Concurrencia simple:** un mundo siempre-activo (contenedor nuevo, simple) + cero-o-más instancias de aventura que **reusan el motor de grafo actual** tal cual.
+- **Unirse a una aventura:** el hub entrega por DM los canales de la aventura (§7); el jugador se reubica en la subgráfica y al terminar vuelve al hub.
+- **Ciclo de vida:** la aventura empieza → corre → termina (victoria/derrota/timeout) → los jugadores vuelven al mundo, la instancia se desactiva y la radio queda libre para la próxima.
+
+**Modularidad (estilo módulo de D&D):** una aventura es un bundle de contenido enchufable — te descargas una que diseñó alguien (o el admin) y la conectas a un mundo ya existente.
+
+**Estacionalidad:** el GM anuncia (broadcast o bulletin board en el pueblo) qué aventura correrá y cuándo; el admin conecta la radio-aventura por ese periodo y la corre hasta el desenlace (se logre la victoria o no).
+
+**Reencuadre del PoC:** hoy es un grafo único `pueblo→dungeon→victoria`. En el modelo nuevo, **el pueblo es el mundo** y **«la cripta del goblin» es una aventura** lanzada desde `entrada` que devuelve al pueblo. El "descenso" deja de ser una transición de capítulo y pasa a ser "entrar a una aventura instanciada".
+
+**Dos tipos de contenido:** `World` (mapa + estado) y `Adventure` (grafo). El motor gana un contenedor-mundo simple encima del motor-de-grafo existente.
+
+### Setting post-apocalíptico: supervivencia, facciones de jugadores y settlements
+Da contenido concreto a la estructura híbrida de arriba. Parte de una observación de los PBM (*Paper Mayhem*): **lo más importante de un PBM es la diplomacia — si no hablas con los otros jugadores, estás muerto**. Y nuestro medio *es* un medio de comunicación (canales compartidos, DMs, asincronía de días): la diplomacia lenta no es una limitación que toleramos, es el terreno donde este juego es **mejor** que un MMO en tiempo real.
+
+**La pulsión del mundo open-ended: sobrevivir y reconstruir.** Un mundo sin meta es un chat con inventario. «Sobrevivir en un ambiente hostil / reconstruir una sociedad destruida» le da propósito **sin darle final**.
+
+**El bucle entre las dos mitades:** las **aventuras** (close-ended) son la **fuente** de recursos escasos; el **mundo** (open-ended) es donde se **gastan** — settlements, defensas, poder de facción. La estructura híbrida gana así un motor económico, no solo una forma.
+
+**Facciones organizadas por jugadores (no NPCs).** La afiliación tiene efecto mecánico: p.ej. pasan bandas de raiders y tu facción cambia la probabilidad de que te roben o te ataquen. Hace que los lazos sociales **valgan mecánicamente**, no solo de sabor.
+- **Peligro de diseño — colapso mono-facción:** si afiliarse solo *reduce* riesgo, la estrategia dominante es «todos a la más grande» y el juego social muere. La afiliación debe ser un **trade-off**, nunca una mejora estrictamente positiva: rivalidades (estar en A empeora tu trato con B), obligaciones (tributos, deberes), capacidad limitada, recursos disputados.
+- **Lo barato es el código** (registro de facciones, membresía, y leer la afiliación en la tirada de encuentro); **lo difícil es el diseño de incentivos**.
+
+**Settlements construidos por jugadores.** La topología del mundo pasa a ser **persistente y aditiva** (crece por acción de los jugadores), no fija.
+- **Choca con la restricción física:** cada ubicación quiere un canal y hay ~7 por radio; settlements ilimitados revientan el presupuesto.
+- **Salida propuesta:** un settlement nace como **lugar dentro del canal de una región** y **«se gana» su propio canal al crecer**. Convierte la escasez del medio en **mecánica de progresión**: tu ciudad se vuelve real cuando merece su propia frecuencia.
+
+**Migración de personajes entre campañas (versión futura).** Varios nodos-DM con **campañas separadas** (cada una su PC), al alcance del mesh.
+- **Invariante:** un personaje **existe en una sola campaña a la vez**. Eso lo vuelve una **transferencia de propiedad**, no estado compartido — desaparece el problema de consistencia: es mover un save, no sincronizar servidores.
+- **El traspaso es un checkout limpio:** el GM origen marca el personaje como ausente. **Nunca una copia**, o hay duplicación como exploit.
+- **La geografía del juego mapea a la geografía real:** para visitar la ciudad de la otra campaña, el jugador **viaja físicamente** hasta el otro mesh. Nativo del medio.
+- **Ya tenemos la primitiva:** el save portable, relativo al contenido y validado contra la campaña (§12).
+- **A decidir a propósito:** confianza (firma criptográfica vs. confianza social entre conocidos, para que nadie forje oro/stats), compatibilidad de contenido (objetos/orígenes que la otra campaña no tiene) y balance al importar un veterano.
+- **Primer paso más barato:** compartir entre GMs solo **info de settlements** (chisme de solo-lectura) — da casi todo el sabor sin el riesgo de la migración.
+
+### Los canales como economía (convertir la restricción en mecánica)
+Nuestra limitante más dura es el tope de canales por radio (~7 secundarios). Antes de intentar eliminarla, dos precisiones y una inversión estratégica.
+
+**El cap limita cuántos canales puedes *escuchar a la vez*, no cuántos lugares pueden existir.** Y hay una vía de escape que no consume slots: **los DMs**. El nodo-DM puede servir un lugar mandando N unicasts a los presentes en vez de 1 broadcast — cuesta airtime (ver el coste de aire del sigilo), pero significa que **«importante» no implica «tiene canal»**. De ahí la regla:
+
+> **Canales para lo ambiental/social/difundido; DMs para lo personal y para todo lo urgente.**
+
+**Inversión estratégica — el cap puede ser un activo, no un bug.** Si adoptamos la economía de canales (abajo), la escasez *es* la mecánica: subir el tope de 7 a N la destruiría. Cuidado con correr a eliminar la restricción sobre la que se apoya el mejor mecanismo social del juego. (Y si algún día se evalúa cambiar de firmware: la frontera de transporte hace el cambio posible, pero el verdadero lock-in no es el firmware — **es la app del jugador**.)
+
+**Tres formas de repartir los slots:**
+- **A — Asignación fija** (p.ej. 3 mundo + 3 aventura + 1 settlement propio). Predecible, sin carga cognitiva, todo lo importante siempre audible. Colapsar el mundo de 4→3 **es una ventaja**: la escasez de lugares **concentra a la gente**, y con pocos jugadores un mundo amplio los dispersa en salas vacías. *Contra:* rígida; no escala a varios settlements ni a aventuras concurrentes. **Buena línea base temprana.**
+- **B — Swap libre**, el jugador cambia canales a voluntad y se pierde el chatter de los que no tiene. Temáticamente fuerte: hace que la **información sea escasa y social** («¿qué me perdí?» se vuelve una razón para hablar). *Contra:* la fricción operativa de reconfigurar la radio a mano es alta y cae sobre el jugador casual. **Viable solo si el cliente aplica los canales automáticamente.** Adoptar su *filosofía* (perderse cosas está bien) sin su *impuesto* (config manual).
+- **C — Canales como mecánica y economía.** Cada canal es un recurso del juego. Canales secretos que se negocian como mercancía, se revelan a cambio de dinero/recursos, y quien filtra una clave queda marcado como *snitch*: nadie negocia con él o le cobran más.
+
+**Por qué C es la más fuerte:**
+- **Convierte la limitación más dura del medio en el contenido central**, en vez de tolerarla.
+- **Fabrica asimetría de información estructural** — la materia prima de la diplomacia PBM — sin simularla: sale sola de la escasez de slots.
+- **El secreto es criptográficamente real.** En casi todo juego la «información secreta» es una ficción que el servidor hace cumplir; aquí un canal secreto es un **PSK de verdad** que determina físicamente qué puede oír tu radio. Filtrar una clave es un acto real e irreversible.
+- **El castigo al snitch es social y auto-aplicado**: casi no requiere código.
+
+**Cabos de C:**
+- **Rotación de claves:** filtrada una clave, el remedio es rotar el PSK y repartirlo solo a los leales. Gran momento dramático, pero **necesita herramienta** (rotar + redistribuir).
+- **Piso de entrada:** debe existir siempre un canal público garantizado, o la economía cierra la puerta a los jugadores nuevos.
+- **Fugas fuera de banda:** se pasarán PSKs por otros medios y no se puede impedir. **Está bien** — la sanción es social, no técnica: **no construir DRM**.
+- **Punto estructural:** **C no resuelve el cap, lo monetiza.** Los canales secretos siguen ocupando slots. **C es una capa encima de A o B, no una alternativa**: A/B responden *cómo repartimos* los canales, C responde *qué significan*.
+
+**Dirección propuesta:** **A como base + C encima + la filosofía de B**, todo apoyado en la regla canales/DMs. Rebanada más barata de C para empezar: settlements que se ganan su canal (ver arriba) y uno o dos canales secretos negociables, con la reputación de snitch puramente social.
 
 ### Movimiento sigiloso (stealth)
 Una variante de `ir` en la que la llegada **no se difunde** al canal del lugar. En su lugar, por cada entidad presente (jugadores, NPCs, monstruos) se hace una **tirada de percepción** (opuesta al sigilo del que entra). Quienes la pasan reciben un **DM del nodo-DM** avisando de la llegada; los monstruos solo **reaccionan** (combate/turno) si la pasan.
