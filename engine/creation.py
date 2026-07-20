@@ -83,8 +83,8 @@ def _finalize(world: WorldState, node: str, pending: PendingCreation) -> list[Re
     char.backstory = list(pending.backstory)
     full_heal(char)   # max_hp may have changed; start at full
 
-    active = world.active_locations()
-    char.location = active[0] if active else ""
+    world.forget(node)                   # a replaced character leaves any adventure roster behind
+    char.location = world.spawn          # you are born into the world, never into an adventure
     world.characters[node] = char
 
     replies: list[Reply] = []

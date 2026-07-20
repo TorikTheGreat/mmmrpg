@@ -1,0 +1,64 @@
+# =====================================================================
+#  Aventura (close-ended): un bundle enchufable.
+#
+#  Trae su propio grafo de capítulos, sus propias salas y la colocación
+#  de criaturas (`encounters`, que referencian ids del bestiario). Se
+#  instancia, corre y termina; los jugadores vuelven al mundo.
+#
+#  Tope: las salas activas de un capítulo = canales de aventura (hoy 2).
+#  `key_phrase` es PROPIA de esta aventura: los slots se reciclan entre
+#  aventuras, y compartir clave dejaría escuchar a los de la anterior.
+# =====================================================================
+
+[adventure]
+id = "cripta_del_goblin"
+title = "Asalto a la cripta"
+description = "Nuestros héroes descienden a la cripta del goblin."
+key_phrase = "criptaGoblinUno"
+start_chapter = "descenso"
+# El gancho: un flag de PERSONAJE que gira el prólogo (contenido). El motor solo
+# lo lee; no sabe ni le importa cómo se ganó. Condición desconocida = falso.
+entry = ["flag.vio_el_robo"]
+# Evento del motor -> flag de instancia: cuando todos los presentes caen.
+on_all_down = "grupo_caido"
+
+# --- salas propias de la aventura ---
+[locations.cripta]
+name = "La cripta del goblin"
+description = "Húmeda, oscura, con olor a naipes marcados."
+
+# --- grafo ---
+[chapters.descenso]
+title = "Asalto a la cripta"
+description = "La boca de la ladera se traga la luz."
+locations = ["cripta"]
+
+  [[chapters.descenso.encounters]]
+  monster = "goblin"
+  location = "cripta"
+  on_death = "goblin_muerto"        # el motor gira este flag de instancia al morir
+
+  # Las transiciones solo leen flags: así una aventura puede terminar en una
+  # batalla, en una conversación, en un temporizador o en lo que se le ocurra
+  # al diseñador — el motor no fija de qué se trata el final.
+  [[chapters.descenso.paths]]
+  to = "victoria"
+  conditions = ["flag.goblin_muerto"]
+
+  [[chapters.descenso.paths]]
+  to = "derrota"
+  conditions = ["flag.grupo_caido"]
+
+[chapters.victoria]
+title = "Victoria"
+description = "El goblin cae. El pueblo respira. (Su mazo de cartas queda huérfano.)"
+terminal = true
+locations = []
+return_to = "plaza"        # salís por la puerta grande: la aventura decide el epílogo
+
+[chapters.derrota]
+title = "Derrota"
+description = "Los héroes fracasan. El goblin sigue haciendo trampas."
+terminal = true
+locations = []
+return_to = "taberna"      # te despertás en la taberna, sin saber muy bien cómo

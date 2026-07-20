@@ -3,7 +3,10 @@ from pathlib import Path
 import pytest
 
 from engine.errors import ContentError
-from engine.loader import load_campaign, load_origin, load_origins
+from engine.loader import (
+    load_adventure, load_adventures, load_bestiary, load_campaign, load_origin,
+    load_origins,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 CONTENT = ROOT / "content"
@@ -13,14 +16,30 @@ FIX = Path(__file__).resolve().parent / "fixtures"
 # --- successful load ---------------------------------------------------
 
 def test_load_campaign_ok():
-    c = load_campaign(CONTENT / "poc_adventure.toml")
-    assert c.start_node == "pueblo"
-    assert set(c.chapters) == {"pueblo", "dungeon", "bosque", "victoria", "derrota"}
+    c = load_campaign(CONTENT / "campaign.toml")
+    assert c.world.locations == ["plaza", "tienda", "taberna"]   # a flat map, no graph
+    assert c.key_phrase                                          # feeds the public channels' PSK
     assert c.character_start.max_hp == 20
     assert c.character_start.default_description  # fallback exists
     assert c.shop is not None and c.shop.location == "tienda"
-    assert "goblin" in c.monsters
-    assert c.monsters["goblin"].locations == ["cripta"]
+
+
+def test_load_bestiary_holds_definitions_without_placement():
+    bestiary = load_bestiary(CONTENT / "bestiary")
+    assert "goblin" in bestiary and bestiary["goblin"].hp == 10
+    assert not hasattr(bestiary["goblin"], "locations")   # where it stands is an Encounter's job
+
+
+def test_load_adventure_bundles_its_own_graph_and_placement():
+    bestiary = load_bestiary(CONTENT / "bestiary")
+    adventures = load_adventures(CONTENT / "adventures", bestiary)
+    a = adventures["cripta_del_goblin"]
+    assert a.key_phrase and a.entry                       # its own key, and a hook to open it
+    assert a.start_chapter in a.chapters
+    enc = a.chapters["descenso"].encounters
+    assert [(e.monster, e.location, e.on_death) for e in enc] == [
+        ("goblin", "cripta", "goblin_muerto")]
+    assert a.chapters["victoria"].return_to == "plaza"    # the ending stages its own epilogue
 
 
 def test_load_origins_ok():
@@ -38,7 +57,7 @@ def test_load_origins_ok():
 
 def test_broken_edge_raises():
     with pytest.raises(ContentError, match="does not exist"):
-        load_campaign(FIX / "broken_edge.toml")
+        load_adventure(FIX / "broken_edge.toml")
 
 
 def test_broken_effect_raises():

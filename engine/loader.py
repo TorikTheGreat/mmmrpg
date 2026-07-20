@@ -14,8 +14,8 @@ from pathlib import Path
 
 from .errors import ContentError
 from .model import (
-    STATS, Campaign, Chapter, CharacterStart, Edge, Location, Monster, Origin,
-    OriginOption, OriginStep, Shop, ShopItem,
+    STATS, Adventure, Campaign, Chapter, CharacterStart, Edge, Encounter, Location,
+    Monster, Origin, OriginOption, OriginStep, Shop, ShopItem, World,
 )
 
 # Effect grammar: "<sign><value>", value is an integer or an NdM die.
@@ -70,33 +70,48 @@ def _reachable(start: str, successors: Callable[[str], list[str]]) -> set[str]:
     return seen
 
 
-# --- Campaign ----------------------------------------------------------
+# --- shared pieces -----------------------------------------------------
+
+def _locations_from(raw: dict) -> dict[str, Location]:
+    return {
+        lid: Location(id=lid, name=l.get("name", lid), description=l.get("description", ""))
+        for lid, l in raw.get("locations", {}).items()
+    }
+
+
+def _monsters_from(raw: dict, ctx: str) -> dict[str, Monster]:
+    """Creature *definitions* — no placement: that belongs to an Encounter."""
+    out: dict[str, Monster] = {}
+    for m in raw.get("monsters", []):
+        mid = _require(m, "id", f"{ctx} [[monsters]]")
+        mctx = f"{ctx} monster '{mid}'"
+        if mid in out:
+            raise ContentError(f"{ctx}: duplicate monster id '{mid}'")
+        out[mid] = Monster(
+            id=mid, name=m.get("name", mid),
+            hp=_require_int(m, "hp", mctx), damage=_require_int(m, "damage", mctx),
+            hit_chance=_require_int(m, "hit_chance", mctx),
+            loot_gold=_as_int(m.get("loot_gold", 0), "loot_gold", mctx),
+            description=m.get("description", ""),
+        )
+    return out
+
+
+# --- Campaign: the persistent world ------------------------------------
 
 def load_campaign(path) -> Campaign:
+    """Load the campaign: its persistent world (a flat map — no story graph),
+    the starting values and the shop. Adventures live in their own files."""
     raw = _read_toml(path)
     ctx = str(path)
 
     camp = _require(raw, "campaign", ctx)
     name = _require(camp, "name", f"{ctx} [campaign]")
-    start_node = _require(camp, "start_node", f"{ctx} [campaign]")
+    key_phrase = _require(camp, "key_phrase", f"{ctx} [campaign]")
 
-    locations = {
-        lid: Location(id=lid, name=l.get("name", lid), description=l.get("description", ""))
-        for lid, l in raw.get("locations", {}).items()
-    }
-
-    chapters: dict[str, Chapter] = {}
-    for cid, c in _require(raw, "chapters", ctx).items():
-        paths = [
-            Edge(to=_require(p, "to", f"{ctx} [chapters.{cid}] path"),
-                 conditions=list(p.get("conditions", [])))
-            for p in c.get("paths", [])
-        ]
-        chapters[cid] = Chapter(
-            id=cid, title=c.get("title", cid), description=c.get("description", ""),
-            locations=list(c.get("locations", [])), paths=paths,
-            terminal=bool(c.get("terminal", False)),
-        )
+    locations = _locations_from(raw)
+    wraw = _require(raw, "world", ctx)
+    world = World(locations=list(wraw.get("locations", [])), spawn=wraw.get("spawn", ""))
 
     cs = _require(raw, "character_start", ctx)
     csctx = f"{ctx} [character_start]"
@@ -124,62 +139,178 @@ def load_campaign(path) -> Campaign:
             ))
         shop = Shop(location=_require(s, "location", f"{ctx} [shop]"), items=items)
 
-    monsters: dict[str, Monster] = {}
-    for m in raw.get("monsters", []):
-        mid = _require(m, "id", f"{ctx} [[monsters]]")
-        mctx = f"{ctx} monster '{mid}'"
-        monsters[mid] = Monster(
-            id=mid, name=m.get("name", mid),
-            hp=_require_int(m, "hp", mctx), damage=_require_int(m, "damage", mctx),
-            hit_chance=_require_int(m, "hit_chance", mctx),
-            loot_gold=_as_int(m.get("loot_gold", 0), "loot_gold", mctx),
-            description=m.get("description", ""), locations=list(m.get("locations", [])),
-        )
-
     turn_limit = (_as_int(camp["turn_limit"], "turn_limit", f"{ctx} [campaign]")
-                  if "turn_limit" in camp else 30)
+                  if "turn_limit" in camp else 120)
     campaign = Campaign(
-        name=name, description=camp.get("description", ""), start_node=start_node,
-        chapters=chapters, locations=locations, character_start=character_start,
-        shop=shop, monsters=monsters, turn_limit=turn_limit,
+        name=name, description=camp.get("description", ""), key_phrase=key_phrase,
+        world=world, locations=locations, character_start=character_start,
+        shop=shop, turn_limit=turn_limit,
     )
     _validate_campaign(campaign, ctx)
     return campaign
 
 
 def _validate_campaign(c: Campaign, ctx: str) -> None:
-    """Check the story graph: the start node exists, every edge and location
-    reference resolves, all chapters are reachable, and the shop and monster
-    placements point at real locations."""
-    ids = set(c.chapters)
-    if c.start_node not in ids:
+    """Check the world: it has rooms, they all resolve, and the shop stands in
+    one of them. There is no graph to check — the world is a flat, persistent
+    map; story graphs belong to adventures."""
+    if not c.world.locations:
+        raise ContentError(f"{ctx} [world]: needs at least one location")
+    for loc in c.world.locations:
+        if loc not in c.locations:
+            raise ContentError(f"{ctx} [world]: location '{loc}' is not in [locations]")
+    if c.world.spawn and c.world.spawn not in c.world.locations:
         raise ContentError(
-            f"{ctx}: start_node '{c.start_node}' is not a chapter (available: {sorted(ids)})")
+            f"{ctx} [world]: spawn '{c.world.spawn}' is not one of the world's locations")
+    if c.shop and c.shop.location not in c.world.locations:
+        raise ContentError(
+            f"{ctx} [shop]: location '{c.shop.location}' is not one of the world's locations")
 
-    for cid, ch in c.chapters.items():
+
+# --- Bestiary: what exists in the setting ------------------------------
+
+def load_bestiary(directory) -> dict[str, Monster]:
+    """Load and merge every `*.toml` in a bestiary directory.
+
+    The bestiary is the setting's library of *what exists*; an adventure places
+    those creatures with `Encounter`s. Keeping them apart is what lets the same
+    stories be reskinned — swap the bestiary, keep the adventures."""
+    d = Path(directory)
+    monsters: dict[str, Monster] = {}
+    if not d.is_dir():
+        return monsters
+    for f in sorted(d.glob("*.toml")):
+        for mid, m in _monsters_from(_read_toml(f), str(f)).items():
+            if mid in monsters:
+                raise ContentError(f"duplicate monster id '{mid}' in {f}")
+            monsters[mid] = m
+    return monsters
+
+
+# --- Adventures: the close-ended, instanced stories --------------------
+
+def load_adventures(directory, bestiary: dict[str, Monster] | None = None) -> dict[str, Adventure]:
+    """Load every `*.toml` in an adventures directory."""
+    d = Path(directory)
+    out: dict[str, Adventure] = {}
+    if not d.is_dir():
+        return out
+    for f in sorted(d.glob("*.toml")):
+        a = load_adventure(f, bestiary)
+        if a.id in out:
+            raise ContentError(f"duplicate adventure id '{a.id}' in {f}")
+        out[a.id] = a
+    return out
+
+
+def load_adventure(path, bestiary: dict[str, Monster] | None = None) -> Adventure:
+    """Load and validate one adventure bundle: its chapter graph, its own rooms,
+    the creatures it places, and the hook that opens it."""
+    raw = _read_toml(path)
+    ctx = str(path)
+
+    ad = _require(raw, "adventure", ctx)
+    aid = _require(ad, "id", f"{ctx} [adventure]")
+    actx = f"{ctx} [adventure]"
+
+    chapters: dict[str, Chapter] = {}
+    for cid, c in _require(raw, "chapters", ctx).items():
+        cctx = f"{ctx} [chapters.{cid}]"
+        paths = [
+            Edge(to=_require(p, "to", f"{cctx} path"), conditions=list(p.get("conditions", [])))
+            for p in c.get("paths", [])
+        ]
+        encounters = [
+            Encounter(monster=_require(e, "monster", f"{cctx} encounter"),
+                      location=_require(e, "location", f"{cctx} encounter"),
+                      on_death=e.get("on_death", ""))
+            for e in c.get("encounters", [])
+        ]
+        chapters[cid] = Chapter(
+            id=cid, title=c.get("title", cid), description=c.get("description", ""),
+            locations=list(c.get("locations", [])), paths=paths, encounters=encounters,
+            terminal=bool(c.get("terminal", False)), return_to=c.get("return_to", ""),
+        )
+
+    adventure = Adventure(
+        id=aid, title=ad.get("title", aid), description=ad.get("description", ""),
+        key_phrase=_require(ad, "key_phrase", actx), entry=list(ad.get("entry", [])),
+        on_all_down=ad.get("on_all_down", ""),
+        start_chapter=_require(ad, "start_chapter", actx), chapters=chapters,
+        locations=_locations_from(raw), monsters=_monsters_from(raw, ctx),
+    )
+    _validate_adventure(adventure, ctx, bestiary or {})
+    return adventure
+
+
+def _validate_adventure(a: Adventure, ctx: str, bestiary: dict[str, Monster]) -> None:
+    """Check the adventure's graph: the start chapter exists, every edge and
+    location reference resolves, every chapter is reachable, and each encounter
+    places a known creature in a room of that same chapter."""
+    ids = set(a.chapters)
+    if a.start_chapter not in ids:
+        raise ContentError(
+            f"{ctx}: start_chapter '{a.start_chapter}' is not a chapter (available: {sorted(ids)})")
+
+    known = set(bestiary) | set(a.monsters)     # bestiary, plus this adventure's own definitions
+    for cid, ch in a.chapters.items():
         for p in ch.paths:
             if p.to not in ids:
                 raise ContentError(
                     f"{ctx} [chapters.{cid}]: path points to '{p.to}', which does not exist")
         for loc in ch.locations:
-            if loc not in c.locations:
+            if loc not in a.locations:
                 raise ContentError(
                     f"{ctx} [chapters.{cid}]: location '{loc}' is not in [locations]")
+        placed: set[str] = set()
+        for e in ch.encounters:
+            if e.monster in placed:
+                raise ContentError(
+                    f"{ctx} [chapters.{cid}]: places '{e.monster}' twice; one creature id can "
+                    f"only be placed once per chapter (the second would silently vanish)")
+            placed.add(e.monster)
+            if e.monster not in known:
+                raise ContentError(
+                    f"{ctx} [chapters.{cid}]: encounter uses unknown monster '{e.monster}' "
+                    f"(not in the bestiary nor defined here)")
+            if e.location not in ch.locations:
+                raise ContentError(
+                    f"{ctx} [chapters.{cid}]: encounter places '{e.monster}' in '{e.location}', "
+                    f"which is not active in this chapter")
 
-    reachable = _reachable(c.start_node, lambda n: [p.to for p in c.chapters[n].paths])
+        if not ch.terminal and not ch.locations:
+            raise ContentError(
+                f"{ctx} [chapters.{cid}]: a non-terminal chapter needs at least one room "
+                f"(its members would have nowhere to stand)")
+
+    if not a.entry:
+        raise ContentError(
+            f"{ctx} [adventure]: needs an `entry` hook — without one the engine can never "
+            f"admit anyone and the adventure is unreachable")
+    if a.chapters[a.start_chapter].terminal:
+        raise ContentError(
+            f"{ctx} [adventure]: start_chapter '{a.start_chapter}' is terminal, so the "
+            f"adventure would end before anyone could play it (and never free its slots)")
+
+    reachable = _reachable(a.start_chapter, lambda n: [p.to for p in a.chapters[n].paths])
     orphans = sorted(ids - reachable)
     if orphans:
-        raise ContentError(
-            f"{ctx}: chapters unreachable from '{c.start_node}': {orphans}")
+        raise ContentError(f"{ctx}: chapters unreachable from '{a.start_chapter}': {orphans}")
 
-    if c.shop and c.shop.location not in c.locations:
-        raise ContentError(
-            f"{ctx} [shop]: location '{c.shop.location}' is not in [locations]")
-    for mid, m in c.monsters.items():
-        for loc in m.locations:
-            if loc not in c.locations:
+
+def validate_content(campaign: Campaign, adventures: dict[str, Adventure]) -> None:
+    """Cross-bundle checks that need both halves of the content at once.
+
+    An adventure is loaded on its own (it is a portable bundle), so it cannot
+    know the world's rooms. `return_to` names one, though: catch a typo here
+    instead of silently falling back at the end of a session.
+    """
+    for aid, a in adventures.items():
+        for cid, ch in a.chapters.items():
+            if ch.return_to and ch.return_to not in campaign.world.locations:
                 raise ContentError(
-                    f"{ctx} monster '{mid}': location '{loc}' is not in [locations]")
+                    f"adventure '{aid}' [chapters.{cid}]: return_to '{ch.return_to}' is not one "
+                    f"of the world's rooms {sorted(campaign.world.locations)}")
 
 
 # --- Origins -----------------------------------------------------------

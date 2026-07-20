@@ -1,23 +1,17 @@
-from pathlib import Path
-
 from engine import combat
 from engine.dispatch import handle_message
-from engine.loader import load_campaign
-from engine.state import WorldState, new_character
+from engine.state import new_character
+from helpers import enter_adventure, new_world, with_char
 from transport.base import Message
-
-ROOT = Path(__file__).resolve().parent.parent
-CAMPAIGN = ROOT / "content" / "poc_adventure.toml"
 
 
 def _make_world(players, *, world_seed=0, turn_limit=30, hit_chance=0, attack=1):
-    campaign = load_campaign(CAMPAIGN)
-    w = WorldState.new(campaign, world_seed=world_seed)
+    """Players inside the running adventure, where the goblin stands."""
+    w = new_world(world_seed=world_seed)
     w.campaign.turn_limit = turn_limit
     for node, name in players:
-        c = new_character(name, campaign.character_start, seed=1)
-        c.location, c.hit_chance, c.attack = "cripta", hit_chance, attack
-        w.characters[node] = c
+        with_char(w, node, name=name, location="plaza", hit_chance=hit_chance, attack=attack)
+        enter_adventure(w, node)          # admitted -> relocated into the crypt
     return w
 
 
@@ -71,7 +65,7 @@ def test_reminders_at_thirds_then_expiry():
 def test_player_death_ends_combat_in_defeat():
     w = _make_world([("J1", "Ann")], hit_chance=0)     # J1 always misses
     w.characters["J1"].hp = 1
-    w.monsters["goblin"].hit_chance = 100              # goblin always hits
+    w.running["cripta_del_goblin"].monsters["goblin"].hit_chance = 100              # goblin always hits
     replies = _atk(w, "J1", now=0)                      # J1 misses; goblin's turn drops Ann
     assert w.characters["J1"].hp == 0
     assert "cripta" not in w.combats                   # combat ended
@@ -92,9 +86,10 @@ def test_acting_cancels_pending_reminders():
 def test_dead_character_channel_action_is_ignored():
     w = _make_world([("J1", "Ann")], hit_chance=100, attack=5)
     w.characters["J1"].hp = 0
-    replies = _atk(w, "J1", now=0)                       # !atacar on a channel
-    assert replies == []                                # ignored, no combat
-    assert "cripta" not in w.combats and w.monsters["goblin"].hp == 10
+    _atk(w, "J1", now=0)                                # !atacar on a channel
+    assert "cripta" not in w.combats                    # the action never reached combat
+    assert not w.running                                # ...and with its only member down,
+    #                                                     the adventure ended in defeat
 
 
 def test_dead_character_dm_action_gets_dead_message():
@@ -120,15 +115,37 @@ def test_cannot_move_during_combat():
     assert w.characters["J1"].location == "cripta"      # didn't move
 
 
-def test_late_joiner_is_added_to_the_order():
+def test_walking_into_the_room_joins_the_fight():
+    """Entering *is* entering the fight: you become targetable and get a turn
+    without having to attack first."""
     w = _make_world([("J1", "Ann")], hit_chance=0)      # only J1 present at start
     _atk(w, "J1", now=0)                                # combat starts [J1, goblin]
-    bob = new_character("Bob", w.campaign.character_start, seed=2)
-    bob.location, bob.hit_chance, bob.attack = "cripta", 0, 1
-    w.characters["J2"] = bob
-    replies = _atk(w, "J2", now=0)                      # Bob wanders in and attacks
-    assert "J2" in w.combats["cripta"].order            # joined the fight
+    bob = with_char(w, "J2", name="Bob", location="plaza", hit_chance=0, attack=1)
+    enter_adventure(w, "J2", at="cripta")               # Bob walks into the crypt
+    replies = combat.join_if_fighting(w, "J2", bob)
+    assert "J2" in w.combats["cripta"].order            # in the order from the moment he arrives
+    assert any("entra en la pelea" in r.text.lower() for r in replies)
+
+
+def test_a_member_who_attacks_without_being_in_the_order_joins_it():
+    w = _make_world([("J1", "Ann")], hit_chance=0)
+    _atk(w, "J1", now=0)                                # combat starts [J1, goblin]
+    with_char(w, "J2", name="Bob", location="plaza", hit_chance=0, attack=1)
+    enter_adventure(w, "J2")                            # admitted, but the fight had already begun
+    replies = _atk(w, "J2", now=0)
+    assert "J2" in w.combats["cripta"].order
     assert any("no es tu turno" in r.text.lower() for r in replies)
+
+
+def test_an_outsider_cannot_touch_an_adventures_creatures():
+    """The roster is the gate: standing in a room you were never admitted to
+    does not make its monsters yours to attack."""
+    w = _make_world([("J1", "Ann")], hit_chance=100, attack=5)
+    intruder = new_character("Nadie", w.campaign.character_start, seed=9)
+    intruder.location, intruder.adventure = "cripta", ""     # never admitted
+    w.characters["J9"] = intruder
+    replies = _atk(w, "J9", now=0)
+    assert any("no hay" in r.text.lower() for r in replies)  # no target: not a member
 
 
 def test_coarse_tick_fires_one_reminder_and_does_not_stick():

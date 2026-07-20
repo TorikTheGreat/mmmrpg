@@ -84,6 +84,7 @@ GO_NOWHERE = "No hay a dónde ir desde aquí ahora."
 ALREADY_HERE = "Ya estás en {place}."
 LEAVES = "{name} se marcha."
 ARRIVES = "{name} llega."
+JOINS_FIGHT = "{name} entra en la pelea."
 
 # --- Shop ---
 SHOP_HEADER = "En venta:"

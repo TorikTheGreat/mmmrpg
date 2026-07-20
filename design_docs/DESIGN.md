@@ -138,6 +138,25 @@ Decisión para el **alpha** (revisable si los playtests apuntan a otra cosa). Lo
 
 La opción de **swap libre de canales** (el jugador cambia a voluntad, §14) se reconsiderará solo si hacemos un **cliente propio que aplique los canales automáticamente**; con la app estándar el peaje de configuración manual es demasiado alto.
 
+### Convención de claves: legibles para lo público, aleatorias para lo secreto
+La identidad de un canal en el aire es un **hash de (nombre + PSK)**: hacen falta ambos exactos. Aprovechamos eso.
+
+**Canales públicos por diseño (mundo y aventura): PSK legible por convención.** Una clave de canal es base64, y el alfabeto base64 es `A-Z a-z 0-9 + /` — así que **una frase escrita en ese alfabeto ya es una clave válida**, tecleable directamente en la app sin ningún paso de codificación. Reglas de formato (16 bytes / AES128):
+- Exactamente **22 caracteres + `==`**.
+- El último carácter debe ser **`A`, `Q`, `g` o `w`** (si no, la clave no es canónica y cada cliente mostraría una variante distinta — fuente segura de confusión al comparar claves).
+- **No existen `_`, `-`, espacios ni acentos/ñ** en base64: se caen. Usar camelCase o dígitos.
+- Herramienta: `python scripts/setup_channels.py --psk "<frase>"` → p. ej. `criptaDelGoblinAAAAAAA==`.
+
+**El verdadero premio de UX: una sola PSK por campaña** para todos sus canales públicos. El jugador **entra la clave una vez**, y a partir de ahí moverse entre salas es **solo editar el nombre del canal** (trivial en la app estándar) en vez de pegar una clave de 44 caracteres. Eso es lo que hace vivible la estructura fija con la app stock.
+
+**Publicar una aventura** (bulletin board) = anunciar la PSK + los nombres de sus canales; con el **URL/QR de canal** que ya generamos, la fricción baja a cero. Y la **descubribilidad es la virtud**, no un descuido: quien llega físicamente y aprende la frase, entra.
+
+**Settlement, wildcard y secretos: PSK aleatoria de 32 bytes (AES256), nunca por convención.** Su valor entero es que la clave **no se pueda adivinar, solo recibir** — ganada o negociada.
+
+**Riesgo aceptado (alpha):** alguien que adivine la clave pública puede entrar a hacer spam, y rotarla rompería la convención para todos. Se acepta porque el mesh es **local y físico** (el atacante debe estar en rango y la comunidad es identificable) y porque es un alpha. Mitigaciones: **blocklist en el motor** (el nodo-DM ignora comandos de un nodo, protege el estado del juego), *ignore* por nodo en la app (arregla la **molestia**, no el **airtime**), y como salida de emergencia **rotar la convención** (p. ej. añadiendo temporada) re-anunciándola por el bulletin board.
+
+*Corolario:* con una clave compartida por toda la campaña, cualquier cosa que viajara sobre la clave de canal sería legible por todos — **otra razón para que los DMs sigan por PKC**.
+
 ### Fases del alpha (interfaz)
 **Fase 1 — app stock (decidido).** El alpha se juega con la **app estándar de Meshtastic**. La asignación fija de canales de arriba se eligió precisamente por eso: es la que funciona sin cliente propio. Los playtests validan si la estructura aguanta antes de construir nada encima.
 
@@ -457,6 +476,53 @@ Nuestra limitante más dura es el tope de canales por radio (~7 secundarios). An
 - **Punto estructural:** **C no resuelve el cap, lo monetiza.** Los canales secretos siguen ocupando slots. **C es una capa encima de A o B, no una alternativa**: A/B responden *cómo repartimos* los canales, C responde *qué significan*.
 
 **Dirección propuesta:** **A como base + C encima + la filosofía de B**, todo apoyado en la regla canales/DMs. Rebanada más barata de C para empezar: settlements que se ganan su canal (ver arriba) y uno o dos canales secretos negociables, con la reputación de snitch puramente social.
+
+### Tutorial jugable por DM, que además *es* tu backstory
+Al crear personaje, ofrecerle (opcional) una **microaventura de tutorial que transcurre entera en los mensajes directos** con el nodo-DM. Al terminarla, el personaje aparece en el canal inicial del mundo, como hasta ahora.
+
+**Por qué encaja tan bien:**
+- **Cuesta cero canales.** Con un presupuesto de 7 slots sin holgura (§6), un tutorial que vive solo en DMs no sacrifica nada. Es la regla «canales para lo ambiental, DMs para lo personal» llevada a su conclusión.
+- **Contiene el ruido del novato:** quien tantea comandos no spamea los canales del mundo — mejor para él (no hace el ridículo en público) y para el airtime de todos.
+- **Corre sobre el transporte fiable.** Los DMs llevan ARQ/reintentos del firmware; los broadcasts son disparo único sin ACK (§11). La **primera experiencia — la que decide si alguien sigue jugando — viaja por el camino más confiable que tenemos.**
+- **Reusa maquinaria existente:** la creación ya es un flujo guiado por DM con estados (`PendingCreation`, elegir origen, describir).
+- **Es una Aventura mínima:** cerrada, con final, previa al mundo abierto — el mismo modelo World/Adventure, con cero canales. **Valida el modelo** en vez de ser un caso especial.
+
+**El tutorial *es* el backstory (y define los stats).** En vez de elegir un origen de un menú, lo **juegas**: cómo actúes en la microaventura determina tus stats iniciales y las líneas de backstory. Es la evolución natural del sistema de orígenes (§13) — la misma maquinaria de `effects` + `backstory[]`, pero **vivida en vez de seleccionada**. Tu historia deja de ser algo que escogiste de una lista y pasa a ser algo que te pasó.
+- **Mantener el principio de trade-off, no de mejora.** Los orígenes actuales ya intercambian (ATQ +2 / PV máx +1d4; Oro +10 / PREC −5). Si jugar «bien» diera stats estrictamente mejores, aparecerían min-maxers repitiendo el tutorial. Los desenlaces deben hacerte **distinto**, no **mejor**.
+- **Opcional de verdad:** quien lo salte cae al flujo de menú actual (misma maquinaria, menos inmersión), de modo que saltarlo no sea una penalización.
+- Sigue siendo **determinista y reproducible**: tiradas con semilla y `creation_seed` (§4).
+
+**El traspaso al mundo es el momento de entregar los canales.** El acto final del tutorial es darle al jugador la PSK de convención + los nombres de los canales del mundo (§6) y soltarlo: *«ahora saluda en la plaza»*. Así el tutorial **es** el onboarding de canales que promete §5 — y ese último paso es también donde se **practica** el split DM/canal, que por DM solo se puede contar.
+
+**A cuidar:** que sea **corto** (cada paso es un round-trip de 3-30 s por RF, y el payload son ~200 bytes: enseñar **haciendo**, no con parrafadas), y escrito como **contenido** (una aventura con id especial), no hardcodeado en el motor — así cada campaña tematiza el suyo y se respeta la frontera motor/contenido (§8).
+
+### Entrar a una aventura: el gancho es la puerta
+A nadie se le mete en una aventura sin que se la gane. La entrada es un **gancho diegético**, diseñado de forma **idiosincrática para cada aventura** — hablar con un NPC, encontrar un mapa del tesoro en el bosque, presenciar un robo y decidir perseguir al ladrón. No un comando estándar.
+
+**Definido por contenido, no por el motor.** La aventura declara su **condición de entrada** y el motor solo la evalúa — el mismo DSL de condiciones del grafo. Como una condición desconocida **evalúa a falso** (§6), el contenido puede llevar ganchos que el motor todavía no sabe evaluar sin romper nada.
+
+**Dos niveles: la llave compra *oír*, la entrada compra *actuar*.**
+- Tener la PSK te deja **escuchar** el canal de la aventura. Así la llave conserva valor en la economía, y filtrarla es una **traición real**: metiste espías.
+- Solo pasar el gancho hace que el motor te **coloque**: turno, participación, victoria. **Tener el canal es necesario pero no suficiente.**
+- El porqué es decisivo: si la llave bastara, **una sola publicación de la PSK en el canal del pueblo anularía el gancho diseñado** y toda la entrada idiosincrática se volvería bypasseable con un mensaje.
+
+**La moneda es la información, no la llave.** Quien descubre el gancho tiene que **explicar cómo se llega** — algo que solo se transmite hablando, que exige interacción social, y que **puede ser erróneo o mentira**. Pasar un string no es diplomacia; explicar un camino sí.
+
+**La entrada es en sí una microaventura (prólogo).** Las decisiones y los dados del gancho definen:
+- **En cuál de los dos canales de aventura entrás** — lo que le da **sentido narrativo al presupuesto de 2 slots**: dejan de ser «dos salas» y pasan a ser **dos aproximaciones** (infiltración sigilosa vs. asalto frontal). La restricción física se vuelve estructura dramática.
+- Si llegás con **equipo o conocimiento extra**, que podés **compartir o callarte** — asimetría de información *dentro* del propio party, combustible directo para la diplomacia.
+
+**Es la misma maquinaria que el tutorial-como-backstory** (arriba): guiado por DM, sin canales, opciones + dados con semilla, produce estado y termina **colocándote en un canal**. Se construye una vez y sirve para las dos cosas.
+
+**Consecuencias prácticas:**
+- **Prólogos cortos:** cada jugador corre el suyo y cada paso es un round-trip por RF.
+- El motor necesita **membresía de aventura por jugador** (quién fue admitido, en qué punto de entrada, con qué estado) en vez del `current_chapter` global de hoy.
+- **Cada aventura lleva su propia frase-clave**, no la de la campaña: los 2 slots se reciclan entre aventuras, y si compartieran clave, los que jugaron la anterior podrían escuchar la siguiente.
+
+### Iniciativa de verdad en combate
+Hoy **no hay iniciativa**: el orden de turnos es la *presencia* (los presentes + los monstruos, con quien inició la pelea primero). Alternativa: una **tirada de iniciativa con semilla** por combatiente que ordene la ronda, aplicada también a quien entra a media batalla.
+- **A decidir:** de qué depende — ¿un atributo del personaje, un d20 puro, una mezcla? Hoy no existe un stat de destreza/iniciativa, así que introducirla es también una decisión de balance.
+- **Mientras tanto (alpha):** quien entra a una locación con combate activo **se inserta al final de la ronda en curso** — ya es objetivo y ya tiene turno, sin colarse delante de quien llevaba rato esperando. Entrar a la sala te mete en la pelea; ya no hace falta atacar para existir en ella.
 
 ### Movimiento sigiloso (stealth)
 Una variante de `ir` en la que la llegada **no se difunde** al canal del lugar. En su lugar, por cada entidad presente (jugadores, NPCs, monstruos) se hace una **tirada de percepción** (opuesta al sigilo del que entra). Quienes la pasan reciben un **DM del nodo-DM** avisando de la llegada; los monstruos solo **reaccionan** (combate/turno) si la pasan.

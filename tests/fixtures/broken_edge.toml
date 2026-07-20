@@ -1,7 +1,9 @@
-# Fixture roto a propósito: un path apunta a un capítulo inexistente.
-[campaign]
-name = "Rota"
-start_node = "a"
+# Fixture roto a propósito: un path de aventura apunta a un capítulo inexistente.
+[adventure]
+id = "rota"
+title = "Rota"
+key_phrase = "rotaAventuraAAAAAAAAAA=="
+start_chapter = "a"
 
 [chapters.a]
 title = "A"
@@ -9,10 +11,4 @@ locations = []
 
   [[chapters.a.paths]]
   to = "no_existe"
-  conditions = ["x"]
-
-[character_start]
-max_hp = 10
-gold = 0
-attack = 1
-hit_chance = 50
+  conditions = ["flag.x"]

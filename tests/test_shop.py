@@ -1,22 +1,11 @@
-from pathlib import Path
-
 from engine.dispatch import handle_message
-from engine.loader import load_campaign
-from engine.state import WorldState, new_character
+from helpers import new_world, with_char
 from transport.base import Message
-
-ROOT = Path(__file__).resolve().parent.parent
-CAMPAIGN = ROOT / "content" / "poc_adventure.toml"
 
 
 def _world_at_shop(node="J1", gold=100):
-    campaign = load_campaign(CAMPAIGN)
-    w = WorldState.new(campaign)
-    c = new_character("Grognak", campaign.character_start, seed=1)
-    c.gold = gold
-    c.location = "tienda"          # the shop's location
-    w.characters[node] = c
-    return w, c
+    w = new_world()
+    return w, with_char(w, node, location="tienda", gold=gold)   # the shop's location
 
 
 def _buy(w, node, item):

@@ -1,129 +1,98 @@
-from pathlib import Path
+"""Chapter transitions inside a running adventure.
+
+The world has no graph, so everything here is scoped to an instance: only its
+members move, and the only condition the engine understands is `flag.<name>`.
+Whatever the engine knows mechanically (a creature died, everyone is down) is
+reported as the flag the *content* named — which is what lets an adventure end
+in something other than a battle.
+"""
 
 from engine import story
 from engine.dispatch import handle_message
-from engine.loader import load_campaign, load_origins
-from engine.state import WorldState, new_character
+from helpers import enter_adventure, new_world, with_char
 from transport.base import Message
 
-ROOT = Path(__file__).resolve().parent.parent
-CONTENT = ROOT / "content"
-CAMPAIGN = CONTENT / "poc_adventure.toml"
+
+def _in_crypt(node="J1", *, home="plaza", hit_chance=100, attack=5):
+    w = new_world()
+    with_char(w, node, location=home, hit_chance=hit_chance, attack=attack)
+    return w, enter_adventure(w, node)
 
 
-def _world(world_seed=0):
-    return WorldState.new(load_campaign(CAMPAIGN), load_origins(CONTENT / "origins"),
-                          world_seed=world_seed)
+def _attack(w, node="J1"):
+    return handle_message(w, Message(node, "channel", "cripta", None, "!atacar goblin"))
 
 
-def _spawn(w, node="J1", name="A", location="plaza"):
-    c = new_character(name, w.campaign.character_start, seed=1)
-    c.location = location
-    w.characters[node] = c
-    return c
+# --- conditions --------------------------------------------------------
+
+def test_no_flag_no_transition():
+    w, inst = _in_crypt()
+    assert story.advance_story(w) == []
+    assert inst.current_chapter == "descenso"
 
 
-# --- condition DSL -----------------------------------------------------
-
-def test_condition_monster_dead():
-    w = _world()
-    assert not story._condition_met(w, "monster_dead.goblin")
-    w.monsters["goblin"].hp = 0
-    assert story._condition_met(w, "monster_dead.goblin")
+def test_flag_fires_the_transition():
+    w, inst = _in_crypt()
+    inst.flags.add("goblin_muerto")
+    story.advance_story(w)
+    assert not w.running                      # victoria is terminal: the adventure ended
 
 
-def test_condition_party_at():
-    w = _world()
-    _spawn(w, location="entrada")
-    assert story._condition_met(w, "party_at.entrada")
-    assert not story._condition_met(w, "party_at.plaza")
+def test_unknown_condition_never_fires():
+    w, inst = _in_crypt()
+    inst.adventure.chapters["descenso"].paths[0].conditions = ["quien_sabe.que"]
+    inst.flags.add("goblin_muerto")
+    assert story.advance_story(w) == []
+    assert inst.current_chapter == "descenso"
 
 
-def test_condition_party_defeated():
-    w = _world()
-    _spawn(w).hp = 0
-    assert story._condition_met(w, "party_defeated")
+# --- engine events become the flags the content named ------------------
+
+def test_a_creatures_death_raises_the_declared_flag_and_ends_it():
+    w, inst = _in_crypt()
+    _attack(w)                                # 10 -> 5
+    _attack(w)                                # 5 -> 0: dies
+    assert "goblin_muerto" in inst.flags      # on_death, exactly as the encounter declared
+    assert not w.running
 
 
-def test_unknown_condition_is_false():
-    w = _world()
-    assert not story._condition_met(w, "quest_declined.goblin")   # aspirational content edge
+def test_everyone_down_raises_on_all_down():
+    w, inst = _in_crypt()
+    w.characters["J1"].hp = 0
+    story.advance_story(w)
+    assert "grupo_caido" in inst.flags        # on_all_down, as the adventure declared
 
 
-# --- transitions -------------------------------------------------------
+# --- endings stage their own epilogue ----------------------------------
 
-def test_reaching_the_entrance_enters_the_dungeon():
-    w = _world()
-    _spawn(w, location="plaza")
-    handle_message(w, Message("J1", "dm", None, "DM", "ir entrada"))
-    assert w.current_chapter == "dungeon"
-    assert w.characters["J1"].location == "cripta"    # relocated to the dungeon's room
-
-
-def test_goblin_death_enters_victory():
-    w = _world()
-    c = _spawn(w, location="cripta")
-    c.attack, c.hit_chance = 100, 100
-    w.current_chapter = "dungeon"
-    handle_message(w, Message("J1", "channel", "cripta", None, "!atacar goblin"))
-    assert not w.monsters["goblin"].alive
-    assert w.current_chapter == "victoria"
+def test_victory_returns_members_where_that_ending_says():
+    w, inst = _in_crypt(home="tienda")        # entered from the shop...
+    inst.flags.add("goblin_muerto")
+    story.advance_story(w)
+    assert w.characters["J1"].location == "plaza"   # ...but victory stages you in the plaza
+    assert w.characters["J1"].adventure == ""
 
 
-# --- the canonical playthrough (the PoC "done") ------------------------
-
-def test_canonical_playthrough():
-    w = _world(world_seed=1)
-
-    def dm(text):
-        return handle_message(w, Message("J1", "dm", None, "DM", text))
-
-    def ch(loc, text):
-        return handle_message(w, Message("J1", "channel", loc, None, text))
-
-    dm("crear Grognak"); dm("2"); dm("1"); dm("1"); dm("-")   # create (mercenario)
-    assert w.characters["J1"].location == "plaza"
-
-    dm("ir tienda"); dm("comprar espada_corta")               # shop
-    assert "espada_corta" in w.characters["J1"].inventory
-
-    dm("ir entrada")                                          # descend into the crypt
-    assert w.current_chapter == "dungeon"
-    assert w.characters["J1"].location == "cripta"
-
-    w.characters["J1"].attack, w.characters["J1"].hit_chance = 100, 100
-    ch("cripta", "!atacar goblin")                            # slay the goblin
-    assert not w.monsters["goblin"].alive
-    assert w.current_chapter == "victoria"
+def test_defeat_returns_members_to_its_own_room():
+    w, inst = _in_crypt()
+    inst.flags.add("grupo_caido")
+    story.advance_story(w)
+    assert w.characters["J1"].location == "taberna"
 
 
-# --- review regressions ------------------------------------------------
-
-def test_defeat_is_announced_to_all_players():
-    w = _world()
-    c = _spawn(w, location="cripta")
-    c.hp = 0                                          # party wiped
-    w.current_chapter = "dungeon"
-    replies = story.advance_story(w)                  # party_defeated -> derrota
-    assert w.current_chapter == "derrota"
-    assert any(r.kind == "dm" and "Derrota" in r.text for r in replies)   # not silent
+def test_ending_frees_the_instance_and_its_channels():
+    w, inst = _in_crypt()
+    inst.flags.add("goblin_muerto")
+    story.advance_story(w)
+    assert w.running == {}                    # the adventure slots are free for the next one
 
 
-def test_cannot_recreate_in_a_terminal_chapter():
-    w = _world()
-    c = _spawn(w, location="cripta")
-    c.hp = 0
-    w.current_chapter = "derrota"                     # terminal: no locations
-    replies = handle_message(w, Message("J1", "dm", None, "DM", "crear Bob"))
-    assert "J1" not in w.pending                      # creation refused
-    assert any("terminado" in r.text.lower() for r in replies)
+# --- an adventure moves only its own members ---------------------------
 
-
-def test_group_transition_shows_partymates():
-    w = _world()
-    a = _spawn(w, node="J1", name="Ann", location="entrada")
-    _spawn(w, node="J2", name="Bob", location="entrada")
-    replies = story.advance_story(w)                  # both at the entrance -> dungeon
-    assert a.location == "cripta"
-    ann_context = next(r.text for r in replies if r.kind == "dm" and r.target == "J1")
-    assert "Bob" in ann_context                       # relocated first, so the look is consistent
+def test_a_transition_never_touches_players_in_the_world():
+    w, inst = _in_crypt()
+    bystander = with_char(w, "J2", name="Borin", location="taberna")
+    inst.flags.add("goblin_muerto")
+    story.advance_story(w)
+    assert bystander.location == "taberna"    # never in the roster, never moved
+    assert bystander.adventure == ""

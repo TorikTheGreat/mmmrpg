@@ -6,19 +6,43 @@ arrive (on a background thread).
 
     python -m transport.client /dev/ttyUSB1 !8f695fbc
       <text>               -> DM the DM node (crear, comprar, ir, estado, ...)
-      /c <channel> <text>  -> send on a game channel (e.g. /c mmm-a !atacar goblin)
+      /c <channel> <text>  -> send on a game channel (e.g. /c cripta !atacar goblin)
       /quit
 
 The DM node prints its id when it starts (mesh_host); the current room's
-channel is whatever the DM told you (bench mapping: mmm-a..d).
+channel is whatever the DM told you (the world's rooms: plaza, tienda, ...).
 """
 
 import sys
 import threading
 import time
 
-from .channels import DM_CHANNEL, GAME, SEND_GAP
+from .channels import (
+    ADVENTURE_CHANNELS, DM_CHANNEL, SEND_GAP, WORLD_CHANNELS, allocate,
+)
 from .meshtastic_transport import MeshtasticTransport
+
+
+def _rooms(adventure_id: str | None = None) -> dict[str, int]:
+    """The room->slot map, so `/c <room>` takes real room names.
+
+    Includes the chosen adventure's rooms as well as the world's: mapping only
+    the world would leave a player standing in a crypt unable to say anything —
+    `broadcast` drops an unmapped room in silence.
+    """
+    from pathlib import Path
+
+    from engine.loader import load_adventures, load_bestiary, load_campaign
+
+    content = Path(__file__).resolve().parent.parent / "content"
+    campaign = load_campaign(content / "campaign.toml")
+    rooms = allocate(campaign.world.locations, WORLD_CHANNELS)
+    if adventure_id:
+        bestiary = load_bestiary(content / "bestiary")
+        adventure = load_adventures(content / "adventures", bestiary)[adventure_id]
+        start = adventure.chapters[adventure.start_chapter].locations
+        rooms.update(allocate(start, ADVENTURE_CHANNELS))
+    return rooms
 
 
 def _printer(transport: MeshtasticTransport, stop: threading.Event) -> None:
@@ -31,11 +55,14 @@ def _printer(transport: MeshtasticTransport, stop: threading.Event) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
-    if len(argv) != 2:
-        print("usage: python -m transport.client <serial-port> <dm-node-id>")
+    if len(argv) not in (2, 3):
+        print("usage: python -m transport.client <serial-port> <dm-node-id> [<adventure-id>]")
         return 2
-    port, dm_node = argv
-    transport = MeshtasticTransport(port, GAME, dm_channel=DM_CHANNEL, send_gap=SEND_GAP)
+    port, dm_node = argv[0], argv[1]
+    adventure_id = argv[2] if len(argv) == 3 else None
+    rooms = _rooms(adventure_id)
+    transport = MeshtasticTransport(port, rooms, dm_channel=DM_CHANNEL, send_gap=SEND_GAP)
+    print(f"rooms: {rooms}")
     print(f"player {transport.node} up on {port}; DM node {dm_node}")
     print("  <text> -> DM the DM node   |   /c <channel> <text> -> on a channel   |   /quit")
 
@@ -51,7 +78,10 @@ def main(argv: list[str] | None = None) -> int:
                 if len(parts) < 3:
                     print("  usage: /c <channel> <text>")
                     continue
-                transport.broadcast(parts[1], parts[2])
+                room = parts[1]
+                if room.isdecimal():        # escape hatch: address a slot directly
+                    transport.location_channels.setdefault(room, int(room))
+                transport.broadcast(room, parts[2])
             elif line:
                 transport.send_dm(dm_node, line)
     except EOFError:

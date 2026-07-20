@@ -1,20 +1,16 @@
-from pathlib import Path
-
 from engine.dispatch import handle_message
-from engine.loader import load_campaign
-from engine.state import WorldState, new_character
+from engine.state import new_character
+from helpers import enter_adventure, new_world, with_char
 from transport.base import Message
-
-ROOT = Path(__file__).resolve().parent.parent
-CAMPAIGN = ROOT / "content" / "poc_adventure.toml"
 
 
 def _world_with_char(node="J1", location="plaza"):
-    campaign = load_campaign(CAMPAIGN)
-    w = WorldState.new(campaign)
-    c = new_character("Grognak", campaign.character_start, seed=1)
-    c.location = location
-    w.characters[node] = c
+    """A character in the world, or inside the adventure if `location` is one of its rooms."""
+    w = new_world()
+    in_world = location in w.world_locations
+    c = with_char(w, node, location=location if in_world else "plaza")
+    if not in_world:
+        enter_adventure(w, node, at=location)
     return w, c
 
 
@@ -68,13 +64,13 @@ def test_channel_command_passes_presence_when_present():
 # --- no character yet --------------------------------------------------
 
 def test_command_without_character_prompts_create():
-    w = WorldState.new(load_campaign(CAMPAIGN))
+    w = new_world()
     replies = handle_message(w, _msg("J9", "dm", None, "estado"))
     assert len(replies) == 1 and "crear" in replies[0].text.lower()
 
 
 def test_help_lists_command_names():
-    w = WorldState.new(load_campaign(CAMPAIGN))
+    w = new_world()
     replies = handle_message(w, _msg("J9", "dm", None, "ayuda"))
     assert replies and "mirar" in replies[0].text and "comprar" in replies[0].text
 
@@ -97,13 +93,13 @@ def test_help_ir_lists_current_destinations():
     replies = handle_message(w, _msg("J1", "dm", None, "ayuda ir"))
     assert len(replies) == 2                         # usage + a second message with destinations
     dests = replies[1].text
-    for d in ("tienda", "taberna", "entrada"):
+    for d in ("tienda", "taberna"):
         assert d in dests
     assert "plaza" not in dests                       # can't go to where you already are
 
 
 def test_help_ir_without_character_omits_destinations():
-    w = WorldState.new(load_campaign(CAMPAIGN))
+    w = new_world()
     replies = handle_message(w, _msg("J9", "dm", None, "ayuda ir"))
     assert len(replies) == 1                          # just the usage; no character -> no destinations
 
@@ -163,15 +159,19 @@ def test_move_already_here():
     assert "ya estás" in replies[0].text.lower()
 
 
-def test_threshold_move_descends_without_stale_arrival():
-    # stepping onto 'entrada' triggers the pueblo -> dungeon jump, relocating to 'cripta'
-    w, c = _world_with_char(location="plaza")
-    replies = handle_message(w, _msg("J1", "dm", None, "ir entrada"))
-    assert w.current_chapter == "dungeon" and c.location == "cripta"
-    # exactly one personal room description — the crypt's, not the threshold's too
-    look_dms = [r for r in replies if r.kind == "dm" and r.target == "J1"]
-    assert len(look_dms) == 1 and "cripta" in look_dms[0].text.lower()
-    assert not any(r.target == "entrada" for r in replies)   # no stale arrival on the threshold channel
+def test_walking_into_a_fight_joins_it():
+    # entering a room where a fight is under way puts you in the turn order, so you
+    # are targetable and get a turn without having to attack first
+    w, _ = _world_with_char("J1", location="cripta")
+    handle_message(w, _msg("J1", "channel", "cripta", "!atacar goblin"))
+    w2 = with_char(w, "J2", name="Borin", location="plaza")
+    enter_adventure(w, "J2", at="cripta")
+    handle_message(w, _msg("J2", "dm", None, "mirar"))       # merely present, has not attacked
+    combat_state = w.combats["cripta"]
+    assert "J2" not in combat_state.order                    # not yet: they were placed, not moved in
+    from engine import combat as combat_mod
+    combat_mod.join_if_fighting(w, "J2", w2)
+    assert "J2" in combat_state.order
 
 
 # --- route / medium enforcement ----------------------------------------
@@ -189,7 +189,7 @@ def test_dm_verb_on_channel_by_player_is_nudged_to_dm():
 
 
 def test_bystander_channel_command_gets_no_dm():
-    w = WorldState.new(load_campaign(CAMPAIGN))            # J9 has no character
+    w = new_world()            # J9 has no character
     replies = handle_message(w, _msg("J9", "channel", "plaza", "!mirar"))
     assert replies == []                                   # no unsolicited DM
 
@@ -197,13 +197,13 @@ def test_bystander_channel_command_gets_no_dm():
 # --- onboarding takes priority over route enforcement ------------------
 
 def test_create_on_channel_without_character_replies_on_channel():
-    w = WorldState.new(load_campaign(CAMPAIGN))
+    w = new_world()
     replies = handle_message(w, _msg("J9", "channel", "plaza", "!crear Grognak"))
     # guidance goes on the channel — never an unsolicited DM to a bystander
     assert replies and replies[0].kind == "channel" and "privado" in replies[0].text.lower()
 
 
 def test_channel_verb_by_dm_without_character_prompts_create():
-    w = WorldState.new(load_campaign(CAMPAIGN))
+    w = new_world()
     replies = handle_message(w, _msg("J9", "dm", None, "atacar goblin"))
     assert replies and "crear" in replies[0].text.lower()   # onboarding, not medium advice

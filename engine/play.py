@@ -1,6 +1,6 @@
 """Interactive game REPL over the simulated transport.
 
-    python -m engine.play content/poc_adventure.toml
+    python -m engine.play content/campaign.toml
 
 Drive the world as different player nodes; the engine processes each message
 and prints the replies it sends back.
@@ -18,7 +18,9 @@ from transport.sim import SimTransport, format_incoming, format_outgoing, parse_
 
 from . import combat, dispatch, story
 from .errors import ContentError
-from .loader import load_campaign, load_origins
+from .loader import (
+    load_adventures, load_bestiary, load_campaign, load_origins, validate_content,
+)
 from .state import WorldState
 
 _BANNER = (
@@ -37,11 +39,15 @@ def main(argv: list[str] | None = None) -> int:
     path = Path(argv[0])
     try:
         campaign = load_campaign(path)
+        bestiary = load_bestiary(path.parent / "bestiary")
+        adventures = load_adventures(path.parent / "adventures", bestiary)
+        validate_content(campaign, adventures)
         origins = load_origins(path.parent / "origins")
     except ContentError as e:
         print(f"content error: {e}")
         return 1
-    _repl(WorldState.new(campaign, origins), SimTransport())
+    _repl(WorldState.new(campaign, origins, adventures=adventures, bestiary=bestiary),
+          SimTransport())
     return 0
 
 

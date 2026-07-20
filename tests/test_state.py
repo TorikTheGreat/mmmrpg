@@ -2,7 +2,7 @@ import random
 
 import pytest
 
-from engine.loader import load_campaign
+from helpers import new_world
 from engine.model import CharacterStart
 from engine.state import (
     Character, WorldState, apply_effects, character_rng, full_heal,
@@ -89,15 +89,15 @@ def test_apply_effects_unknown_stat_raises():
 
 # --- world state -------------------------------------------------------
 
-def test_worldstate_starts_at_start_node():
-    campaign = load_campaign(ROOT / "content" / "poc_adventure.toml")
-    w = WorldState.new(campaign)
-    assert w.current_chapter == campaign.start_node == "pueblo"
-    assert set(w.active_locations()) == {"plaza", "tienda", "taberna", "entrada"}
+def test_worldstate_starts_in_the_world_with_no_adventure_running():
+    w = new_world()
+    assert w.world_locations == ["plaza", "tienda", "taberna"]
+    assert w.spawn == "plaza"          # declared, or the first room
+    assert not w.running               # the world is live; adventures start on demand
 
 
 def test_worldstate_occupants():
-    campaign = load_campaign(ROOT / "content" / "poc_adventure.toml")
+    campaign = new_world().campaign
     w = WorldState.new(campaign)
     a = new_character("A", campaign.character_start, seed=1)
     b = new_character("B", campaign.character_start, seed=2)

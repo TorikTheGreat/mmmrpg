@@ -1,0 +1,66 @@
+# =====================================================================
+#  MMMRPG — Campaña: el MUNDO persistente (open-ended).
+#
+#  Un mapa plano: estas ubicaciones siempre existen. Sin capítulos, sin
+#  condiciones, sin victoria — el grafo narrativo vive en las aventuras
+#  (content/adventures/*.toml), que se lanzan desde aquí y devuelven aquí.
+#
+#  Tope: una ubicación = un canal del mundo (hoy 3). Ver DESIGN §6.
+# =====================================================================
+
+[campaign]
+name = "La cripta del goblin"
+description = "Un pueblo aterrorizado, y lo que se esconde en la ladera."
+key_phrase = "criptaDelGoblin"   # -> PSK legible de los canales públicos (DESIGN §6)
+turn_limit = 120                 # segundos por turno de combate
+
+[world]
+locations = ["plaza", "tienda", "taberna"]
+
+# ---------------------------------------------------------------------
+#  Ubicaciones del mundo
+# ---------------------------------------------------------------------
+
+[locations.plaza]
+name = "Plaza del pueblo"
+description = "El corazón del pueblo. Un pozo, unos puestos, vecinos nerviosos."
+
+[locations.tienda]
+name = "Tienda de Borin"
+description = "Cachivaches, armas modestas y pociones de dudosa procedencia."
+
+[locations.taberna]
+name = "La Jarra Torcida"
+description = "Cerveza tibia y rumores calientes."
+
+# ---------------------------------------------------------------------
+#  Valores de arranque del personaje (knobs de balance)
+# ---------------------------------------------------------------------
+
+[character_start]
+max_hp = 20
+gold = 15
+attack = 3
+hit_chance = 70
+default_description = "No se dignó a describirse. Un misterio — o pereza."
+
+# ---------------------------------------------------------------------
+#  Tienda (atada a una ubicación del mundo)
+# ---------------------------------------------------------------------
+
+[shop]
+location = "tienda"
+
+  [[shop.items]]
+  id = "espada_corta"
+  name = "Espada corta"
+  price = 10
+  damage = 4
+  stock = 1
+
+  [[shop.items]]
+  id = "pocion"
+  name = "Poción"
+  price = 5
+  heal = 6
+  stock = 3

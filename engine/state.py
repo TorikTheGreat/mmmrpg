@@ -13,7 +13,9 @@ import random
 import re
 from dataclasses import dataclass, field
 
-from .model import STATS, Campaign, CharacterStart, Origin
+from .model import (
+    STATS, Adventure, Campaign, Chapter, CharacterStart, Location, Monster, Origin,
+)
 
 # An effect is "<sign><value>", value being an integer or NdM dice.
 # Groups: sign, dice count (may be empty => 1), dice faces, flat integer.
@@ -42,6 +44,11 @@ class Character:
     location: str = ""
     inventory: list[str] = field(default_factory=list)
     creation_seed: int = 0
+    adventure: str = ""            # id of the adventure they were admitted to ("" = in the world)
+    flags: set[str] = field(default_factory=set)
+    #  Earned markers, set by content (a prologue, an NPC, an interaction) and read by
+    #  `flag.<name>` conditions. The engine never decides *how* a flag is earned — that
+    #  is exactly what lets each adventure design its own idiosyncratic hook.
 
     @property
     def alive(self) -> bool:
@@ -156,48 +163,205 @@ class CombatState:
     current: int = 0
     deadline: float = 0.0
     reminders: int = 0
+    adventure: str = ""
+    #  The instance this fight belongs to. Rooms are named per-adventure, so two
+    #  bundles can both call a room "cripta"; resolving creatures by room id alone
+    #  would let a blow in one adventure kill the other's monster.
+
+
+# --- Running adventures ------------------------------------------------
+
+def monsters_for_chapter(adventure: Adventure, chapter_id: str,
+                         bestiary: dict[str, Monster]) -> dict[str, MonsterInstance]:
+    """Instantiate the creatures a chapter places.
+
+    The *definition* comes from the bestiary (or the adventure's own inline
+    overrides); the *placement* comes from the chapter's encounters. Placing the
+    same creature id twice in one chapter is not supported yet — the second
+    placement would collapse onto the first.
+    """
+    out: dict[str, MonsterInstance] = {}
+    for e in adventure.chapters[chapter_id].encounters:
+        defn = adventure.monsters.get(e.monster) or bestiary.get(e.monster)
+        if defn is None:
+            continue                      # the loader validates this; be defensive at runtime
+        out[e.monster] = MonsterInstance(
+            id=e.monster, name=defn.name, hp=defn.hp, location=e.location,
+            damage=defn.damage, hit_chance=defn.hit_chance, loot_gold=defn.loot_gold)
+    return out
+
+
+@dataclass
+class AdventureInstance:
+    """A running adventure: which bundle, where its story stands, the creatures
+    it has in play, and who was admitted through its hook.
+
+    Membership is per-player and *earned*: holding the channel key only lets you
+    **hear** the adventure — only passing the hook puts you on this roster, which
+    is what the engine checks before placing you or giving you a turn.
+    """
+    adventure: Adventure
+    current_chapter: str
+    monsters: dict[str, MonsterInstance] = field(default_factory=dict)
+    flags: set[str] = field(default_factory=set)
+    #  This adventure's own state ("the goblin is dead", "the timer ran out"), raised by
+    #  engine events the content declared (`on_death`, `on_all_down`) and read by the
+    #  chapters' `flag.<name>` conditions. Distinct from a Character's personal flags,
+    #  which are what open an adventure's entry hook.
+    roster: dict[str, str] = field(default_factory=dict)
+    #  node id -> the world room they entered from, so the adventure can put them
+    #  back exactly where they left when it ends. Its keys are the membership.
+
+    @property
+    def id(self) -> str:
+        return self.adventure.id
+
+    @property
+    def members(self) -> list[str]:
+        """Node ids admitted through the hook."""
+        return list(self.roster)
+
+    def chapter(self) -> Chapter:
+        return self.adventure.chapters[self.current_chapter]
+
+    def locations(self) -> list[str]:
+        """The rooms active in this adventure's current chapter."""
+        return list(self.chapter().locations)
 
 
 # --- World state -------------------------------------------------------
 
 @dataclass
 class WorldState:
-    """The mutable state of a running game: the content it runs on (campaign
-    + origins), the characters in play (keyed by their node id), the current
-    chapter, and any in-progress guided interactions.
+    """The mutable state of a running game.
+
+    Two halves, mirroring the content: the **world** is always active (a flat
+    map that never ends), and zero or more **adventures** run on top of it, each
+    an instance with its own chapter cursor, creatures and roster. A character
+    is in the world unless it was admitted to an adventure.
 
     `world_seed` + `seed_counter` deterministically mint a fresh per-character
     creation seed, so a whole session is reproducible from the world seed.
     """
     campaign: Campaign
-    current_chapter: str
     characters: dict[str, Character] = field(default_factory=dict)
     origins: dict[str, Origin] = field(default_factory=dict)
+    adventures: dict[str, Adventure] = field(default_factory=dict)   # bundles available to run
+    bestiary: dict[str, Monster] = field(default_factory=dict)       # creature definitions
+    running: dict[str, AdventureInstance] = field(default_factory=dict)   # live instances by id
     pending: dict[str, PendingCreation] = field(default_factory=dict)
     shop_stock: dict[str, int] = field(default_factory=dict)      # live count of finite-stock items
-    monsters: dict[str, MonsterInstance] = field(default_factory=dict)   # monsters in play
     combats: dict[str, CombatState] = field(default_factory=dict)        # active combats by location
     world_seed: int = 0
     seed_counter: int = 0
     combat_counter: int = 0
+    max_running: int = 1
+    #  How many adventures may run at once. It is a plain number, not a channel
+    #  import, so the engine stays transport-agnostic — the host sets it from its
+    #  own slot budget. Beyond it, two adventures would be handed the same
+    #  physical channels and one's commands would vanish.
 
     @classmethod
-    def new(cls, campaign: Campaign, origins: dict[str, Origin] | None = None,
-            *, world_seed: int = 0) -> "WorldState":
-        """Start a fresh game at the campaign's start node."""
+    def new(cls, campaign: Campaign, origins: dict[str, Origin] | None = None, *,
+            adventures: dict[str, Adventure] | None = None,
+            bestiary: dict[str, Monster] | None = None,
+            world_seed: int = 0) -> "WorldState":
+        """Start a fresh game: the world is live, no adventure is running yet."""
         stock: dict[str, int] = {}
         if campaign.shop:
             stock = {it.id: it.stock for it in campaign.shop.items if it.stock is not None}
-        monsters = {
-            m.id: MonsterInstance(
-                id=m.id, name=m.name, hp=m.hp,
-                location=(m.locations[0] if m.locations else ""),
-                damage=m.damage, hit_chance=m.hit_chance, loot_gold=m.loot_gold)
-            for m in campaign.monsters.values()
-        }
-        return cls(campaign=campaign, current_chapter=campaign.start_node,
-                   origins=origins or {}, shop_stock=stock, monsters=monsters,
-                   world_seed=world_seed)
+        return cls(campaign=campaign, origins=origins or {}, adventures=adventures or {},
+                   bestiary=bestiary or {}, shop_stock=stock, world_seed=world_seed)
+
+    # --- adventures ----------------------------------------------------
+    def start_adventure(self, adventure_id: str) -> AdventureInstance | None:
+        """Instantiate an adventure at its start chapter (idempotent).
+
+        Returns None when every slot is already taken — see `max_running`."""
+        if adventure_id in self.running:
+            return self.running[adventure_id]
+        if len(self.running) >= self.max_running:
+            return None                # no free slot: refuse rather than share channels
+        adventure = self.adventures[adventure_id]
+        inst = AdventureInstance(
+            adventure=adventure, current_chapter=adventure.start_chapter,
+            monsters=monsters_for_chapter(adventure, adventure.start_chapter, self.bestiary))
+        self.running[adventure_id] = inst
+        return inst
+
+    def may_enter(self, node: str, adventure_id: str) -> bool:
+        """Whether this player has earned an adventure's hook.
+
+        The engine understands exactly one condition, `flag.<name>`: content sets
+        the flag however it likes — a prologue, an NPC, witnessing a theft — and
+        the engine only checks it. That is what lets every adventure design its
+        own idiosyncratic entry without the engine knowing anything about it. An
+        unknown condition is false, so a hook the engine cannot evaluate yet
+        never opens by accident.
+        """
+        char = self.characters.get(node)
+        adventure = self.adventures.get(adventure_id)
+        if char is None or adventure is None or not adventure.entry:
+            return False
+        return all(c.startswith("flag.") and c[len("flag."):] in char.flags
+                   for c in adventure.entry)
+
+    def admit(self, node: str, adventure_id: str, *, at: str | None = None,
+              force: bool = False) -> AdventureInstance | None:
+        """Put a player into an adventure — **only if they earned its hook**.
+
+        This is the gate the whole entry design rests on: holding the channel key
+        lets you *hear* an adventure, but the engine places you, gives you a turn
+        and counts you as a member only from this roster. Returns None when the
+        hook has not been earned. `force` is for a GM/admin override, never for
+        the normal path. `at` is the entry point the prologue chose.
+        """
+        if not force and not self.may_enter(node, adventure_id):
+            return None
+        char = self.characters[node]
+        inst = self.start_adventure(adventure_id)
+        if inst is None:
+            return None                              # no free adventure slot right now
+        inst.roster[node] = char.location            # where to send them back
+        char.adventure = adventure_id
+        rooms = inst.locations()
+        char.location = at if at in rooms else (rooms[0] if rooms else char.location)
+        return inst
+
+    def send_home(self, inst: AdventureInstance, *, to: str = "") -> None:
+        """End an adventure: its members return to the world and the instance is
+        torn down (freeing its channel slots).
+
+        `to` is the room this particular ending stages them in — victory can leave
+        them in the plaza as heroes while defeat dumps them in the tavern. If it
+        names no real world room, each member returns to where they entered from.
+        """
+        dest = to if to in self.campaign.world.locations else ""
+        for node, home in inst.roster.items():
+            char = self.characters.get(node)
+            if char is not None:
+                char.adventure = ""
+                char.location = dest or home
+        self.running.pop(inst.id, None)
+
+    def instance_of(self, node: str) -> AdventureInstance | None:
+        """The adventure a player was admitted to, if any."""
+        char = self.characters.get(node)
+        if char is None or not char.adventure:
+            return None
+        return self.running.get(char.adventure)
+
+    def instance_at(self, location: str) -> AdventureInstance | None:
+        """The running adventure whose current chapter holds this location."""
+        for inst in self.running.values():
+            if location in inst.locations():
+                return inst
+        return None
+
+    def monsters_at(self, location: str) -> list[MonsterInstance]:
+        """Creatures standing in a location (only adventures place creatures)."""
+        inst = self.instance_at(location)
+        return [m for m in inst.monsters.values() if m.location == location] if inst else []
 
     def combat_roll(self, sides: int) -> int:
         """A deterministic combat die roll (1..sides), advancing the combat stream."""
@@ -211,10 +375,58 @@ class WorldState:
         self.seed_counter += 1
         return seed
 
+    def location(self, location_id: str) -> Location | None:
+        """Resolve a room by id, wherever it lives: the world's map, or the rooms
+        a running adventure brought with it. Rendering must not care which half
+        of the content a room came from."""
+        loc = self.campaign.locations.get(location_id)
+        if loc is not None:
+            return loc
+        for inst in self.running.values():
+            loc = inst.adventure.locations.get(location_id)
+            if loc is not None:
+                return loc
+        return None
+
+    def forget(self, node: str) -> None:
+        """Drop a node from every adventure roster.
+
+        Called when a character is replaced. It must clear **both** the roster and
+        any turn order: a reborn character left in `combat.order` still reads as a
+        live combatant, so the fight would announce turns for someone standing in
+        another room and `_live_players` would never go false — the very stranding
+        this is here to prevent.
+        """
+        for inst in self.running.values():
+            inst.roster.pop(node, None)
+        for combat in self.combats.values():
+            if node not in combat.order:
+                continue
+            i = combat.order.index(node)
+            combat.order.remove(node)
+            if not combat.order:
+                continue
+            if i < combat.current:          # keep the turn pointer on the same combatant
+                combat.current -= 1
+            combat.current %= len(combat.order)
+
     def occupants(self, location: str) -> list[Character]:
         """Characters currently present in a location."""
         return [c for c in self.characters.values() if c.location == location]
 
-    def active_locations(self) -> list[str]:
-        """The locations active in the current chapter."""
-        return self.campaign.chapters[self.current_chapter].locations
+    @property
+    def world_locations(self) -> list[str]:
+        """The persistent world's rooms — always active, for everyone."""
+        return list(self.campaign.world.locations)
+
+    @property
+    def spawn(self) -> str:
+        """Where a new character is born: the world's declared spawn, or its first room."""
+        world = self.campaign.world
+        return world.spawn or (world.locations[0] if world.locations else "")
+
+    def locations_for(self, char: Character) -> list[str]:
+        """Where this character may currently move: their adventure's active
+        rooms while they are inside one, the persistent world otherwise."""
+        inst = self.running.get(char.adventure) if char.adventure else None
+        return inst.locations() if inst else self.world_locations

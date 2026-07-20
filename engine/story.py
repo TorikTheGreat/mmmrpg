@@ -1,17 +1,20 @@
-"""Story-graph evaluation: chapter transitions.
+"""Story-graph evaluation: chapter transitions inside a running adventure.
 
-After a command changes the world, the current chapter's edges are checked;
-the first edge whose conditions all hold fires, moving the party to the next
-chapter (recycling its locations/channels). Conditions are a tiny DSL
-evaluated against the live world state.
+Only adventures have a graph — the world is a flat, persistent map that never
+transitions. After a command changes the state, each running adventure checks
+its current chapter's edges; the first edge whose conditions all hold fires,
+moving that adventure (and only its members) to the next chapter.
 
-Supported conditions:
-  monster_dead.<id>    the monster with that id is dead
-  party_at.<location>  at least one live player is in that location
-  party_defeated       no living character remains
+Conditions are deliberately minimal — the engine understands exactly one:
 
-Any other condition string is treated as false (it never fires), so content
-may carry aspirational edges the engine doesn't yet know how to evaluate.
+    flag.<name>    that flag is raised on this adventure's instance
+
+Everything the engine *knows* mechanically (a creature died, everyone is down)
+is turned into a flag the **content named** (`on_death`, `on_all_down`). That
+inversion is the point: the engine never decides what a chapter is *about*, so
+an adventure can end in a battle, a conversation, a timer or anything else its
+designer invents. An unrecognised condition is false and simply never fires, so
+content may carry aspirational edges the engine cannot evaluate yet.
 """
 
 from __future__ import annotations
@@ -19,58 +22,89 @@ from __future__ import annotations
 from . import render
 from .model import Edge
 from .reply import Reply
-from .state import WorldState
+from .state import AdventureInstance, WorldState, monsters_for_chapter
 
 
 def advance_story(world: WorldState) -> list[Reply]:
-    """Fire any ready chapter transitions (chained), returning what to announce."""
+    """Fire any ready transitions in every running adventure."""
     replies: list[Reply] = []
-    for _ in range(len(world.campaign.chapters) + 1):    # bound against content cycles
-        chapter = world.campaign.chapters[world.current_chapter]
-        edge = next((e for e in chapter.paths if _edge_ready(world, e)), None)
-        if edge is None:
-            break
-        replies += _enter_chapter(world, edge.to)
+    for inst in list(world.running.values()):
+        replies += _advance_instance(world, inst)
     return replies
 
 
-def _edge_ready(world: WorldState, edge: Edge) -> bool:
-    return all(_condition_met(world, c) for c in edge.conditions)
+def _advance_instance(world: WorldState, inst: AdventureInstance) -> list[Reply]:
+    replies: list[Reply] = []
+    _raise_event_flags(world, inst)
+    for _ in range(len(inst.adventure.chapters) + 1):    # bound against content cycles
+        edge = next((e for e in inst.chapter().paths if _edge_ready(inst, e)), None)
+        if edge is None:
+            break
+        replies += _enter_chapter(world, inst, edge.to)
+        if inst.id not in world.running:      # a terminal chapter tore the instance down
+            break
+        _raise_event_flags(world, inst)
+    return replies
 
 
-def _condition_met(world: WorldState, cond: str) -> bool:
+def _raise_event_flags(world: WorldState, inst: AdventureInstance) -> None:
+    """Turn the mechanical facts the engine owns into the flags content named."""
+    flag = inst.adventure.on_all_down
+    if not flag or not inst.roster:
+        return
+    members = [world.characters.get(node) for node in inst.roster]
+    if all(c is None or not c.alive for c in members):
+        inst.flags.add(flag)
+
+
+def _edge_ready(inst: AdventureInstance, edge: Edge) -> bool:
+    return all(_condition_met(inst, c) for c in edge.conditions)
+
+
+def _condition_met(inst: AdventureInstance, cond: str) -> bool:
     verb, _, arg = cond.partition(".")
-    if verb == "monster_dead":
-        monster = world.monsters.get(arg)
-        return monster is not None and not monster.alive
-    if verb == "party_at":
-        return any(c.alive and c.location == arg for c in world.characters.values())
-    if verb == "party_defeated":
-        return bool(world.characters) and all(not c.alive for c in world.characters.values())
-    return False
+    return verb == "flag" and arg in inst.flags
 
 
-def _enter_chapter(world: WorldState, target: str) -> list[Reply]:
-    """Move to `target`, recycle combats, relocate the living party, and announce
-    the new chapter — to *every* player, so a total-party defeat is still seen."""
-    world.current_chapter = target
-    world.combats.clear()                    # old fights don't carry across chapters
-    chapter = world.campaign.chapters[target]
+def _enter_chapter(world: WorldState, inst: AdventureInstance, target: str) -> list[Reply]:
+    """Move one adventure to `target`: drop the fights and creatures of the rooms
+    it is leaving, relocate **its members** (never the whole world), and announce.
+    A terminal chapter ends the adventure and sends everyone back to the room
+    they entered from, freeing its channel slots."""
+    for loc in inst.locations():                 # the rooms we are leaving
+        world.combats.pop(loc, None)
+    inst.current_chapter = target
+    inst.monsters = monsters_for_chapter(inst.adventure, target, world.bestiary)
+
+    chapter = inst.chapter()
     banner = f"{chapter.title}: {chapter.description}"
     dest = chapter.locations[0] if chapter.locations else None
 
-    if dest is None:
-        # A terminal chapter (an ending): announce to everyone, no relocation.
-        return [Reply("dm", node, banner) for node in world.characters]
+    # An ending is what the content *declared*, not merely a chapter that happens
+    # to have no rooms: a terminal chapter may still carry an epilogue room, and
+    # if we inferred endings from emptiness that adventure would never close and
+    # its channel slots would stay taken for the rest of the session.
+    if chapter.terminal or dest is None:
+        # An ending: tell the roster how it went, then put them back in the world.
+        members = list(inst.roster)
+        replies = [Reply("dm", node, banner) for node in members]
+        world.send_home(inst, to=chapter.return_to)
+        for node in members:
+            char = world.characters.get(node)
+            if char is not None:
+                replies.append(Reply("dm", node, render.look_text(world, char)))
+        return replies
 
-    # Relocate the whole living party first, so each player's "who's here" is
+    # Relocate the living members first, so each player's "who's here" is
     # consistent when we render their context.
-    for char in world.characters.values():
-        if char.alive:
+    for node in inst.roster:
+        char = world.characters.get(node)
+        if char is not None and char.alive:
             char.location = dest
 
     replies = [Reply("channel", dest, banner)]          # scene-set on the new channel
-    for node, char in world.characters.items():
-        if char.alive:
+    for node in inst.roster:
+        char = world.characters.get(node)
+        if char is not None and char.alive:
             replies.append(Reply("dm", node, render.look_text(world, char)))
     return replies

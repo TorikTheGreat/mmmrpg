@@ -18,14 +18,14 @@ def status_line(char: Character) -> str:
 
 def loc_name(world: WorldState, location: str) -> str:
     """Human-readable name of a location id (falls back to the id)."""
-    loc = world.campaign.locations.get(location)
+    loc = world.location(location)
     return loc.name if loc else location
 
 
 def go_options(world: WorldState, char: Character) -> str:
     """Where a character can currently `ir` — active locations except the one
     they're already in — as 'Name (id)' so they see what it is and what to type."""
-    dests = [d for d in world.active_locations() if d != char.location]
+    dests = [d for d in world.locations_for(char) if d != char.location]
     if not dests:
         return vocab.GO_NOWHERE
     listed = ", ".join(f"{loc_name(world, d)} ({d})" for d in dests)
@@ -43,7 +43,7 @@ def look_text(world: WorldState, char: Character) -> str:
     """Describe a character's location, who else is present, and — if there's
     a shop here — what's for sale."""
     parts: list[str] = []
-    loc = world.campaign.locations.get(char.location)
+    loc = world.location(char.location)
     if loc:
         parts.append(f"{loc.name}: {loc.description}")
     others = [c.name for c in world.occupants(char.location) if c is not char]

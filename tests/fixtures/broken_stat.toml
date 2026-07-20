@@ -1,11 +1,13 @@
 # Deliberately broken: a non-integer stat should raise ContentError, not ValueError.
 [campaign]
 name = "Bad stat"
-start_node = "a"
+key_phrase = "malStatAAAAAAAAAAAAAAA=="
 
-[chapters.a]
-title = "A"
-locations = []
+[world]
+locations = ["a"]
+
+[locations.a]
+name = "A"
 
 [character_start]
 max_hp = "twenty"

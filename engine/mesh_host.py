@@ -1,16 +1,16 @@
 """Run the MMMRPG engine over a real Meshtastic radio (the DM node).
 
 The engine is exactly the one from the simulator — only the transport differs.
-The physical game channels are a small pool recycled per chapter: when the
-story moves to a new chapter, its active locations are (re)assigned to the pool.
+Physical channels are spent **by role**: the persistent world holds
+the world slots forever, and a running adventure takes the adventure slots,
+recycled as its chapters advance.
 
-Sending across a chapter transition is subtle: a single command (a killing
-blow, a step through a door) can produce replies for the room you just left
-(combat feedback) *and* the scene-set for the room you just entered, while the
-engine has already advanced `world.current_chapter`. `transition_aware_send`
+Sending across a remap is subtle: one command (a killing blow that ends an
+adventure) can produce replies for the room being left *and* for where its
+members land, while the map has already changed underneath. `transition_aware_send`
 handles both — see its docstring.
 
-    python -m engine.mesh_host content/poc_adventure.toml /dev/ttyUSB0
+    python -m engine.mesh_host content/campaign.toml /dev/ttyUSB0
 """
 
 import os
@@ -18,13 +18,17 @@ import sys
 import time
 from pathlib import Path
 
-from transport.channels import DM_CHANNEL, GAME_CHANNELS, SEND_GAP
+from transport.channels import (
+    ADVENTURE_CHANNELS, DM_CHANNEL, SEND_GAP, WORLD_CHANNELS, allocate,
+)
 from transport.meshtastic_transport import MeshtasticTransport
 from transport.telemetry import Telemetry
 
 from . import combat, dispatch, story
 from .errors import ContentError
-from .loader import load_campaign, load_origins
+from .loader import (
+    load_adventures, load_bestiary, load_campaign, load_origins, validate_content,
+)
 from .state import WorldState
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -39,44 +43,55 @@ REPLY_DELAY = float(os.environ.get("MESH_REPLY_DELAY", "3.0"))
 DEBUG = os.environ.get("MESH_DEBUG") == "1"   # log every message/reply (for playtests)
 
 
-def chapter_channels(world: WorldState) -> dict[str, int]:
-    """Assign the current chapter's active locations to the physical channel pool."""
-    active = world.active_locations()
-    if len(active) > len(GAME_CHANNELS):
-        dropped = active[len(GAME_CHANNELS):]
-        print(f"WARNING: chapter has {len(active)} active locations but only "
-              f"{len(GAME_CHANNELS)} channels; {dropped} get no channel and their "
-              f"traffic will be dropped", file=sys.stderr)
-    return {loc: GAME_CHANNELS[i] for i, loc in enumerate(active) if i < len(GAME_CHANNELS)}
+def channel_map(world: WorldState) -> dict[str, int]:
+    """Map every live room onto its physical slot **by role**.
 
-
-def transition_aware_send(transport, replies, world, prev_chapter, on_send=None):
-    """Send `replies`, correctly even when the command that produced them jumped
-    chapters.
-
-    By the time we get here the engine has already relocated the party and
-    advanced `world.current_chapter`, but `replies` still targets the *old*
-    chapter's locations (e.g. the killing blow's `Goblin cae` / `¡Victoria!` on
-    the crypt channel) as well as the new chapter's scene-set. If we remapped
-    the pool to the new chapter before sending, every old-location broadcast
-    would resolve to no channel and be silently dropped.
-
-    So on a transition we send under the **union** of the old and new channel
-    maps (both resolve — and the recycled pool means they often share the same
-    physical slot anyway), then settle the transport on the new map so incoming
-    traffic routes to the new chapter. Returns the current chapter, to be
-    threaded back in as `prev_chapter` on the next call.
+    The persistent world always holds the world slots; each running adventure
+    takes the adventure slots, recycled as its chapters advance. Rooms past a
+    pool are left unmapped — `broadcast` would drop their traffic silently, so
+    we say so loudly instead.
     """
-    if world.current_chapter != prev_chapter:
-        old_map = dict(transport.location_channels)
-        new_map = chapter_channels(world)
-        transport.set_channels({**old_map, **new_map})   # old feedback + new scene-set both land
+    mapping = allocate(world.world_locations, WORLD_CHANNELS)
+    _warn_overflow("the world", world.world_locations, WORLD_CHANNELS)
+    for inst in world.running.values():
+        mapping.update(allocate(inst.locations(), ADVENTURE_CHANNELS))
+        _warn_overflow(f"adventure '{inst.id}'", inst.locations(), ADVENTURE_CHANNELS)
+    if len(world.running) > 1:
+        print(f"WARNING: {len(world.running)} adventures running but only one set of "
+              f"adventure channels; they are sharing slots", file=sys.stderr)
+    return mapping
+
+
+def _warn_overflow(what: str, rooms: list[str], pool: list[int]) -> None:
+    if len(rooms) > len(pool):
+        print(f"WARNING: {what} has {len(rooms)} rooms but only {len(pool)} channels; "
+              f"{rooms[len(pool):]} get none and their traffic will be dropped",
+              file=sys.stderr)
+
+
+def transition_aware_send(transport, replies, world, prev_map, on_send=None):
+    """Send `replies`, correctly even when the room map just changed underneath.
+
+    By the time we get here the engine may have advanced an adventure or ended
+    it, but `replies` still targets the rooms as they were (the killing blow's
+    `Goblin cae` on the crypt channel) as well as where its members land. If we
+    remapped before sending, every reply aimed at a room that no longer has a
+    slot would resolve to nothing and be dropped in silence.
+
+    So when the map changes we send under the **union** of the old and new maps
+    (both resolve — and recycled slots mean they often share the same channel),
+    then settle on the new map so incoming traffic routes to the new rooms.
+    Returns the map now in force, to be threaded back in on the next call.
+    """
+    new_map = channel_map(world)
+    if new_map != prev_map:
+        transport.set_channels({**prev_map, **new_map})  # old feedback + new scene-set both land
         _emit(transport, replies, on_send)
-        transport.set_channels(new_map)                  # settle: receive routes to the new chapter
-        print(f"-> chapter {world.current_chapter}: channels {new_map}")
+        transport.set_channels(new_map)                  # settle: receive routes to the new rooms
+        print(f"-> channels {new_map}")
     else:
         _emit(transport, replies, on_send)
-    return world.current_chapter
+    return new_map
 
 
 def _emit(transport, replies, on_send) -> None:
@@ -92,30 +107,35 @@ def main(argv: list[str] | None = None) -> int:
         print("usage: python -m engine.mesh_host <campaign.toml> <serial-port>")
         return 2
     campaign_path, port = Path(argv[0]), argv[1]
+    content = campaign_path.parent
     try:
         campaign = load_campaign(campaign_path)
-        origins = load_origins(campaign_path.parent / "origins")
+        origins = load_origins(content / "origins")
+        bestiary = load_bestiary(content / "bestiary")
+        adventures = load_adventures(content / "adventures", bestiary)
+        validate_content(campaign, adventures)
     except ContentError as e:
         print(f"content error: {e}")
         return 1
 
-    world = WorldState.new(campaign, origins, world_seed=0)
+    world = WorldState.new(campaign, origins, adventures=adventures, bestiary=bestiary,
+                           world_seed=0)
     telemetry = Telemetry(TELEMETRY_PATH)
-    transport = MeshtasticTransport(port, chapter_channels(world), dm_channel=DM_CHANNEL,
+    channels = channel_map(world)
+    transport = MeshtasticTransport(port, channels, dm_channel=DM_CHANNEL,
                                     send_gap=SEND_GAP, debug=DEBUG, telemetry=telemetry)
-    chapter = world.current_chapter
-    telemetry.log("session_start", detail=f"node={transport.node} chapter={chapter}")
+    telemetry.log("session_start", detail=f"node={transport.node} world={world.world_locations}")
     print(f"DM node {transport.node} up on {port}  (debug={DEBUG}, telemetry={TELEMETRY_PATH.name})")
-    print(f"chapter {chapter}: channels {transport.location_channels}")
+    print(f"world: {channels}  |  adventures available: {sorted(adventures)}")
 
     log_send = (lambda r: print(f"-> {r.kind}->{r.target} {r.text!r}", flush=True)) if DEBUG else None
 
     def send_and_track(replies) -> None:
-        nonlocal chapter
-        prev = chapter
-        chapter = transition_aware_send(transport, replies, world, chapter, on_send=log_send)
-        if chapter != prev:
-            telemetry.log("chapter", detail=chapter)
+        nonlocal channels
+        prev = channels
+        channels = transition_aware_send(transport, replies, world, channels, on_send=log_send)
+        if channels != prev:
+            telemetry.log("channels", detail=str(channels))
 
     try:
         while True:

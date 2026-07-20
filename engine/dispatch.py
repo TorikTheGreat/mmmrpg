@@ -39,18 +39,7 @@ def handle_message(world: WorldState, msg: Message, now: float = 0.0) -> list[Re
     if tag == "error":
         return [_reply_to_sender(msg, payload)]
     replies = _dispatch(world, msg, payload, now)
-    char = world.characters.get(msg.sender)
-    at_after_cmd = char.location if char else None
-    story_replies = story.advance_story(world)     # the command may trigger a chapter jump
-    if char is not None and payload.verb == commands.MOVE and char.location != at_after_cmd:
-        # Stepping onto a threshold (e.g. the crypt's mouth) instantly descends the
-        # party into the next chapter, relocating them. The move's own "you arrive"
-        # replies are for a place they no longer occupy — drop the stale threshold
-        # arrival (its channel) and personal look (DM); the new chapter sends its scene.
-        replies = [r for r in replies
-                   if r.target != at_after_cmd
-                   and not (r.kind == "dm" and r.target == msg.sender)]
-    return replies + story_replies
+    return replies + story.advance_story(world)   # the command may advance an adventure
 
 
 def _reply_to_sender(msg: Message, text: str) -> Reply:
@@ -109,7 +98,7 @@ def _handle_create(world: WorldState, msg: Message, cmd: Command, char) -> list[
     if msg.kind != "dm":
         # `!crear` on a channel: reply on the channel, never an unsolicited DM.
         return [_reply_to_sender(msg, vocab.USE_BY_DM.format(verb=cmd.keyword))]
-    if not world.active_locations():
+    if not world.spawn:
         return [Reply("dm", node, vocab.ADVENTURE_OVER)]
     return creation.start_creation(world, node, cmd.arg_text)
 
@@ -187,7 +176,7 @@ def _handle_move(world: WorldState, node: str, char: Character, cmd: Command) ->
     if fight is not None and node in fight.order:
         return [Reply("dm", node, vocab.CANT_MOVE_IN_COMBAT)]
     dest = cmd.args[0] if cmd.args else ""
-    active = world.active_locations()
+    active = world.locations_for(char)
     if dest not in active:
         return [Reply("dm", node, vocab.CANT_GO.format(place=dest, options=", ".join(active)))]
     if dest == char.location:
@@ -199,6 +188,8 @@ def _handle_move(world: WorldState, node: str, char: Character, cmd: Command) ->
     if origin:                              # departure and arrival are public (channel)
         replies.append(Reply("channel", origin, vocab.LEAVES.format(name=char.name)))
     replies.append(Reply("channel", dest, vocab.ARRIVES.format(name=char.name)))
+    # Walking into a room where a fight is under way puts you *in* the fight.
+    replies += combat.join_if_fighting(world, node, char)
     replies.append(Reply("dm", node, render.look_text(world, char)))   # new context, privately
     return replies
 

@@ -37,15 +37,34 @@ class Edge:
 
 
 @dataclass
+class Encounter:
+    """A monster *placed* somewhere in a chapter. Definition and placement are
+    separate concerns: what a goblin **is** lives in the bestiary (reusable
+    across adventures), where one **stands** lives here.
+
+    `on_death` is the instance flag the engine raises when this creature dies.
+    The engine reports the mechanical event; the content decides what it *means*
+    — which is what lets an adventure end in something other than a battle."""
+    monster: str
+    location: str
+    on_death: str = ""
+
+
+@dataclass
 class Chapter:
-    """A story node. Declares the locations active during this chapter and
-    the edges out of it. `terminal` marks an ending (no outgoing edges)."""
+    """A story node. Declares the locations active during this chapter, what is
+    placed in them, and the edges out of it. `terminal` marks an ending."""
     id: str
     title: str
     description: str = ""
     locations: list[str] = field(default_factory=list)
     paths: list[Edge] = field(default_factory=list)
+    encounters: list[Encounter] = field(default_factory=list)
     terminal: bool = False
+    return_to: str = ""
+    #  On an ending, the world room this outcome drops its members into — so victory
+    #  can leave them in the plaza as heroes and defeat can dump them in the tavern.
+    #  Empty (or not a world room) means each returns to where they entered from.
 
 
 @dataclass
@@ -73,8 +92,10 @@ class Shop:
 
 @dataclass
 class Monster:
-    """A monster: its combat definition plus where it is placed in this
-    campaign (`locations`)."""
+    """What a creature **is** — its combat definition. Reusable across
+    adventures: the bestiary says a goblin has 10 hp, an adventure's
+    `Encounter` says where one stands. Swapping the bestiary reskins a setting
+    without touching the stories told in it."""
     id: str
     name: str
     hp: int
@@ -82,7 +103,6 @@ class Monster:
     hit_chance: int
     loot_gold: int = 0
     description: str = ""
-    locations: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -99,18 +119,46 @@ class CharacterStart:
 
 
 @dataclass
+class World:
+    """The **open-ended** half: a flat, persistent map of locations that always
+    exist. No story graph, no chapters, no victory condition — the graph belongs
+    to adventures. Its size is bounded by the world channel pool: each location
+    is a channel that every player keeps configured."""
+    locations: list[str] = field(default_factory=list)
+    spawn: str = ""        # where new characters are born; empty = the first location
+
+
+@dataclass
+class Adventure:
+    """The **close-ended** half: an instanced story with its own chapter graph,
+    rooms and monsters. Self-contained on purpose — one file you can drop into
+    an existing world, the way a D&D module plugs into a campaign."""
+    id: str
+    title: str
+    description: str = ""
+    key_phrase: str = ""              # -> this adventure's own readable PSK, so recycling
+    #                                   the channel slots doesn't let past players listen in
+    entry: list[str] = field(default_factory=list)   # conditions that open the hook (AND)
+    on_all_down: str = ""             # instance flag raised when every member present is down
+    start_chapter: str = ""
+    chapters: dict[str, Chapter] = field(default_factory=dict)
+    locations: dict[str, Location] = field(default_factory=dict)
+    monsters: dict[str, Monster] = field(default_factory=dict)   # inline definitions/overrides
+
+
+@dataclass
 class Campaign:
-    """A whole campaign: its story graph, the world's locations, the
-    starting values, the shop, and the monster bestiary/placement."""
+    """A whole campaign: the persistent world and its locations, the starting
+    values, the shop, and the adventures that can be run on top of it."""
     name: str
     description: str
-    start_node: str
-    chapters: dict[str, Chapter]
-    locations: dict[str, Location]
+    key_phrase: str                   # -> the readable PSK of the public channels
+    world: World
+    locations: dict[str, Location]    # the world's rooms
     character_start: CharacterStart
     shop: Shop | None
-    monsters: dict[str, Monster]
-    turn_limit: int = 30      # seconds a combat turn lasts before it expires
+    adventures: dict[str, Adventure] = field(default_factory=dict)
+    turn_limit: int = 120     # seconds a combat turn lasts before it expires
 
 
 # --- Character origins -------------------------------------------------

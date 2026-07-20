@@ -1,0 +1,18 @@
+# =====================================================================
+#  Bestiario: QUÉ existe en la ambientación.
+#
+#  Solo definiciones — nada de colocación. Dónde está cada criatura lo
+#  dice cada aventura con sus `encounters`. Separarlo permite reskinnear
+#  un setting entero (cambiar el bestiario) sin tocar las aventuras.
+#
+#  Se cargan y fusionan todos los *.toml de este directorio.
+# =====================================================================
+
+[[monsters]]
+id = "goblin"
+name = "Goblin"
+hp = 10
+damage = 3
+hit_chance = 75
+loot_gold = 7
+description = "Una pequeña y fea criatura. Acostumbra hacer trampa en juegos de cartas."

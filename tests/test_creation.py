@@ -1,18 +1,10 @@
-from pathlib import Path
-
 from engine.dispatch import handle_message
-from engine.loader import load_campaign, load_origins
-from engine.state import WorldState
+from helpers import new_world
 from transport.base import Message
-
-ROOT = Path(__file__).resolve().parent.parent
-CONTENT = ROOT / "content"
 
 
 def _fresh_world(world_seed=0):
-    campaign = load_campaign(CONTENT / "poc_adventure.toml")
-    origins = load_origins(CONTENT / "origins")
-    return WorldState.new(campaign, origins, world_seed=world_seed)
+    return new_world(with_origins=True, world_seed=world_seed)
 
 
 def _dm(world, node, text):
