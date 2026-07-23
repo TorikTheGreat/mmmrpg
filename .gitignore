@@ -7,6 +7,9 @@ venv/
 .ipynb_checkpoints/
 # game channel PSKs (secrets) — never commit
 mesh_channels.json
+# deployment config and live game saves — per-node, never commit
+blocklist.json
+saves/
 overnight_rf.log
 overnight_rf.stdout
 rf_playtest.log

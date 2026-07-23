@@ -261,6 +261,20 @@ class WorldState:
     #  own slot budget. Beyond it, two adventures would be handed the same
     #  physical channels and one's commands would vanish.
 
+    # --- host-provided operational config, NOT game state -----------------
+    # These two are set by the host at runtime and are deliberately excluded
+    # from the save: they describe the *deployment* (this node, these radios),
+    # not the world, so they travel with the node rather than with the game.
+    blocked: set[str] = field(default_factory=set)
+    #  Node ids whose messages the engine ignores entirely. The list lives in a
+    #  host config file; the *check* lives in the engine so the game state is
+    #  protected no matter which transport delivered the message.
+    location_labels: dict[str, str] = field(default_factory=dict)
+    #  location id -> the radio-channel name currently carrying that room. The
+    #  engine treats labels as opaque text to show next to a room's name (the
+    #  stock app has no idea which channel a room rides, so the DM says it);
+    #  only the host knows real channels, and refreshes this on every remap.
+
     @classmethod
     def new(cls, campaign: Campaign, origins: dict[str, Origin] | None = None, *,
             adventures: dict[str, Adventure] | None = None,

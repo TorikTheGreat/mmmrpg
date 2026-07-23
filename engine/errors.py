@@ -5,3 +5,14 @@ class ContentError(Exception):
     what is wrong), not a stack trace. The loader validates on load and
     raises one of these instead of blowing up later.
     """
+
+
+class SaveError(Exception):
+    """Error restoring a saved game.
+
+    Raised when a save belongs to a different campaign or references content
+    that no longer exists (an item, room, adventure or origin removed while
+    the save aged). Restoring is strict on purpose: a broken reference fails
+    loudly naming the exact reference, instead of being cleaned up in silence
+    — in an alpha, hand-fixing the save is acceptable; hiding the error is not.
+    """

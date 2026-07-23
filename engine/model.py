@@ -149,7 +149,13 @@ class Adventure:
 @dataclass
 class Campaign:
     """A whole campaign: the persistent world and its locations, the starting
-    values, the shop, and the adventures that can be run on top of it."""
+    values, the shop, and the adventures that can be run on top of it.
+
+    `id` is the machine key a save file names to declare which campaign it
+    belongs to. It is deliberately separate from `name` (human text, freely
+    editable) and from the file name (renaming the file must not orphan
+    saves)."""
+    id: str
     name: str
     description: str
     key_phrase: str                   # -> the readable PSK of the public channels

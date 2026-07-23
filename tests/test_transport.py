@@ -67,3 +67,41 @@ def test_parse_unknown_meta_command_is_error():
     # a token that merely shares the '!say'/'!dm' prefix must not be misrouted
     assert parse_line("!sayonara plaza hi")[0] == "error"
     assert parse_line("!dmg J1 hello")[0] == "error"
+
+
+# --- telemetry: radio metadata as first-class columns ------------------
+
+def test_link_fields_extracts_snr_rssi_and_hops():
+    from transport.meshtastic_transport import link_fields
+    packet = {"rxSnr": 9.5, "rxRssi": -28, "hopStart": 3, "hopLimit": 1}
+    assert link_fields(packet) == {"snr": 9.5, "rssi": -28, "hops": 2}
+
+
+def test_link_fields_blanks_what_the_firmware_omitted():
+    from transport.meshtastic_transport import link_fields
+    # old firmware may omit hopStart: half a pair must not fake a hop count
+    assert link_fields({"rxSnr": None, "hopLimit": 3}) == {"snr": "", "rssi": "", "hops": ""}
+
+
+def test_telemetry_writes_the_link_columns(tmp_path):
+    import csv
+
+    from transport.telemetry import Telemetry
+
+    t = Telemetry(tmp_path / "t.csv")
+    t.log("rx_chan", node="!aa", snr=9.5, rssi=-28, hops=2, text="hola")
+    t.close()
+    [row] = list(csv.DictReader(open(tmp_path / "t.csv", encoding="utf-8")))
+    assert (row["snr"], row["rssi"], row["hops"]) == ("9.5", "-28", "2")
+
+
+def test_telemetry_rotates_a_csv_with_an_old_header(tmp_path):
+    """We append across sessions; after a schema change the old header would
+    mislabel every new row. The old file is kept — it is playtest data."""
+    from transport.telemetry import FIELDS, Telemetry
+
+    path = tmp_path / "t.csv"
+    path.write_text("ts_iso,event\n2026-01-01,rx\n", encoding="utf-8")
+    Telemetry(path).close()
+    assert path.read_text(encoding="utf-8").startswith(",".join(FIELDS))
+    assert "2026-01-01" in (tmp_path / "t.csv.old").read_text(encoding="utf-8")

@@ -88,3 +88,45 @@ def test_starting_an_adventure_delivers_both_sides_of_the_move():
     assert not dropped, f"replies were dropped across the remap: {dropped}"
     # the world keeps its slots; the crypt took the first adventure slot
     assert t.location_channels == {"plaza": 1, "tienda": 2, "taberna": 3, "cripta": 4}
+
+
+# --- channel labels & blocklist config (host-side helpers) --------------
+
+def test_refresh_labels_maps_rooms_to_provisioned_slot_names():
+    from engine.mesh_host import channel_map, refresh_labels
+    from helpers import enter_adventure, new_world, with_char
+
+    w = new_world()
+    with_char(w, "J1", location="plaza")
+    enter_adventure(w, "J1")
+    channels = channel_map(w)
+    refresh_labels(w, channels)
+    # world rooms ride slots named after themselves; so does the start chapter
+    assert w.location_labels["plaza"] == "plaza"
+    assert w.location_labels["cripta"] == "cripta"
+
+
+def test_refresh_labels_recycled_slot_keeps_the_provisioned_name():
+    """A later chapter's room rides a slot whose radio-side name (what the
+    player's app shows) is still the start chapter's room."""
+    from engine.mesh_host import refresh_labels
+    from helpers import enter_adventure, new_world, with_char
+
+    w = new_world()
+    with_char(w, "J1", location="plaza")
+    enter_adventure(w, "J1")
+    refresh_labels(w, {"cripta_profunda": 4})   # slot 4 was provisioned as 'cripta'
+    assert w.location_labels == {"cripta_profunda": "cripta"}
+
+
+def test_load_blocklist_reads_missing_and_bad_files_safely(tmp_path):
+    from engine.mesh_host import load_blocklist
+
+    path = tmp_path / "blocklist.json"
+    assert load_blocklist(path, set()) == set()             # no file: nobody blocked
+
+    path.write_text('["!aa", "!bb"]', encoding="utf-8")
+    assert load_blocklist(path, set()) == {"!aa", "!bb"}
+
+    path.write_text('{oops', encoding="utf-8")              # a botched edit must not
+    assert load_blocklist(path, {"!aa"}) == {"!aa"}         # silently unblock anyone

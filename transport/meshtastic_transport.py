@@ -41,6 +41,27 @@ def node_id(num: int) -> str:
     return f"!{num & 0xFFFFFFFF:08x}"
 
 
+def link_fields(packet: dict) -> dict:
+    """The received packet's radio metadata, as telemetry columns.
+
+    Hops used = hopStart - hopLimit (each relay decrements hopLimit;
+    hopStart keeps the original). Old firmware may omit hopStart, so a
+    missing half yields blank rather than a bogus number. Blanks (not None)
+    keep the CSV clean.
+    """
+    start, limit = packet.get("hopStart"), packet.get("hopLimit")
+    both_ints = isinstance(start, int) and isinstance(limit, int)
+    return {
+        "snr": _blank_if_none(packet.get("rxSnr")),
+        "rssi": _blank_if_none(packet.get("rxRssi")),
+        "hops": start - limit if both_ints else "",
+    }
+
+
+def _blank_if_none(value):
+    return "" if value is None else value
+
+
 class MeshtasticTransport(Transport):
     def __init__(self, port: str, location_channels: dict[str, int], dm_channel: int,
                  send_gap: float = 0.0, debug: bool = False, telemetry=None,
@@ -122,9 +143,8 @@ class MeshtasticTransport(Transport):
                       flush=True)
             if self.telemetry:
                 self.telemetry.log("ack", direction="in", node=node, routing=err,
-                                   latency_s=f"{latency:.1f}",
-                                   detail=f"attempt {attempt} snr={packet.get('rxSnr')} "
-                                          f"rssi={packet.get('rxRssi')}")
+                                   latency_s=f"{latency:.1f}", **link_fields(packet),
+                                   detail=f"attempt {attempt}")
             if err != "NONE" and attempt < self.dm_tries:
                 self._send_dm(node, text, attempt + 1)   # explicit failure -> one more attempt
 
@@ -155,7 +175,7 @@ class MeshtasticTransport(Transport):
         if frm is None:
             return                     # malformed packet (common on lossy LoRa) — ignore
         sender = node_id(frm)
-        sig = f"snr={packet.get('rxSnr')} rssi={packet.get('rxRssi')}"   # link quality of this rx
+        link = link_fields(packet)     # link quality of this rx, as telemetry columns
 
         to = packet.get("to")
         if to == self._my_num:
@@ -170,7 +190,8 @@ class MeshtasticTransport(Transport):
                 print(f"[rx dm] from={sender} ch={channel} pki={pki} {verdict} {text!r}", flush=True)
             if self.telemetry:
                 self.telemetry.log("rx_dm", direction="in", node=sender, channel=channel, pki=pki,
-                                   detail=sig + (" plaintext_longfast" if plaintext_longfast else ""),
+                                   **link,
+                                   detail=("plaintext_longfast" if plaintext_longfast else ""),
                                    text=text)
             if plaintext_longfast and not self.debug:
                 return
@@ -185,7 +206,7 @@ class MeshtasticTransport(Transport):
                 print(f"[rx drop] LongFast broadcast from={sender} {text!r}", flush=True)
             if self.telemetry:
                 self.telemetry.log("rx_drop", direction="in", node=sender, channel=channel,
-                                   detail="longfast_broadcast " + sig, text=text)
+                                   **link, detail="longfast_broadcast", text=text)
             return                     # ignore LongFast broadcast chatter
         with self._lock:
             location = self.channel_locations.get(channel)
@@ -193,7 +214,7 @@ class MeshtasticTransport(Transport):
             print(f"[rx chan] from={sender} ch={channel} loc={location} {text!r}", flush=True)
         if self.telemetry:
             self.telemetry.log("rx_chan", direction="in", node=sender,
-                               channel=f"{channel}:{location}", detail=sig, text=text)
+                               channel=f"{channel}:{location}", **link, text=text)
         if location is not None:
             self._inbox.append(Message(sender, "channel", location, None, text))
 

@@ -106,6 +106,7 @@ def load_campaign(path) -> Campaign:
     ctx = str(path)
 
     camp = _require(raw, "campaign", ctx)
+    cid = _require(camp, "id", f"{ctx} [campaign]")
     name = _require(camp, "name", f"{ctx} [campaign]")
     key_phrase = _require(camp, "key_phrase", f"{ctx} [campaign]")
 
@@ -142,7 +143,7 @@ def load_campaign(path) -> Campaign:
     turn_limit = (_as_int(camp["turn_limit"], "turn_limit", f"{ctx} [campaign]")
                   if "turn_limit" in camp else 120)
     campaign = Campaign(
-        name=name, description=camp.get("description", ""), key_phrase=key_phrase,
+        id=cid, name=name, description=camp.get("description", ""), key_phrase=key_phrase,
         world=world, locations=locations, character_start=character_start,
         shop=shop, turn_limit=turn_limit,
     )

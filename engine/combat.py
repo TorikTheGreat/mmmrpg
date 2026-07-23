@@ -78,6 +78,34 @@ def tick(world: WorldState, now: float) -> list[Reply]:
     return replies
 
 
+def rearm(world: WorldState, now: float) -> list[Reply]:
+    """Give every restored combat's current turn a fresh deadline and
+    re-announce it.
+
+    Called once after loading a save. Turn deadlines are wall-clock and are
+    not persisted: by the time a crashed node restarts they have long expired,
+    and expiring a player's turn because the *node* died punishes the wrong
+    party. So the pending turn restarts at the full limit, announced on the
+    channel as any turn is.
+
+    A save normally leaves `current` on a live player (monster turns resolve
+    synchronously); if a hand-edited save doesn't, `_advance` walks on to the
+    next live player — or ends the combat — exactly as in play.
+    """
+    replies: list[Reply] = []
+    for combat in list(world.combats.values()):
+        cid = combat.order[combat.current]
+        char = world.characters.get(cid)
+        if char is not None and char.alive:
+            combat.deadline = now + world.campaign.turn_limit
+            combat.reminders = 0
+            replies.append(Reply("channel", combat.location, vocab.TURN_ANNOUNCE.format(
+                name=char.name, secs=world.campaign.turn_limit)))
+        else:
+            replies += _advance(world, combat, now)
+    return replies
+
+
 # --- combat lifecycle --------------------------------------------------
 
 def _instance_of(world: WorldState, char: Character):

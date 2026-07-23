@@ -9,6 +9,7 @@
 # =====================================================================
 
 [campaign]
+id = "la_cripta_del_goblin"       # clave de máquina: los saves la nombran (DESIGN §12)
 name = "La cripta del goblin"
 description = "Un pueblo aterrorizado, y lo que se esconde en la ladera."
 key_phrase = "criptaDelGoblin"   # -> PSK legible de los canales públicos (DESIGN §6)

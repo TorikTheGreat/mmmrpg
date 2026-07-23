@@ -343,7 +343,7 @@ Cada hito tiene: **objetivo**, **pasos**, **listo cuando** (criterio verificable
     - *Guard de DM texto-plano por canal 0 (#2):* correcto por inspección; validarlo requiere un nodo hostil externo que emita un DM en claro por LongFast.
     - *Aprovisionamiento en índices exactos (#3):* nuestras radios ya están en 2-5, así que el camino de "radio de fábrica" (primer slot libre = 1) no se ejercita aquí; se probaría con una radio virgen.
     - *Resend de DM a nivel de aplicación (#6):* hoy se apoya en el ARQ del firmware (`wantAck` reintenta hasta el ACK); el runner de test hace resend propio, producción no.
-- **⛳ checkpoint:** **PoC terminado.** Revisar la experiencia real y decidir siguientes pasos (persistencia transaccional, SBC/solar, más contenido, portar a Rust).
+- **⛳ checkpoint:** **PoC terminado.** ✅ Revisada la experiencia real; el resultado fue el refactor a mundo persistente + aventuras instanciadas (14.1) y la **Fase 1 del alpha**, cuyo plan de ejecución continúa la numeración de hitos en **§15**.
 
 ---
 
@@ -373,6 +373,12 @@ El estado de runtime se persiste detrás de una abstracción **`Store`** (mismo 
 - **Backend del PoC:** snapshot **JSON atómico** (escritura a temporal + `os.replace`). Un único escritor (el nodo-DM), estado pequeño y estructurado → suficiente, y legible/editable a ojo. **SQLite** queda documentado como backend de producción, enchufable tras la misma interfaz cuando el nodo salga al campo.
 - **Portabilidad (objetivo de diseño):** una partida guardada es un archivo portable. El save es **relativo al contenido** (referencia capítulos/objetos/orígenes por id) y lleva el identificador de la campaña a la que pertenece; al cargar se valida contra el contenido para no mezclar. Portar una partida = llevar el bundle de contenido (TOML) + el save. Esto habilita continuar en otro nodo, descargar campañas ya empezadas, y **one-shots** con un save inicial escrito a mano (todo definido de antemano).
 
+**Decisiones del Hito 9 (fijadas al implementar):**
+- **Identidad de campaña = campo `id` explícito** en `[campaign]` (snake_case, como todo lo que referencia la máquina). No se deriva del `name` (texto humano, editable sin romper saves) ni del nombre de archivo (renombrar el archivo no debe invalidar partidas).
+- **Carga estricta:** un save de otra campaña o con una referencia rota (objeto/sala/aventura/origen que ya no existe en el contenido) **falla con mensaje claro** nombrando la referencia exacta, en vez de limpiar en silencio. En alpha, arreglar el save a mano o resetear es aceptable; esconder el error no. El save lleva `save_format` versionado para poder migrar después.
+- **Turnos a través de un reinicio:** el deadline de turno es reloj de pared y habrá vencido al relanzar. Al cargar, el turno vigente se **re-arma con deadline fresco y se re-anuncia** en el canal — la caída del nodo no fue culpa del jugador, nadie pierde su turno por un reinicio. Por eso `deadline`/`reminders` no se persisten.
+- **Qué NO se persiste además del contenido:** la configuración operativa del host (blocklist, etiquetas de canal). Es config del despliegue, no estado del mundo; viaja con el nodo, no con la partida.
+
 ## 13. Creación de personaje
 
 La creación es una mecánica de rol de primera clase, no un delta fijo: el jugador construye su personaje **eligiendo a través de una pequeña historia** (inspiración: Fear & Hunger). Ocurre por DM (§5), antes de "nacer" en la ubicación inicial.
@@ -401,83 +407,55 @@ Construir el **mecanismo** (caminar el grafo + efectos + RNG sembrado + `Pending
 
 ---
 
-## 14. Ideas a futuro (backlog)
+## 14. Ideas y backlog
 
-Ideas post-PoC, apuntadas para no perderlas. No comprometidas.
+Repositorio de ideas con su razonamiento. Cada una lleva **estado**: implementada, comprometida a la Fase 1 del alpha (§15), o sin comprometer. Aquí vive el **qué y el porqué**; el **en qué orden y cuándo está listo** vive en §15.
 
-### Mundo persistente + aventuras instanciadas (estructura open/close híbrida)
+---
+
+### 14.1 — Implementado
+
+#### Mundo persistente + aventuras instanciadas (estructura open/close híbrida) — ✅ IMPLEMENTADO
 Inspirado en los PBM (play-by-mail), que se dividen en *open-ended* (mundo que no termina) y *close-ended* (aventuras con condiciones de victoria). No hay que elegir una: **un mundo persistente abierto, con aventuras cerradas instanciadas encima.**
 
 - **Mundo (open-ended) = mapa.** Topología plana y estable de ubicaciones (plaza, tienda, taberna…) que siempre existen. **Sin grafo de capítulos, sin condición de victoria.** Es el hub donde los jugadores entran, socializan, hacen quests pequeños, hablan con NPCs y se enteran de la historia.
-- **Aventura (close-ended) = grafo narrativo.** Exactamente el motor actual: capítulos, condiciones, victoria/derrota, canales reciclados. Se **instancia**, corre y termina; se **lanza desde el mundo y devuelve a él**.
+- **Aventura (close-ended) = grafo narrativo.** Exactamente el motor de grafo: capítulos, condiciones, victoria/derrota, canales reciclados. Se **instancia**, corre y termina; se **lanza desde el mundo y devuelve a él**.
 - **Historia overarching: emergente**, no un grafo — la secuencia de aventuras que corren + los flags persistentes que dejan + NPCs/bulletin board que las reflejan (una campaña viva).
-
-**Arquitectura (un motor, una PC, varias radios/antenas):**
-- El split mundo/aventura **mapea sobre las radios**: radio-hub = canales del mundo (estables); radio-aventura = canales del grafo (reciclados). Cada radio suma ~7 canales secundarios → escala el presupuesto de canales.
-- **Concurrencia simple:** un mundo siempre-activo (contenedor nuevo, simple) + cero-o-más instancias de aventura que **reusan el motor de grafo actual** tal cual.
-- **Unirse a una aventura:** el hub entrega por DM los canales de la aventura (§7); el jugador se reubica en la subgráfica y al terminar vuelve al hub.
-- **Ciclo de vida:** la aventura empieza → corre → termina (victoria/derrota/timeout) → los jugadores vuelven al mundo, la instancia se desactiva y la radio queda libre para la próxima.
 
 **Modularidad (estilo módulo de D&D):** una aventura es un bundle de contenido enchufable — te descargas una que diseñó alguien (o el admin) y la conectas a un mundo ya existente.
 
-**Estacionalidad:** el GM anuncia (broadcast o bulletin board en el pueblo) qué aventura correrá y cuándo; el admin conecta la radio-aventura por ese periodo y la corre hasta el desenlace (se logre la victoria o no).
+**Estacionalidad:** el GM anuncia (broadcast o bulletin board en el pueblo) qué aventura correrá y cuándo, y la corre hasta el desenlace (se logre la victoria o no).
 
-**Reencuadre del PoC:** hoy es un grafo único `pueblo→dungeon→victoria`. En el modelo nuevo, **el pueblo es el mundo** y **«la cripta del goblin» es una aventura** lanzada desde `entrada` que devuelve al pueblo. El "descenso" deja de ser una transición de capítulo y pasa a ser "entrar a una aventura instanciada".
+**Estado del código:** `World` / `Adventure` / `Encounter` en `engine/model.py`; instancias con roster propio en `engine/state.py`; contenido separado en `campaign.toml` + `bestiary/*.toml` (definiciones) + `adventures/*.toml` (grafo + placement).
 
-**Dos tipos de contenido:** `World` (mapa + estado) y `Adventure` (grafo). El motor gana un contenedor-mundo simple encima del motor-de-grafo existente.
+**Lo único que falta para que sea jugable de punta a punta: la puerta de entrada.** Hoy `admit()` no tiene quién lo llame, a propósito — la entrada debe ser un prólogo diegético (14.2), no un comando. Es el primer bloqueante de la Fase 1.
 
-### Setting post-apocalíptico: supervivencia, facciones de jugadores y settlements
-Da contenido concreto a la estructura híbrida de arriba. Parte de una observación de los PBM (*Paper Mayhem*): **lo más importante de un PBM es la diplomacia — si no hablas con los otros jugadores, estás muerto**. Y nuestro medio *es* un medio de comunicación (canales compartidos, DMs, asincronía de días): la diplomacia lenta no es una limitación que toleramos, es el terreno donde este juego es **mejor** que un MMO en tiempo real.
+---
 
-**La pulsión del mundo open-ended: sobrevivir y reconstruir.** Un mundo sin meta es un chat con inventario. «Sobrevivir en un ambiente hostil / reconstruir una sociedad destruida» le da propósito **sin darle final**.
+### 14.2 — Comprometido a la Fase 1 del alpha
 
-**El bucle entre las dos mitades:** las **aventuras** (close-ended) son la **fuente** de recursos escasos; el **mundo** (open-ended) es donde se **gastan** — settlements, defensas, poder de facción. La estructura híbrida gana así un motor económico, no solo una forma.
+#### Un solo motor de interacción: creación · tutorial · prólogo · NPCs — *Fase 1, Hito 10* ⭐
+Cuatro cosas que parecían sistemas distintos son **la misma primitiva**: un grafo de opciones definido por contenido, guiado por DM, con tiradas sembradas, que produce estado y termina colocando al jugador en algún lado.
 
-**Facciones organizadas por jugadores (no NPCs).** La afiliación tiene efecto mecánico: p.ej. pasan bandas de raiders y tu facción cambia la probabilidad de que te roben o te ataquen. Hace que los lazos sociales **valgan mecánicamente**, no solo de sabor.
-- **Peligro de diseño — colapso mono-facción:** si afiliarse solo *reduce* riesgo, la estrategia dominante es «todos a la más grande» y el juego social muere. La afiliación debe ser un **trade-off**, nunca una mejora estrictamente positiva: rivalidades (estar en A empeora tu trato con B), obligaciones (tributos, deberes), capacidad limitada, recursos disputados.
-- **Lo barato es el código** (registro de facciones, membresía, y leer la afiliación en la tirada de encuentro); **lo difícil es el diseño de incentivos**.
+- **Creación de personaje** (§13) — ya implementada como grafo de orígenes. Es el prototipo del que salen las otras tres.
+- **Tutorial-backstory** — una micro-aventura sin canales que termina soltándote en el mundo.
+- **Prólogo de entrada a una aventura** — el gancho diegético; termina colocándote en uno de los 2 canales de aventura.
+- **Diálogo con NPC** — ramificado, con efectos y condiciones.
 
-**Settlements construidos por jugadores.** La topología del mundo pasa a ser **persistente y aditiva** (crece por acción de los jugadores), no fija.
-- **Choca con la restricción física:** cada ubicación quiere un canal y hay ~7 por radio; settlements ilimitados revientan el presupuesto.
-- **Salida propuesta:** un settlement nace como **lugar dentro del canal de una región** y **«se gana» su propio canal al crecer**. Convierte la escasez del medio en **mecánica de progresión**: tu ciudad se vuelve real cuando merece su propia frecuencia.
+Construirlas por separado sería escribir cuatro veces el mismo caminador de grafos, con cuatro schemas de contenido distintos que después habría que reconciliar. **Decisión: generalizar el grafo de orígenes de §13 a un motor de interacción único**, y que los cuatro usos sean *contenido* sobre él.
 
-**Migración de personajes entre campañas (versión futura).** Varios nodos-DM con **campañas separadas** (cada una su PC), al alcance del mesh.
-- **Invariante:** un personaje **existe en una sola campaña a la vez**. Eso lo vuelve una **transferencia de propiedad**, no estado compartido — desaparece el problema de consistencia: es mover un save, no sincronizar servidores.
-- **El traspaso es un checkout limpio:** el GM origen marca el personaje como ausente. **Nunca una copia**, o hay duplicación como exploit.
-- **La geografía del juego mapea a la geografía real:** para visitar la ciudad de la otra campaña, el jugador **viaja físicamente** hasta el otro mesh. Nativo del medio.
-- **Ya tenemos la primitiva:** el save portable, relativo al contenido y validado contra la campaña (§12).
-- **A decidir a propósito:** confianza (firma criptográfica vs. confianza social entre conocidos, para que nadie forje oro/stats), compatibilidad de contenido (objetos/orígenes que la otra campaña no tiene) y balance al importar un veterano.
-- **Primer paso más barato:** compartir entre GMs solo **info de settlements** (chisme de solo-lectura) — da casi todo el sabor sin el riesgo de la migración.
+**Lo que el motor gana sobre §13:**
+- **Condiciones en las opciones** — el mismo DSL de flags del grafo de historia, así que una opción puede exigir un flag, un objeto o una membresía. Condición desconocida = falsa (§6), como en el grafo.
+- **Efectos que no son solo stats** — girar flags, dar objetos, otorgar membresía de facción y **entregar un canal** (nombre + PSK por DM).
+- **Terminaciones que colocan al jugador** — nacer en el mundo, entrar a un canal de aventura, volver al mundo.
 
-### Los canales como economía (convertir la restricción en mecánica)
-Nuestra limitante más dura es el tope de canales por radio (~7 secundarios). Antes de intentar eliminarla, dos precisiones y una inversión estratégica.
+**Consecuencias:**
+- **Un NPC es contenido colocado**, igual que un monstruo: definición en su propio TOML + placement en una sala (`Encounter` ya es exactamente ese patrón). `hablar <npc>` entra a su grafo.
+- **El NPC es el vehículo natural del gancho:** hablás con él → gira un flag → se abre la aventura. Diálogo de NPC y entrada a aventura **convergen en la misma máquina**; sigue sin haber ningún comando `unirse`.
+- **Es también el vehículo de casi toda la capa social:** dar sidequests, reclutar para una facción, servir de bulletin board, vender.
+- **El schema hay que congelarlo antes de escribir contenido**, porque el tutorial, los NPCs y los prólogos se escriben todos contra él. Por eso este es el hito que abre el track de campaña (§15).
 
-**El cap limita cuántos canales puedes *escuchar a la vez*, no cuántos lugares pueden existir.** Y hay una vía de escape que no consume slots: **los DMs**. El nodo-DM puede servir un lugar mandando N unicasts a los presentes en vez de 1 broadcast — cuesta airtime (ver el coste de aire del sigilo), pero significa que **«importante» no implica «tiene canal»**. De ahí la regla:
-
-> **Canales para lo ambiental/social/difundido; DMs para lo personal y para todo lo urgente.**
-
-**Inversión estratégica — el cap puede ser un activo, no un bug.** Si adoptamos la economía de canales (abajo), la escasez *es* la mecánica: subir el tope de 7 a N la destruiría. Cuidado con correr a eliminar la restricción sobre la que se apoya el mejor mecanismo social del juego. (Y si algún día se evalúa cambiar de firmware: la frontera de transporte hace el cambio posible, pero el verdadero lock-in no es el firmware — **es la app del jugador**.)
-
-**Tres formas de repartir los slots:**
-- **A — Asignación fija** (p.ej. 3 mundo + 3 aventura + 1 settlement propio). Predecible, sin carga cognitiva, todo lo importante siempre audible. Colapsar el mundo de 4→3 **es una ventaja**: la escasez de lugares **concentra a la gente**, y con pocos jugadores un mundo amplio los dispersa en salas vacías. *Contra:* rígida; no escala a varios settlements ni a aventuras concurrentes. **Buena línea base temprana.**
-- **B — Swap libre**, el jugador cambia canales a voluntad y se pierde el chatter de los que no tiene. Temáticamente fuerte: hace que la **información sea escasa y social** («¿qué me perdí?» se vuelve una razón para hablar). *Contra:* la fricción operativa de reconfigurar la radio a mano es alta y cae sobre el jugador casual. **Viable solo si el cliente aplica los canales automáticamente.** Adoptar su *filosofía* (perderse cosas está bien) sin su *impuesto* (config manual).
-- **C — Canales como mecánica y economía.** Cada canal es un recurso del juego. Canales secretos que se negocian como mercancía, se revelan a cambio de dinero/recursos, y quien filtra una clave queda marcado como *snitch*: nadie negocia con él o le cobran más.
-
-**Por qué C es la más fuerte:**
-- **Convierte la limitación más dura del medio en el contenido central**, en vez de tolerarla.
-- **Fabrica asimetría de información estructural** — la materia prima de la diplomacia PBM — sin simularla: sale sola de la escasez de slots.
-- **El secreto es criptográficamente real.** En casi todo juego la «información secreta» es una ficción que el servidor hace cumplir; aquí un canal secreto es un **PSK de verdad** que determina físicamente qué puede oír tu radio. Filtrar una clave es un acto real e irreversible.
-- **El castigo al snitch es social y auto-aplicado**: casi no requiere código.
-
-**Cabos de C:**
-- **Rotación de claves:** filtrada una clave, el remedio es rotar el PSK y repartirlo solo a los leales. Gran momento dramático, pero **necesita herramienta** (rotar + redistribuir).
-- **Piso de entrada:** debe existir siempre un canal público garantizado, o la economía cierra la puerta a los jugadores nuevos.
-- **Fugas fuera de banda:** se pasarán PSKs por otros medios y no se puede impedir. **Está bien** — la sanción es social, no técnica: **no construir DRM**.
-- **Punto estructural:** **C no resuelve el cap, lo monetiza.** Los canales secretos siguen ocupando slots. **C es una capa encima de A o B, no una alternativa**: A/B responden *cómo repartimos* los canales, C responde *qué significan*.
-
-**Dirección propuesta:** **A como base + C encima + la filosofía de B**, todo apoyado en la regla canales/DMs. Rebanada más barata de C para empezar: settlements que se ganan su canal (ver arriba) y uno o dos canales secretos negociables, con la reputación de snitch puramente social.
-
-### Tutorial jugable por DM, que además *es* tu backstory
+#### Tutorial jugable por DM, que además *es* tu backstory — *Fase 1, Hito 10 + contenido*
 Al crear personaje, ofrecerle (opcional) una **microaventura de tutorial que transcurre entera en los mensajes directos** con el nodo-DM. Al terminarla, el personaje aparece en el canal inicial del mundo, como hasta ahora.
 
 **Por qué encaja tan bien:**
@@ -496,7 +474,7 @@ Al crear personaje, ofrecerle (opcional) una **microaventura de tutorial que tra
 
 **A cuidar:** que sea **corto** (cada paso es un round-trip de 3-30 s por RF, y el payload son ~200 bytes: enseñar **haciendo**, no con parrafadas), y escrito como **contenido** (una aventura con id especial), no hardcodeado en el motor — así cada campaña tematiza el suyo y se respeta la frontera motor/contenido (§8).
 
-### Entrar a una aventura: el gancho es la puerta
+#### Entrar a una aventura: el gancho es la puerta — *Fase 1, Hitos 10–11*
 A nadie se le mete en una aventura sin que se la gane. La entrada es un **gancho diegético**, diseñado de forma **idiosincrática para cada aventura** — hablar con un NPC, encontrar un mapa del tesoro en el bosque, presenciar un robo y decidir perseguir al ladrón. No un comando estándar.
 
 **Definido por contenido, no por el motor.** La aventura declara su **condición de entrada** y el motor solo la evalúa — el mismo DSL de condiciones del grafo. Como una condición desconocida **evalúa a falso** (§6), el contenido puede llevar ganchos que el motor todavía no sabe evaluar sin romper nada.
@@ -512,19 +490,59 @@ A nadie se le mete en una aventura sin que se la gane. La entrada es un **gancho
 - **En cuál de los dos canales de aventura entrás** — lo que le da **sentido narrativo al presupuesto de 2 slots**: dejan de ser «dos salas» y pasan a ser **dos aproximaciones** (infiltración sigilosa vs. asalto frontal). La restricción física se vuelve estructura dramática.
 - Si llegás con **equipo o conocimiento extra**, que podés **compartir o callarte** — asimetría de información *dentro* del propio party, combustible directo para la diplomacia.
 
-**Es la misma maquinaria que el tutorial-como-backstory** (arriba): guiado por DM, sin canales, opciones + dados con semilla, produce estado y termina **colocándote en un canal**. Se construye una vez y sirve para las dos cosas.
+**Es la misma maquinaria que el tutorial-como-backstory** y que el diálogo de NPCs: guiado por DM, sin canales, opciones + dados con semilla, produce estado y termina **colocándote en un canal**. Se construye una vez y sirve para las cuatro cosas.
 
 **Consecuencias prácticas:**
 - **Prólogos cortos:** cada jugador corre el suyo y cada paso es un round-trip por RF.
-- El motor necesita **membresía de aventura por jugador** (quién fue admitido, en qué punto de entrada, con qué estado) en vez del `current_chapter` global de hoy.
+- El motor necesita **membresía de aventura por jugador** (quién fue admitido, en qué punto de entrada, con qué estado) en vez del `current_chapter` global.
 - **Cada aventura lleva su propia frase-clave**, no la de la campaña: los 2 slots se reciclan entre aventuras, y si compartieran clave, los que jugaron la anterior podrían escuchar la siguiente.
 
-### Iniciativa de verdad en combate
-Hoy **no hay iniciativa**: el orden de turnos es la *presencia* (los presentes + los monstruos, con quien inició la pelea primero). Alternativa: una **tirada de iniciativa con semilla** por combatiente que ordene la ronda, aplicada también a quien entra a media batalla.
-- **A decidir:** de qué depende — ¿un atributo del personaje, un d20 puro, una mezcla? Hoy no existe un stat de destreza/iniciativa, así que introducirla es también una decisión de balance.
-- **Mientras tanto (alpha):** quien entra a una locación con combate activo **se inserta al final de la ronda en curso** — ya es objetivo y ya tiene turno, sin colarse delante de quien llevaba rato esperando. Entrar a la sala te mete en la pelea; ya no hace falta atacar para existir en ella.
+#### Los canales como economía (convertir la restricción en mecánica) — *Fase 1, Hito 13*
+Nuestra limitante más dura es el tope de canales por radio (~7 secundarios). Antes de intentar eliminarla, dos precisiones y una inversión estratégica.
 
-### Movimiento sigiloso (stealth)
+**El cap limita cuántos canales puedes *escuchar a la vez*, no cuántos lugares pueden existir.** Y hay una vía de escape que no consume slots: **los DMs**. El nodo-DM puede servir un lugar mandando N unicasts a los presentes en vez de 1 broadcast — cuesta airtime (ver el coste de aire del sigilo), pero significa que **«importante» no implica «tiene canal»**. De ahí la regla:
+
+> **Canales para lo ambiental/social/difundido; DMs para lo personal y para todo lo urgente.**
+
+**Inversión estratégica — el cap puede ser un activo, no un bug.** Si adoptamos la economía de canales, la escasez *es* la mecánica: subir el tope de 7 a N la destruiría. Cuidado con correr a eliminar la restricción sobre la que se apoya el mejor mecanismo social del juego. (Y si algún día se evalúa cambiar de firmware: la frontera de transporte hace el cambio posible, pero el verdadero lock-in no es el firmware — **es la app del jugador**.)
+
+**Tres formas de repartir los slots:**
+- **A — Asignación fija** (p.ej. 3 mundo + 2 aventura + 1 settlement + 1 wildcard). Predecible, sin carga cognitiva, todo lo importante siempre audible. Colapsar el mundo a 3 **es una ventaja**: la escasez de lugares **concentra a la gente**, y con pocos jugadores un mundo amplio los dispersa en salas vacías. *Contra:* rígida; no escala a varios settlements ni a aventuras concurrentes. **Adoptada como línea base del alpha (§6).**
+- **B — Swap libre**, el jugador cambia canales a voluntad y se pierde el chatter de los que no tiene. Temáticamente fuerte: hace que la **información sea escasa y social** («¿qué me perdí?» se vuelve una razón para hablar). *Contra:* la fricción operativa de reconfigurar la radio a mano es alta y cae sobre el jugador casual. **Viable solo si el cliente aplica los canales automáticamente.** Adoptar su *filosofía* (perderse cosas está bien) sin su *impuesto* (config manual).
+- **C — Canales como mecánica y economía.** Cada canal es un recurso del juego. Canales secretos que se negocian como mercancía, se revelan a cambio de dinero/recursos, y quien filtra una clave queda marcado como *snitch*: nadie negocia con él o le cobran más.
+
+**Por qué C es la más fuerte:**
+- **Convierte la limitación más dura del medio en el contenido central**, en vez de tolerarla.
+- **Fabrica asimetría de información estructural** — la materia prima de la diplomacia PBM — sin simularla: sale sola de la escasez de slots.
+- **El secreto es criptográficamente real.** En casi todo juego la «información secreta» es una ficción que el servidor hace cumplir; aquí un canal secreto es un **PSK de verdad** que determina físicamente qué puede oír tu radio. Filtrar una clave es un acto real e irreversible.
+- **El castigo al snitch es social y auto-aplicado**: casi no requiere código.
+
+**Cabos de C:**
+- **Rotación de claves:** filtrada una clave, el remedio es rotar el PSK y repartirlo solo a los leales. Gran momento dramático, pero **necesita herramienta** (rotar + redistribuir). Con settlements atados a la membresía, esa herramienta es **portante ya en el alpha** (§6), no un extra.
+- **Piso de entrada:** debe existir siempre un canal público garantizado, o la economía cierra la puerta a los jugadores nuevos.
+- **Fugas fuera de banda:** se pasarán PSKs por otros medios y no se puede impedir. **Está bien** — la sanción es social, no técnica: **no construir DRM**.
+- **Punto estructural:** **C no resuelve el cap, lo monetiza.** Los canales secretos siguen ocupando slots. **C es una capa encima de A o B, no una alternativa**: A/B responden *cómo repartimos* los canales, C responde *qué significan*.
+
+**Dirección adoptada:** **A como base + C encima + la filosofía de B**, todo apoyado en la regla canales/DMs.
+
+#### Setting post-apocalíptico: supervivencia, facciones y settlements — *Fase 1, Hitos 12 y 14*
+Da contenido concreto a la estructura híbrida. Parte de una observación de los PBM (*Paper Mayhem*): **lo más importante de un PBM es la diplomacia — si no hablas con los otros jugadores, estás muerto**. Y nuestro medio *es* un medio de comunicación (canales compartidos, DMs, asincronía de días): la diplomacia lenta no es una limitación que toleramos, es el terreno donde este juego es **mejor** que un MMO en tiempo real.
+
+**La pulsión del mundo open-ended: sobrevivir y reconstruir.** Un mundo sin meta es un chat con inventario. «Sobrevivir en un ambiente hostil / reconstruir una sociedad destruida» le da propósito **sin darle final**.
+
+**El bucle entre las dos mitades:** las **aventuras** (close-ended) son la **fuente** de recursos escasos; el **mundo** (open-ended) es donde se **gastan** — settlements, defensas, poder de facción. La estructura híbrida gana así un motor económico, no solo una forma.
+
+**Facciones organizadas por jugadores (no NPCs).** La afiliación tiene efecto mecánico: p.ej. pasan bandas de raiders y tu facción cambia la probabilidad de que te roben o te ataquen. Hace que los lazos sociales **valgan mecánicamente**, no solo de sabor.
+- **Peligro de diseño — colapso mono-facción:** si afiliarse solo *reduce* riesgo, la estrategia dominante es «todos a la más grande» y el juego social muere. La afiliación debe ser un **trade-off**, nunca una mejora estrictamente positiva: rivalidades (estar en A empeora tu trato con B), obligaciones (tributos, deberes), capacidad limitada, recursos disputados.
+- **Lo barato es el código** (registro de facciones, membresía, y leer la afiliación en la tirada de encuentro); **lo difícil es el diseño de incentivos** — y eso es contenido, no motor.
+
+**Settlements construidos por jugadores — versión completa (decidido).** La topología del mundo pasa a ser **persistente y aditiva** (crece por acción de los jugadores), no fija.
+- **Choca con la restricción física:** cada ubicación quiere un canal y hay ~7 por radio; settlements ilimitados revientan el presupuesto.
+- **Salida adoptada — el canal es una etapa del ciclo de vida, no un atributo:** un settlement **nace como lugar dentro del canal de una región** y **se gana su propio canal al crecer** (completando la serie de sidequests difíciles de §6). Convierte la escasez del medio en **mecánica de progresión**: tu ciudad se vuelve real cuando merece su propia frecuencia. La versión «lite» que se consideró no es una alternativa recortada: **es la primera etapa de esta misma escalera.**
+- **Por qué no revienta el presupuesto de canales:** el slot de settlement es **por jugador**, no por settlement. El mundo puede tener N settlements; cada jugador solo tiene el de su facción en el slot 6 (§6). La exclusividad ya estaba decidida y aquí es la que hace viable el crecimiento ilimitado.
+- **Lo que exige de infraestructura:** topología de mundo **mutable y persistida** (hoy las ubicaciones son contenido estático), **aprovisionamiento de canal en runtime** (generar PSK aleatoria + escribirla + entregarla por DM a los miembros) y **rotación** para cuando alguien se va o traiciona.
+
+#### Movimiento sigiloso (stealth) — *Fase 1, Hito 15*
 Una variante de `ir` en la que la llegada **no se difunde** al canal del lugar. En su lugar, por cada entidad presente (jugadores, NPCs, monstruos) se hace una **tirada de percepción** (opuesta al sigilo del que entra). Quienes la pasan reciben un **DM del nodo-DM** avisando de la llegada; los monstruos solo **reaccionan** (combate/turno) si la pasan.
 
 **Por qué encaja:**
@@ -532,6 +550,7 @@ Una variante de `ir` en la que la llegada **no se difunde** al canal del lugar. 
 - **No toca la autorización.** El que entra *está* en el lugar y puede actuar (presencia = autorización, en el software del DM); el sigilo solo decide *a quién se le avisó* (capa de conciencia, blanda). Separación limpia.
 - Se rompe solo cuando toca: en cuanto el sigiloso actúa (atacar es público), se revela — justo lo deseable (te cuelas, y golpear te delata).
 - Determinista: las tiradas salen del RNG sembrado.
+- **Rima con la capa social de la fase:** infiltrarse, espiar un canal cuya llave conseguiste, y las dos aproximaciones (sigilo vs. asalto) del prólogo de entrada. Es la mecánica que hace que la traición tenga una expresión *dentro* del juego, no solo en el chat.
 
 **A resolver cuando se implemente:**
 - Stats nuevos: `stealth` (del que entra) y `perception` (de cada entidad; valor en contenido para monstruos/NPCs). Tirada opuesta.
@@ -539,43 +558,186 @@ Una variante de `ir` en la que la llegada **no se difunde** al canal del lugar. 
 - **Interacción con la máquina de turnos:** un monstruo que falla la percepción queda inconsciente del intruso → ronda de sorpresa / ventaja, y no actúa hasta que note (al ser atacado, o re-tirada posterior).
 - ¿Re-percepción por turno mientras el sigiloso permanece?
 
-### Calibración de timing por ambiente
+#### Iniciativa de verdad en combate — *Fase 1, Hito 15 (la decisión; la implementación puede diferirse)*
+Hoy **no hay iniciativa**: el orden de turnos es la *presencia* (los presentes + los monstruos, con quien inició la pelea primero). Alternativa: una **tirada de iniciativa con semilla** por combatiente que ordene la ronda, aplicada también a quien entra a media batalla.
+- **A decidir:** de qué depende — ¿un atributo del personaje, un d20 puro, una mezcla? Hoy no existe un stat de destreza/iniciativa, así que introducirla es también una decisión de balance.
+- **Por qué se decide junto con el sigilo:** el sigilo ya obliga a abrir el modelo de personaje (`stealth`/`perception`) y a que la máquina de turnos entienda la *inconsciencia* (ronda de sorpresa). Decidir la iniciativa aparte significaría **tocar el modelo de personaje dos veces** y reconciliar después dos nociones de orden de turno. Se decide el stat ahora aunque la mecánica completa llegue después.
+- **Mientras tanto:** quien entra a una locación con combate activo **se inserta al final de la ronda en curso** — ya es objetivo y ya tiene turno, sin colarse delante de quien llevaba rato esperando. Entrar a la sala te mete en la pelea; ya no hace falta atacar para existir en ella. *(Implementado.)*
+
+#### Calibración de timing por ambiente — *Fase 1, Hito 16*
 Camino de depuración (con lo aprendido, incluidas las conclusiones prematuras que hubo que retractar):
 - **Los ACKs no se pierden, llegan lentos.** Instrumentando la latencia del ACK en juego real: el `routing=NONE` (entregado) del firmware llega entre **~3 s y ~27 s**, muy variable (congestión del mesh público). El `wantAck`/ARQ del firmware **entrega de forma fiable por su cuenta**; solo tarda.
-- **Los duplicados los causaba nuestro propio reenvío.** Un `ack_timeout` corto (14 s) declaraba "falló" mientras el ACK lento seguía en vuelo, así que reenviábamos un mensaje **que ya se había entregado** → el jugador lo veía 2–3 veces. La solución: **quitar el reenvío a nivel de app y confiar en el ARQ del firmware** (`send_dm` es fire-and-forget con `wantAck`).
+- **Los duplicados los causaba nuestro propio reenvío.** Un `ack_timeout` corto (14 s) declaraba "falló" mientras el ACK lento seguía en vuelo, así que reenviábamos un mensaje **que ya se había entregado** → el jugador lo veía 2–3 veces. La solución: **quitar el reenvío a nivel de app y confiar en el ARQ del firmware**.
 - **No se aisló PKC vs clave-de-canal.** Se cambió a responder por PKC *y* la fiabilidad mejoró, pero la calibración solo probó delays ≥0.5 s (una eternidad para estos sistemas), sin control a delay ~0 ni comparación de cifrado a igualdad de condiciones. Así que **no hay evidencia de que PKC sea la causa** — queda como hipótesis, no como conclusión.
 - **Ráfagas (airtime):** mandar varios mensajes seguidos desde el DM sí se pierde apretado (sonda de bursts: 4 s → 3/3, 0.3 s → 1/3), porque un radio half-duplex no oye mientras transmite. Lo cubre el **throttle** (`send_gap`) entre transmisiones consecutivas.
 
-Mitigación actual: **fire-and-forget con `wantAck`** (el ARQ del firmware entrega) + **`send_gap`** para espaciar ráfagas + un **`REPLY_DELAY`** pequeño de margen. Sin reenvío de app → sin duplicados. Pendiente de aislar con rigor (control a delay ~0, PKC vs canal a igualdad de condiciones) qué factores importan de verdad — justo lo que motiva el comando `calibrar`.
+Mitigación actual: **fire-and-forget con `wantAck`** + **`send_gap`** para espaciar ráfagas + un **`REPLY_DELAY`** pequeño de margen. Sin reenvío de app → sin duplicados. Pendiente de aislar con rigor (control a delay ~0, PKC vs canal a igualdad de condiciones) qué factores importan de verdad — justo lo que motiva el comando `calibrar`.
 
 **Idea:** estos parámetros dependen fuerte del **ambiente y del tamaño del mesh** (número de saltos, congestión, hardware), así que no hay un valor único correcto. Enviar el release con **herramientas de calibración**: un script/comando que mide el delay mínimo que entrega al primer intento en *ese* despliegue y ajusta los knobs. En juego podría ser un **comando `calibrar` votable** — si los jugadores notan duplicados o pérdidas, votan para dispararlo y el nodo-DM re-mide y re-sintoniza.
 - Encaja con la filosofía de la plataforma: el motor es determinista, pero el **medio** es físico y variable; exponer sus knobs (no esconderlos) es coherente con "el contenido y la operación en manos de la comunidad".
-- Barato de arrancar: el andamiaje de medición ya existe (sondas de ACK/burst usadas para diagnosticar el #6).
+- Barato de arrancar: el andamiaje de medición ya existe (sondas de ACK/burst y `transport/telemetry.py`).
+- **Sube de prioridad por el playtest abierto:** un mesh con más nodos y más saltos es exactamente el ambiente que `calibrar` ataca. Deja de ser pulido tardío y pasa a ser **infraestructura que habilita el evento**.
 
-### Proximidad y potencia de TX (regla de campo)
+#### Proximidad y potencia de TX (regla de campo) — *Fase 1, Hito 16*
 **Síntoma engañoso:** jugadores muy cerca (mismo cuarto) con ~50% de `MAX_RETRANSMIT`, pero **canal libre** (ChUtil ~4%) y **SNR bueno** en los mensajes que sí llegan. No es congestión (canal libre) ni señal débil (SNR alto).
 
 **Causa:** la señal llega **demasiado fuerte** (RSSI ~−28 dBm) y **satura/desensibiliza el receptor**; con *RX boosted gain* encendido es peor (amplifica lo que ya sobra). La pista fina: al bajar la potencia, el **SNR SUBE** (6→12 dB) — firma de que el front-end estaba saturado, no limpio.
 
 **Fix (medido en banco):** bajar `tx_power` (30→10 dBm) y apagar `sx126x_rx_boosted_gain` en **ambas** radios → RSSI −28→−75 dBm (rango sano), `MAX_RETRANSMIT` ~50%→**0%**, entrega al primer intento en ~3 s.
 
-**Regla operativa:** *si los jugadores están muy cerca y no reciben bien los mensajes, baja la potencia de TX (y apaga RX boosted gain).* Contraintuitivo — menos potencia entrega mejor de cerca. Candidato directo para el comando `calibrar`: detectar RSSI muy alto (p.ej. > −40 dBm) y sugerir/ajustar potencia a la baja.
+**Regla operativa:** *si los jugadores están muy cerca y no reciben bien los mensajes, baja la potencia de TX (y apaga RX boosted gain).* Contraintuitivo — menos potencia entrega mejor de cerca. Candidato directo para el comando `calibrar`: detectar RSSI muy alto (p.ej. > −40 dBm) y sugerir/ajustar potencia a la baja. **En un playtest abierto —mucha gente junta en un mismo espacio— este es el modo de fallo más probable.**
 
-### Etiquetar salas con su canal (UX de playtest)
-Feedback de campo: la app de Meshtastic no dice qué canal físico es cada sala, así que el jugador no sabe en cuál mandar `!atacar`. Cuando el DM nombre una ubicación debería anexar su canal actual, p.ej. *"Naces en la plaza del pueblo (mmm-a)"* o *"Desciendes a la cripta (mmm-a)"*.
-- **Dónde vive:** en la capa **host/transporte**, no en el motor — el motor es agnóstico al transporte (no conoce `mmm-a`); el nodo-DM tiene el mapeo `ubicación→canal` y puede reescribir/anexar la etiqueta al enviar. Encaja con "el DM entrega el mapeo de canales por DM" (§7).
+#### Etiquetar salas con su canal (UX de playtest) — *Fase 1, Hito 9*
+Feedback de campo: la app de Meshtastic no dice qué canal físico es cada sala, así que el jugador no sabe en cuál mandar `!atacar`. Cuando el DM nombre una ubicación debería anexar su canal actual, p.ej. *"Llegas a la plaza del pueblo (mmm-a)"* o *"Desciendes a la cripta (mmm-a)"*.
+- **Dónde vive:** en la capa **host/transporte**, no en el motor — el motor es agnóstico al transporte (no conoce `mmm-a`); el nodo-DM tiene el mapeo `ubicación→canal` y puede reescribir/anexar la etiqueta al enviar. Encaja con "el DM entrega el mapeo de canales por DM" (§5).
 - Como los canales se reciclan por capítulo, la etiqueta debe ser la del mapeo **vigente** al momento de enviar.
+- Complemento ya hecho: `ayuda ir` manda un segundo mensaje con las ubicaciones a las que puedes ir ahora.
+- Del mismo lote barato: **«Naces en …»** suena raro para un personaje que *llega* — cambiar a «Llegas a …» (o variar por origen).
 
-### Mecánicas de juego (futuro, cuando la historia esté más establecida)
-Feedback de playtest, para cuando el PoC crezca a algo más serio:
-- **Trueques entre jugadores** — intercambio directo de objetos/oro.
+---
+
+### 14.3 — Después de la Fase 1
+
+#### Mecánicas de juego
+Feedback de playtest, para cuando la capa social esté probada:
+- **Trueques entre jugadores** — intercambio directo de objetos/oro. (Con facciones y economía de recursos ya en juego, este es el candidato más fuerte del grupo.)
 - **Recap de la historia** — un comando que resume lo ocurrido hasta ahora para el jugador (útil en un MMO asíncrono donde te reincorporas días después).
-- **NPCs con árboles de diálogo** — interacción ramificada, no solo la tienda.
-- **Side quests** que cada jugador puede tomar por separado.
-- **Parties (equipos)** — agrupar jugadores para moverse juntos y/o darles **canales propios** para la aventura del grupo; encaja con el modelo de canales-por-ubicación (§6) y el grafo de historia (§7).
+- **Parties (equipos)** — agrupar jugadores para moverse juntos y/o darles **canales propios** para la aventura del grupo. Ojo: choca de frente con el presupuesto de 7 slots; solo tiene sentido si desplaza a otra categoría.
 - **Más mecánicas de canal compartido** — hoy casi todo pasa por interacción privada con el DM; el canal del lugar podría llevar más juego social/cooperativo, no solo combate.
-- **Redacción del nacimiento** — «Naces en …» suena raro para un personaje que *llega*; cambiar a «Llegas a …» (o variar por origen).
-- **Descubribilidad de destinos** — *(parcialmente resuelto)* `ayuda ir` ya manda un segundo mensaje con las ubicaciones a las que puedes ir ahora. Falta lo complementario: etiquetar cada referencia a sala con su canal físico (ver arriba).
+
+---
+
+### 14.4 — Horizonte largo (sin comprometer)
+
+#### Migración de personajes entre campañas
+Varios nodos-DM con **campañas separadas** (cada una su PC), al alcance del mesh.
+- **Invariante:** un personaje **existe en una sola campaña a la vez**. Eso lo vuelve una **transferencia de propiedad**, no estado compartido — desaparece el problema de consistencia: es mover un save, no sincronizar servidores.
+- **El traspaso es un checkout limpio:** el GM origen marca el personaje como ausente. **Nunca una copia**, o hay duplicación como exploit.
+- **La geografía del juego mapea a la geografía real:** para visitar la ciudad de la otra campaña, el jugador **viaja físicamente** hasta el otro mesh. Nativo del medio.
+- **Ya tenemos la primitiva:** el save portable, relativo al contenido y validado contra la campaña (§12).
+- **A decidir a propósito:** confianza (firma criptográfica vs. confianza social entre conocidos, para que nadie forje oro/stats), compatibilidad de contenido (objetos/orígenes que la otra campaña no tiene) y balance al importar un veterano.
+- **Primer paso más barato:** compartir entre GMs solo **info de settlements** (chisme de solo-lectura) — da casi todo el sabor sin el riesgo de la migración.
+
+---
+
+## 15. Plan de ejecución — Fase 1 del alpha
+
+**Objetivo de la fase:** poner a prueba las mejores ideas del diseño en un solo despliegue jugable — mundo persistente + aventuras instanciadas + **la capa social completa** (NPCs, facciones, settlements, canales negociables, sigilo) — y culminar en un **playtest abierto**.
+
+**Criterio de alcance:** entra en la Fase 1 todo lo que sea **infraestructura** de una mecánica que queremos probar, aunque su contenido de arranque sea mínimo. Queda fuera lo que solo añade **contenido** sobre infraestructura que ya existe. La razón: lo que no se construye ahora no se puede *probar* en el playtest, y el playtest es el punto de la fase.
+
+> **Para quien tome la implementación:** `design_docs/HANDOFF.md` es el documento de entrada — qué leer, el estado real del repo, las restricciones permanentes y las trampas ya conocidas.
+
+### Decisiones al abrir la fase
+- **Settlements en versión completa**, no reducida: topología de mundo mutable y persistida, y el canal **se gana de verdad** (aprovisionamiento en runtime + entrega de PSK). La versión «lite» no se descarta — **es la primera etapa del ciclo de vida**, no una alternativa.
+- **Sigilo dentro de la fase.** Obliga a abrir el modelo de personaje (`stealth`/`perception`); se acepta a propósito, y por eso la decisión de **iniciativa** se toma en el mismo hito: el modelo de personaje se toca **una sola vez**.
+- **Persistencia primero.** No es un hito glamoroso, pero todo lo que viene después **añade estado que debe sobrevivir a un reinicio** (flags, facciones, settlements construidos). Retrofitear serialización sobre un modelo ya crecido es mucho más caro que nacer serializable. Y un mundo que los jugadores construyen y que se borra al reiniciar el nodo no es un mundo persistente: es una demo.
+- **La campaña se escribe en paralelo, no al final.** El track de contenido arranca en cuanto el Hito 10 congela el schema de interacción.
+- **Entregables de documentación dentro de la fase**, no después: guía de diseño de campañas, guía del jugador y guía de contribución. Un proyecto open source cuya frontera motor/contenido es su tesis central (§8) necesita que esa frontera sea **legible desde fuera**; sin las guías, la plataforma es teórica.
+
+### Riesgo que la fase debe medir (abierto)
+**El airtime con N jugadores.** Todo lo probado hasta hoy fue con 1–2 jugadores. En un playtest abierto, el nodo-DM es un **único transmisor half-duplex** con un `send_gap` que serializa toda la salida: cada broadcast de sala, cada DM personal y cada unicast de sigilo compiten por la misma banda. El presupuesto de aire, no la CPU ni el diseño, es el techo de jugadores concurrentes. **No sabemos dónde está ese techo** y hay que medirlo antes de convocar gente (Hito 16), no descubrirlo en vivo. Consecuencia de diseño posible: que el sigilo (N unicasts) o los DMs masivos necesiten un presupuesto explícito.
+
+### Tracks
+Tres carriles que avanzan en paralelo después del Hito 10:
+
+| Track | Qué | Arranca |
+|---|---|---|
+| **Motor** | Hitos 9–16 | ya |
+| **Contenido** | la campaña del alpha (la escribe Marco) | al congelar el schema (Hito 10) |
+| **Docs** | guías de campaña / jugador / contribución | incremental, cierra en el Hito 17 |
+
+---
+
+#### Hito 9 — Base operativa: persistencia y legibilidad ✅
+**Objetivo:** que el estado sobreviva a un reinicio y que un playtest sea legible sin adivinar. Todo lo que viene después se apoya en esto.
+- [x] **`Store`** (§12): interfaz + backend de snapshot JSON atómico (temporal + `os.replace` + fsync) en `engine/store.py`; carga al arrancar, guarda tras cada transición — **antes de transmitir**, para que el disco nunca vaya detrás de lo que los jugadores ya vieron en el aire. El contenido **no** se persiste; se recarga de los TOML. Save en `saves/<campaign_id>.json` (gitignored).
+- [x] **Save validado contra el contenido** (id de campaña + referencias por id), estricto: falla nombrando la referencia exacta (`SaveError`). Un objeto añadido al contenido después del save arranca con su stock por defecto (ausencia = «no existía», no «agotado»). Los turnos de combate se re-arman y re-anuncian al cargar (`combat.rearm`).
+- [x] **Etiqueta de canal en cada referencia a sala** (capa host: `refresh_labels` mapea sala→nombre de canal aprovisionado; el motor solo muestra la etiqueta opaca vía `WorldState.location_labels`).
+- [x] **«Llegas a …»** en lugar de «Naces en …».
+- [x] **Telemetría con metadatos de radio de primera clase** *(añadido al cerrar el hito)*: `snr`, `rssi` y `hops` (hopStart − hopLimit) como columnas propias del CSV, no texto libre — son justo lo que filtra el análisis post-playtest (la regla de tx_power dispara por RSSI; `calibrar` razona por saltos, §14.2). **Siempre encendida** (perder datos de campo por olvido cuesta más que unos MB); opt-out `MESH_TELEMETRY=0`. Si el esquema del CSV cambia, el archivo viejo se rota a `.old`, nunca se pisa.
+- [x] **Blocklist en el motor**: el nodo-DM ignora comandos de un nodo, en silencio (responder regalaría un amplificador de airtime). **Decidido:** la lista vive en un archivo de config del host (`blocklist.json`, junto a `mesh_channels.json`, gitignored), releído en caliente por mtime; el **chequeo** vive en el motor. No entra al save (config del despliegue, no estado del mundo) y no requiere decidir aún la autorización del nodo admin por radio (§5).
+- **Listo cuando:** matar el proceso a media partida y relanzarlo deja el mundo, los personajes y las aventuras en curso exactamente como estaban, con un test que lo demuestre. ✅ — roundtrip exacto + «la partida restaurada sigue idéntica» en `tests/test_store.py`; pasada de code review hecha (5 hallazgos, corregidos y re-revisados). 168 tests en verde.
+
+#### Hito 10 — Motor de interacción genérico + NPCs ⭐
+**Objetivo:** la keystone de la fase (14.2). Una sola primitiva para creación, tutorial, prólogo de entrada y diálogo de NPC. **Congela el schema de contenido narrativo** y con eso desbloquea el track de campaña.
+- [ ] Generalizar el grafo de orígenes (§13) a un **motor de interacción**: nodos-prompt, opciones con **condiciones** (DSL de flags) y **efectos** (stats, flags, objetos, membresía, entrega de canal), tiradas sembradas, terminaciones que **colocan** al jugador.
+- [ ] **NPCs como contenido**: definición en su propio TOML + placement por sala (mismo patrón que `Encounter`), y el comando `hablar`.
+- [ ] **Prólogo de entrada**: cablear la condición `entry` de la aventura a un prólogo real, que además elige **en cuál de los 2 canales** entra el jugador. Se acaba el bloqueo de 14.1 — sin inventar ningún comando `unirse`.
+- [ ] **Membresía de aventura por jugador** (quién fue admitido, por qué puerta, con qué estado).
+- **Listo cuando:** un mismo motor corre los cuatro usos, y una partida de prueba entra a la aventura **solo** por el gancho diegético.
+- **⛳ checkpoint:** revisar el schema con calma **antes** de escribir contenido contra él — es el contrato que va a cargar toda la campaña.
+
+#### Hito 11 — Flags persistentes, sidequests y reputación
+**Objetivo:** el sustrato de estado que la capa social da por sentado.
+- [ ] **Flags de mundo y de personaje**, persistidos (Hito 9) — hoy existen en memoria y por instancia.
+- [ ] **Sidequests**: seguimiento de una serie de objetivos por personaje/grupo. Los pide §6 explícitamente (el canal de settlement **se gana** completando sidequests difíciles).
+- [ ] **Reputación** como flags sociales legibles por el contenido — incluida la marca de *snitch* (14.2). El castigo es social; el motor solo recuerda.
+- **Listo cuando:** una sidequest definida solo en contenido se puede empezar, avanzar y completar, y su resultado sobrevive a un reinicio.
+
+#### Hito 12 — Facciones
+**Objetivo:** que la afiliación tenga efecto mecánico, con el diseño de incentivos en contenido.
+- [ ] Registro de facciones (contenido) + `character.faction` (runtime, persistido).
+- [ ] **Leer la afiliación en la tirada de encuentro** — el gancho mecánico mínimo que hace que afiliarse importe.
+- [ ] Reclutamiento por NPC (Hito 10), no por comando.
+- **Listo cuando:** dos personajes de facciones distintas obtienen resultados distintos en el mismo encuentro, con la diferencia definida **solo en contenido**.
+- **Nota de diseño:** el motor no puede evitar el colapso mono-facción; eso se gana o se pierde en los trade-offs que escriba la campaña (14.2).
+
+#### Hito 13 — Canales como recurso: secretos, entrega y rotación
+**Objetivo:** la infraestructura de la economía de canales (C sobre A).
+- [ ] **Canal secreto como primitiva**: PSK aleatoria de 32 bytes, nunca por convención, no anunciada.
+- [ ] **Entrega por DM** como efecto de contenido (nombre + PSK, con URL/QR) — el mismo efecto que usa el final del tutorial.
+- [ ] **Rotación de PSK**: herramienta para rotar y **redistribuir solo a los leales**. §6 la marca como portante desde que existan settlements: el que se va o traiciona ya tiene la clave y no se le puede quitar.
+- [ ] Respetar el **piso de entrada**: siempre existe un canal público garantizado.
+- **Listo cuando:** un canal secreto se puede crear, entregar a un subconjunto de jugadores, y rotar dejando fuera a quien se quiera — todo sin editar código.
+- **No construir DRM**: las fugas fuera de banda se aceptan; la sanción es social.
+
+#### Hito 14 — Settlements completos
+**Objetivo:** que la topología del mundo crezca por acción de los jugadores, y que un settlement **se gane su canal**.
+- [ ] **Topología de mundo mutable y persistida**: ubicaciones creadas en runtime, no solo contenido estático. Es el cambio estructural más grande de la fase.
+- [ ] **Ciclo de vida:** nace como *lugar dentro del canal de una región* → crece → **se gana su canal** al completar la serie de sidequests (Hito 11).
+- [ ] **Aprovisionamiento de canal en runtime**: generar la PSK, escribir el slot, entregarla a los miembros (Hito 13).
+- [ ] **Sumidero de recursos**: lo que las aventuras dan, el settlement lo gasta (el bucle económico de 14.2).
+- **Listo cuando:** un grupo de jugadores funda un settlement, lo hace crecer y recibe su canal propio sin intervención manual del admin — y todo sigue ahí tras reiniciar el nodo.
+- **Recordatorio de presupuesto:** el slot de settlement es **por jugador**, no por settlement; por eso N settlements caben en 7 slots (§6).
+
+#### Hito 15 — Modelo de personaje: sigilo (y la decisión de iniciativa)
+**Objetivo:** abrir el modelo de personaje **una sola vez**.
+- [ ] Stats `stealth` y `perception` (valor en contenido para monstruos/NPCs); tirada opuesta con RNG sembrado.
+- [ ] **`ir` sigiloso**: sin broadcast; DMs selectivos a quienes pasan la percepción.
+- [ ] **Inconsciencia en la máquina de turnos**: el monstruo que falla no actúa hasta notar (al ser atacado o en una re-tirada) → ronda de sorpresa.
+- [ ] Revelarse al actuar (atacar es público).
+- [ ] **Decidir el stat de iniciativa** en este mismo hito, aunque la mecánica completa se implemente después (14.2).
+- **Listo cuando:** un personaje entra a una sala ocupada sin que el canal lo anuncie, y solo quienes pasaron la percepción lo saben.
+- **A vigilar:** el coste de aire (N unicasts en vez de 1 broadcast) alimenta directo el riesgo del Hito 16.
+
+#### Hito 16 — Campo: calibración, airtime y aventuras sobre RF
+**Objetivo:** que el despliegue aguante gente de verdad. Esto **habilita** el playtest abierto; no es pulido.
+- [ ] **Comando/script `calibrar`**: medir en *ese* despliegue el delay mínimo que entrega al primer intento y ajustar los knobs. Reusa `transport/telemetry.py`.
+- [ ] **Auto-detección de proximidad/TX**: RSSI muy alto (p.ej. > −40 dBm) → sugerir o aplicar bajar `tx_power` y apagar RX boosted gain. Es el modo de fallo más probable con mucha gente junta.
+- [ ] **Medir el techo de airtime**: cuántos jugadores concurrentes aguanta un nodo-DM antes de que la latencia se vuelva injugable. Es el riesgo abierto de la fase.
+- [ ] **Extender `scripts/rf_playtest.py` a una aventura completa** (ahora que la entrada existe), incluyendo un paso sigiloso.
+- **Listo cuando:** existe un número medido de jugadores concurrentes soportados, y la aventura completa se juega sobre RF con el runner.
+
+#### Hito 17 — Documentación y legibilidad
+**Objetivo:** que alguien que no escribió el código pueda diseñar una campaña, jugar, y contribuir.
+
+**La barra: Evennia** (motor MUD open source grande) ronda el **40% de documentación** en su code base, y ese es el nivel de transparencia y facilidad de entrada que queremos. **Base actual medida: 17.9%** (docstrings + comentarios sobre líneas de `.py`). No es una meta que se alcance con relleno — **documentar el porqué, no el qué**: lo que hace falta es justamente lo que no se deduce leyendo el código.
+
+- [ ] **Guía de diseño de campañas** *(inglés, ejemplos en español)* — la frontera motor/contenido explicada desde el lado del diseñador: qué puede declarar, qué no, y el schema de interacción del Hito 10. **Es la más importante de las tres:** la tesis del proyecto es que esa frontera convierte un juego en una plataforma (§8); sin la guía, la plataforma es teórica.
+- [ ] **Guía del jugador** *(español — es texto player-facing, localizable)* — comandos, el split canal/DM, cómo se entra a los canales.
+- [ ] **Guía de contribución** *(inglés)* — arquitectura, cómo correr los tests, la disciplina motor/transporte (§8).
+- [ ] **README de verdad** (hoy son 2 líneas).
+- [ ] **Pase de legibilidad del código**: entregable explícito, no efecto secundario. El objetivo es que se lea sin contexto previo. Si una función necesita un párrafo para explicarse, probablemente quiere partirse.
+- **Listo cuando:** una persona ajena al proyecto escribe una micro-campaña que carga y corre, guiándose solo por la guía.
+- **A vigilar:** documentación que repite el código (ruido que envejece mal) y comentarios que describen una versión anterior (peor que no tener). El comentario cambia en el mismo commit que el código.
+
+#### Hito 18 — ⛳ Playtest abierto
+**Objetivo:** el punto de la fase. Convocar gente y correr el mundo con la capa social encendida.
+- [ ] Convocatoria y logística (dónde, cuándo, cuántos nodos).
+- [ ] Nodo-DM en su configuración de campo (§7), con persistencia y calibración.
+- [ ] Plan de observación: qué queremos aprender (¿la diplomacia ocurre? ¿los canales se negocian? ¿el sigilo se usa? ¿dónde se rompe el airtime?).
+- **Listo cuando:** se jugó, y hay notas suficientes para decidir la Fase 2.
 
 ---
 

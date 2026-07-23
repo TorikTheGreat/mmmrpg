@@ -1,5 +1,6 @@
 # Deliberately broken: a non-integer stat should raise ContentError, not ValueError.
 [campaign]
+id = "bad_stat"
 name = "Bad stat"
 key_phrase = "malStatAAAAAAAAAAAAAAA=="
 

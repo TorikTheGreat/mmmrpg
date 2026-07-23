@@ -22,14 +22,39 @@ def loc_name(world: WorldState, location: str) -> str:
     return loc.name if loc else location
 
 
+def loc_ref(world: WorldState, location: str) -> str:
+    """A location's name plus the channel carrying it — "Plaza del pueblo (plaza)".
+
+    The stock Meshtastic app has no idea which physical channel a room rides
+    (channel slots are recycled between chapters), so whenever the DM names a
+    room it says the channel too — otherwise the player doesn't know where to
+    type `!atacar`. The labels are host-provided (`WorldState.location_labels`);
+    without one — simulator, tests — this is just the name.
+    """
+    name = loc_name(world, location)
+    label = world.location_labels.get(location)
+    return f"{name} ({label})" if label else name
+
+
 def go_options(world: WorldState, char: Character) -> str:
     """Where a character can currently `ir` — active locations except the one
     they're already in — as 'Name (id)' so they see what it is and what to type."""
     dests = [d for d in world.locations_for(char) if d != char.location]
     if not dests:
         return vocab.GO_NOWHERE
-    listed = ", ".join(f"{loc_name(world, d)} ({d})" for d in dests)
+    listed = ", ".join(_dest_ref(world, d) for d in dests)
     return vocab.GO_OPTIONS.format(options=listed)
+
+
+def _dest_ref(world: WorldState, dest: str) -> str:
+    """A destination as 'Name (id)' — what it is and what to type after `ir`.
+
+    When a recycled slot carries the room under a different channel name (the
+    player's radio keeps the names it was provisioned with), the channel is
+    said too; when they match, '(id)' already names the channel."""
+    label = world.location_labels.get(dest)
+    extra = f", canal {label}" if label and label != dest else ""
+    return f"{loc_name(world, dest)} ({dest}{extra})"
 
 
 def help_list() -> str:
@@ -45,7 +70,7 @@ def look_text(world: WorldState, char: Character) -> str:
     parts: list[str] = []
     loc = world.location(char.location)
     if loc:
-        parts.append(f"{loc.name}: {loc.description}")
+        parts.append(f"{loc_ref(world, char.location)}: {loc.description}")
     others = [c.name for c in world.occupants(char.location) if c is not char]
     parts.append(vocab.LOOK_HERE.format(who=", ".join(others)) if others else vocab.LOOK_ALONE)
     shop = world.campaign.shop

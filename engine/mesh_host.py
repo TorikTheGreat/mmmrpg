@@ -13,6 +13,7 @@ handles both — see its docstring.
     python -m engine.mesh_host content/campaign.toml /dev/ttyUSB0
 """
 
+import json
 import os
 import sys
 import time
@@ -25,14 +26,17 @@ from transport.meshtastic_transport import MeshtasticTransport
 from transport.telemetry import Telemetry
 
 from . import combat, dispatch, story
-from .errors import ContentError
+from .errors import ContentError, SaveError
 from .loader import (
     load_adventures, load_bestiary, load_campaign, load_origins, validate_content,
 )
 from .state import WorldState
+from .store import JsonStore, restore, snapshot
 
 ROOT = Path(__file__).resolve().parent.parent
 TELEMETRY_PATH = ROOT / "telemetry.csv"   # one CSV row per rx/tx/ack/chapter, for later analysis
+SAVES_DIR = ROOT / "saves"                # one save per campaign id, gitignored
+BLOCKLIST_PATH = ROOT / "blocklist.json"  # JSON array of node ids; deployment config, not state
 POLL_SECONDS = 1.0
 REPLY_DELAY = float(os.environ.get("MESH_REPLY_DELAY", "3.0"))
 # Wait this long after receiving a player's message before answering, so their radio has left its
@@ -41,6 +45,10 @@ REPLY_DELAY = float(os.environ.get("MESH_REPLY_DELAY", "3.0"))
 # slightly longer wait is counter-intuitively FASTER end to end. The best value is environment-
 # dependent (mesh size, hops, distance): tunable via MESH_REPLY_DELAY, the seed of `calibrar`.
 DEBUG = os.environ.get("MESH_DEBUG") == "1"   # log every message/reply (for playtests)
+TELEMETRY_ON = os.environ.get("MESH_TELEMETRY") != "0"
+# Telemetry is ON unless explicitly disabled: "we forgot to enable logging
+# during the playtest" loses irreplaceable field data, while an unwanted CSV
+# costs a few MB. Opt out (bench noise, disk-poor nodes) with MESH_TELEMETRY=0.
 
 
 def channel_map(world: WorldState) -> dict[str, int]:
@@ -67,6 +75,47 @@ def _warn_overflow(what: str, rooms: list[str], pool: list[int]) -> None:
         print(f"WARNING: {what} has {len(rooms)} rooms but only {len(pool)} channels; "
               f"{rooms[len(pool):]} get none and their traffic will be dropped",
               file=sys.stderr)
+
+
+def refresh_labels(world: WorldState, channels: dict[str, int]) -> None:
+    """Tell the engine which radio-channel name carries each live room.
+
+    The players' radios keep the channel names they were provisioned with
+    (`setup_channels.py` writes room names: the world's rooms, and the start
+    chapter's rooms for the adventure) even as chapter transitions put other
+    rooms on those slots. So the label for a room is the *provisioned* name of
+    the slot it currently rides — that is the name the stock app shows, and
+    what a player needs to know to type `!atacar` in the right place.
+    """
+    provisioned = {slot: room
+                   for room, slot in allocate(world.world_locations, WORLD_CHANNELS).items()}
+    for inst in world.running.values():
+        start_rooms = inst.adventure.chapters[inst.adventure.start_chapter].locations
+        provisioned.update(
+            {slot: room for room, slot in allocate(start_rooms, ADVENTURE_CHANNELS).items()})
+    world.location_labels = {room: provisioned[slot]
+                             for room, slot in channels.items() if slot in provisioned}
+
+
+def load_blocklist(path: Path, previous: set[str]) -> set[str]:
+    """Read the blocklist (a JSON array of node ids), tolerating a missing file.
+
+    On a malformed file the *previous* list is kept: during a playtest, a
+    botched edit must not silently unblock a spammer.
+    """
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return set()
+    except (OSError, json.JSONDecodeError) as e:
+        print(f"WARNING: cannot read {path.name} ({e}); keeping previous blocklist",
+              file=sys.stderr)
+        return previous
+    if not isinstance(data, list) or not all(isinstance(n, str) for n in data):
+        print(f"WARNING: {path.name} must be a JSON array of node ids; "
+              f"keeping previous blocklist", file=sys.stderr)
+        return previous
+    return set(data)
 
 
 def transition_aware_send(transport, replies, world, prev_map, on_send=None):
@@ -118,15 +167,36 @@ def main(argv: list[str] | None = None) -> int:
         print(f"content error: {e}")
         return 1
 
-    world = WorldState.new(campaign, origins, adventures=adventures, bestiary=bestiary,
-                           world_seed=0)
-    telemetry = Telemetry(TELEMETRY_PATH)
+    store = JsonStore(SAVES_DIR / f"{campaign.id}.json")
+    saved = store.load()
+    try:
+        if saved is not None:
+            world = restore(saved, campaign, origins, adventures, bestiary)
+            print(f"restored save {store.path.name}: {len(world.characters)} characters, "
+                  f"{len(world.running)} adventures running")
+        else:
+            world = WorldState.new(campaign, origins, adventures=adventures, bestiary=bestiary,
+                                   world_seed=0)
+    except SaveError as e:
+        print(f"save error: {e}\n(fix or remove {store.path} and relaunch)")
+        return 1
+
+    # Stat before reading: if the file changes while we boot (serial init and
+    # the rearm transmissions take seconds), the stale mtime forces a reload on
+    # the first loop pass — the harmless direction of that race.
+    blocklist_mtime = _mtime(BLOCKLIST_PATH)
+    world.blocked = load_blocklist(BLOCKLIST_PATH, set())
+    telemetry = Telemetry(TELEMETRY_PATH) if TELEMETRY_ON else None
     channels = channel_map(world)
+    refresh_labels(world, channels)
     transport = MeshtasticTransport(port, channels, dm_channel=DM_CHANNEL,
                                     send_gap=SEND_GAP, debug=DEBUG, telemetry=telemetry)
-    telemetry.log("session_start", detail=f"node={transport.node} world={world.world_locations}")
-    print(f"DM node {transport.node} up on {port}  (debug={DEBUG}, telemetry={TELEMETRY_PATH.name})")
-    print(f"world: {channels}  |  adventures available: {sorted(adventures)}")
+    if telemetry:
+        telemetry.log("session_start", detail=f"node={transport.node} world={world.world_locations}")
+    print(f"DM node {transport.node} up on {port}  (debug={DEBUG}, "
+          f"telemetry={TELEMETRY_PATH.name if telemetry else 'OFF'})")
+    print(f"world: {channels}  |  adventures available: {sorted(adventures)}  "
+          f"|  save: {store.path.name}  |  blocked: {len(world.blocked)}")
 
     log_send = (lambda r: print(f"-> {r.kind}->{r.target} {r.text!r}", flush=True)) if DEBUG else None
 
@@ -135,28 +205,60 @@ def main(argv: list[str] | None = None) -> int:
         prev = channels
         channels = transition_aware_send(transport, replies, world, channels, on_send=log_send)
         if channels != prev:
-            telemetry.log("channels", detail=str(channels))
+            refresh_labels(world, channels)
+            if telemetry:
+                telemetry.log("channels", detail=str(channels))
+
+    # Interrupted turns restart at the full limit, re-announced — a node crash
+    # must never cost a player their turn (see combat.rearm).
+    send_and_track(combat.rearm(world, time.monotonic()))
 
     try:
         while True:
             now = time.monotonic()
+            mtime = _mtime(BLOCKLIST_PATH)
+            if mtime != blocklist_mtime:       # hot-reload: blocking mid-playtest must not
+                blocklist_mtime = mtime        # need a restart (and lose every combat's turn)
+                world.blocked = load_blocklist(BLOCKLIST_PATH, world.blocked)
+                print(f"blocklist reloaded: {len(world.blocked)} nodes")
+            # Save BEFORE transmitting, and before the reply/gap sleeps: once a
+            # reply is on the air the players saw it happen, and a power cut
+            # (§7: a field node dies without warning) must not rewind what they
+            # watched — disk stays ahead of the radio, never behind.
             for msg in transport.receive():
                 if DEBUG:
                     print(f"<- {msg.kind} from {msg.sender} ch={msg.channel} {msg.text!r}", flush=True)
                 replies = dispatch.handle_message(world, msg, now)   # may jump chapters
                 if replies:
+                    # Every state-mutating path replies; chat, blocked and
+                    # ignored messages return [] untouched — so this gate skips
+                    # the fsync for them (SD wear; and a blocked spammer must
+                    # not cost us a disk write per message). The rare mutation
+                    # with no replies is caught by the shutdown save.
+                    store.save(snapshot(world))
                     time.sleep(REPLY_DELAY)   # let the sender's radio free up before we answer
                 send_and_track(replies)
             timed = combat.tick(world, now) + story.advance_story(world)   # expiry/defeat
+            if timed:
+                store.save(snapshot(world))
             send_and_track(timed)
             time.sleep(POLL_SECONDS)
     except KeyboardInterrupt:
         print("\nbye")
     finally:
-        telemetry.log("session_end")
-        telemetry.close()
+        store.save(snapshot(world))
+        if telemetry:
+            telemetry.log("session_end")
+            telemetry.close()
         transport.close()
     return 0
+
+
+def _mtime(path: Path) -> float | None:
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return None
 
 
 if __name__ == "__main__":

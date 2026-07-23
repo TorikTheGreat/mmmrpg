@@ -28,6 +28,14 @@ from .state import Character, WorldState
 
 def handle_message(world: WorldState, msg: Message, now: float = 0.0) -> list[Reply]:
     """Process one incoming message and return the replies to send."""
+    # Blocked nodes are ignored outright — no reply, no state change. Silence
+    # is deliberate: an answer would hand a spammer an amplifier (every probe
+    # costs us airtime) and confirm the block is working. The list itself is
+    # host config (see WorldState.blocked); the gate lives here so the game
+    # state is protected no matter which transport delivered the message.
+    if msg.sender in world.blocked:
+        return []
+
     # A DM from a player mid-creation is an answer to the guided flow,
     # not a command.
     if msg.kind == "dm" and msg.sender in world.pending:

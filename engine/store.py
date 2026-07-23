@@ -1,0 +1,365 @@
+"""Persistence: snapshot the runtime state, restore it, keep it on disk.
+
+Same pattern as the transport: the game logic never talks to storage — it
+works on a `WorldState` in memory, a `Store` backend loads at boot and saves
+after each transition. Only *runtime* is persisted (characters, running
+adventures, pending flows, stock, combats, seeds); content is reloaded from
+the TOML files, and the save references it by id. That is what makes a save
+a portable file: bundle + save travel together, and `restore` validates one
+against the other so partidas from different campaigns can never mix.
+
+Restoring is strict: a save naming a different campaign, or referencing
+content that no longer exists, raises `SaveError` naming the exact reference
+(see the class docstring for why loud beats silent here).
+
+Turn deadlines are wall-clock and are NOT persisted: by the time a crashed
+node restarts they have long expired, and expiring a player's turn because
+the *node* died punishes the wrong party. The host calls `combat.rearm`
+after restoring, which gives the current turn a fresh deadline and
+re-announces it on the channel.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import random
+from pathlib import Path
+
+from .errors import SaveError
+from .model import STATS, Adventure, Campaign, Monster, Origin
+from .state import (
+    AdventureInstance, Character, CombatState, MonsterInstance, PendingCreation,
+    WorldState, roll_effect,
+)
+
+SAVE_FORMAT = 1     # bump on breaking layout changes, so old saves can be migrated
+
+
+# --- snapshot: WorldState -> plain dict --------------------------------
+
+def snapshot(world: WorldState) -> dict:
+    """The serializable half of a `WorldState`, as JSON-ready plain data.
+
+    Everything here is either instance data or a seed/counter; anything
+    derivable from content is referenced by id. Sets become sorted lists so
+    two snapshots of the same state are byte-identical (handy for tests and
+    for diffing a save by eye).
+    """
+    return {
+        "save_format": SAVE_FORMAT,
+        "campaign": world.campaign.id,
+        "world_seed": world.world_seed,
+        "seed_counter": world.seed_counter,
+        "combat_counter": world.combat_counter,
+        "max_running": world.max_running,
+        "characters": {node: _character_data(c) for node, c in world.characters.items()},
+        "pending": {node: _pending_data(p) for node, p in world.pending.items()},
+        "running": {aid: _instance_data(inst) for aid, inst in world.running.items()},
+        "shop_stock": dict(world.shop_stock),
+        "combats": {loc: _combat_data(c) for loc, c in world.combats.items()},
+    }
+
+
+def _character_data(c: Character) -> dict:
+    return {
+        "name": c.name, "origin": c.origin, "description": c.description,
+        "backstory": list(c.backstory),
+        "max_hp": c.max_hp, "hp": c.hp, "gold": c.gold,
+        "attack": c.attack, "hit_chance": c.hit_chance,
+        "location": c.location, "inventory": list(c.inventory),
+        "creation_seed": c.creation_seed, "adventure": c.adventure,
+        "flags": sorted(c.flags),
+    }
+
+
+def _pending_data(p: PendingCreation) -> dict:
+    return {
+        "name": p.name, "seed": p.seed, "stage": p.stage,
+        "description": p.description, "origin": p.origin, "step": p.step,
+        "effects": list(p.effects), "backstory": list(p.backstory),
+    }
+
+
+def _instance_data(inst: AdventureInstance) -> dict:
+    return {
+        "current_chapter": inst.current_chapter,
+        "monsters": {mid: _monster_data(m) for mid, m in inst.monsters.items()},
+        "flags": sorted(inst.flags),
+        "roster": dict(inst.roster),
+    }
+
+
+def _monster_data(m: MonsterInstance) -> dict:
+    return {"id": m.id, "name": m.name, "hp": m.hp, "location": m.location,
+            "damage": m.damage, "hit_chance": m.hit_chance, "loot_gold": m.loot_gold}
+
+
+def _combat_data(c: CombatState) -> dict:
+    # deadline/reminders are wall-clock state and deliberately absent:
+    # `combat.rearm` rebuilds them against the clock of the *new* process.
+    return {"location": c.location, "order": list(c.order), "current": c.current,
+            "adventure": c.adventure}
+
+
+# --- restore: dict + content -> WorldState -----------------------------
+
+def restore(data: dict, campaign: Campaign, origins: dict[str, Origin],
+            adventures: dict[str, Adventure], bestiary: dict[str, Monster]) -> WorldState:
+    """Rebuild a `WorldState` from a snapshot, validating it against content.
+
+    The content given here is the freshly (re)loaded bundle — the save only
+    holds references into it. Raises `SaveError` on the first reference that
+    no longer resolves.
+    """
+    fmt = data.get("save_format")
+    if fmt != SAVE_FORMAT:
+        raise SaveError(f"save format {fmt!r} not supported (expected {SAVE_FORMAT})")
+    saved_campaign = data.get("campaign")
+    if saved_campaign != campaign.id:
+        raise SaveError(f"save belongs to campaign '{saved_campaign}', "
+                        f"but the loaded content is '{campaign.id}'")
+
+    world = WorldState(
+        campaign=campaign, origins=origins, adventures=adventures, bestiary=bestiary,
+        world_seed=_int(data, "world_seed", "save"),
+        seed_counter=_int(data, "seed_counter", "save"),
+        combat_counter=_int(data, "combat_counter", "save"),
+        max_running=_int(data, "max_running", "save"),
+        shop_stock={k: _as_int(v, f"shop_stock['{k}']") for k, v in data.get("shop_stock", {}).items()},
+    )
+    for aid, raw in data.get("running", {}).items():
+        world.running[aid] = _restore_instance(aid, raw, world)
+    for node, raw in data.get("characters", {}).items():
+        world.characters[node] = _restore_character(node, raw, world)
+    for node, raw in data.get("pending", {}).items():
+        world.pending[node] = _restore_pending(node, raw, world)
+    for loc, raw in data.get("combats", {}).items():
+        world.combats[loc] = _restore_combat(loc, raw, world)
+    _validate_stock(world)
+    # Content may have grown since the save: an item added to the shop has no
+    # stock entry yet (absence means "did not exist then", not "sold out"), so
+    # it starts at its content default — the save only overrides what it knew.
+    if campaign.shop:
+        for it in campaign.shop.items:
+            if it.stock is not None and it.id not in world.shop_stock:
+                world.shop_stock[it.id] = it.stock
+    return world
+
+
+def _restore_character(node: str, raw: dict, world: WorldState) -> Character:
+    ctx = f"character '{node}'"
+    char = Character(
+        name=_str(raw, "name", ctx), origin=raw.get("origin", ""),
+        description=raw.get("description", ""), backstory=[str(s) for s in raw.get("backstory", [])],
+        max_hp=_int(raw, "max_hp", ctx), hp=_int(raw, "hp", ctx),
+        gold=_int(raw, "gold", ctx), attack=_int(raw, "attack", ctx),
+        hit_chance=_int(raw, "hit_chance", ctx),
+        location=_str(raw, "location", ctx), inventory=[str(s) for s in raw.get("inventory", [])],
+        creation_seed=_int(raw, "creation_seed", ctx), adventure=raw.get("adventure", ""),
+        flags={str(f) for f in raw.get("flags", [])},
+    )
+    if char.origin and char.origin not in world.origins:
+        raise SaveError(f"{ctx}: origin '{char.origin}' is not in the loaded content")
+    if char.adventure:
+        inst = world.running.get(char.adventure)
+        if inst is None:
+            raise SaveError(f"{ctx}: is inside adventure '{char.adventure}', "
+                            f"which the save does not have running")
+        if node not in inst.roster:
+            raise SaveError(f"{ctx}: is inside adventure '{char.adventure}' "
+                            f"but is not on its roster")
+        # A live member stands in the current chapter; a dead one may be
+        # stranded in an earlier chapter's room — transitions only relocate
+        # the living — so the dead validate against the whole adventure.
+        rooms = inst.locations() if char.alive else list(inst.adventure.locations)
+    else:
+        rooms = world.world_locations
+    if char.location and char.location not in rooms:
+        raise SaveError(f"{ctx}: location '{char.location}' does not exist "
+                        f"(known here: {sorted(rooms)})")
+    known_items = set(world.campaign.shop.by_id()) if world.campaign.shop else set()
+    for item in char.inventory:
+        if item not in known_items:
+            raise SaveError(f"{ctx}: inventory item '{item}' is not in the loaded content")
+    return char
+
+
+def _restore_pending(node: str, raw: dict, world: WorldState) -> PendingCreation:
+    ctx = f"pending creation '{node}'"
+    p = PendingCreation(
+        name=_str(raw, "name", ctx), seed=_int(raw, "seed", ctx),
+        stage=raw.get("stage", "choose_origin"), description=raw.get("description", ""),
+        origin=raw.get("origin"), step=raw.get("step"),
+        effects=[dict(e) for e in raw.get("effects", [])],
+        backstory=[str(s) for s in raw.get("backstory", [])],
+    )
+    if p.stage not in ("choose_origin", "step", "describe"):
+        raise SaveError(f"{ctx}: unknown stage '{p.stage}'")
+    # Past choose_origin, an origin (and, mid-walk, a step) must exist: the
+    # flow would otherwise KeyError on the player's very next DM — and since
+    # the save still holds the bad pending, crash the node again on relaunch.
+    if p.stage in ("step", "describe") and p.origin is None:
+        raise SaveError(f"{ctx}: stage '{p.stage}' but no origin chosen")
+    if p.stage == "step" and p.step is None:
+        raise SaveError(f"{ctx}: stage 'step' but no current step")
+    if p.origin is not None:
+        origin = world.origins.get(p.origin)
+        if origin is None:
+            raise SaveError(f"{ctx}: origin '{p.origin}' is not in the loaded content")
+        if p.step is not None and p.step not in origin.steps:
+            raise SaveError(f"{ctx}: step '{p.step}' is not in origin '{p.origin}'")
+    for effects in p.effects:
+        for stat, expr in effects.items():
+            if stat not in STATS:
+                raise SaveError(f"{ctx}: effect on unknown stat '{stat}' "
+                                f"(valid: {list(STATS)})")
+            if not isinstance(expr, str):
+                raise SaveError(f"{ctx}: effect '{stat}={expr!r}' must be a string "
+                                f"(use \"+2\", \"-1\", \"+1d4\")")
+            try:
+                roll_effect(expr, random.Random(0))   # the real parser is the validator
+            except ValueError:
+                raise SaveError(f"{ctx}: malformed effect '{stat}={expr}'")
+    return p
+
+
+def _restore_instance(aid: str, raw: dict, world: WorldState) -> AdventureInstance:
+    ctx = f"running adventure '{aid}'"
+    adventure = world.adventures.get(aid)
+    if adventure is None:
+        raise SaveError(f"{ctx}: not in the loaded content "
+                        f"(available: {sorted(world.adventures)})")
+    chapter = _str(raw, "current_chapter", ctx)
+    if chapter not in adventure.chapters:
+        raise SaveError(f"{ctx}: chapter '{chapter}' is not in the adventure "
+                        f"(available: {sorted(adventure.chapters)})")
+    inst = AdventureInstance(
+        adventure=adventure, current_chapter=chapter,
+        flags={str(f) for f in raw.get("flags", [])},
+        roster={str(n): str(home) for n, home in raw.get("roster", {}).items()},
+    )
+    rooms = set(inst.locations())
+    for mid, m in raw.get("monsters", {}).items():
+        mctx = f"{ctx} monster '{mid}'"
+        monster = MonsterInstance(
+            id=mid, name=_str(m, "name", mctx), hp=_int(m, "hp", mctx),
+            location=_str(m, "location", mctx), damage=_int(m, "damage", mctx),
+            hit_chance=_int(m, "hit_chance", mctx), loot_gold=_int(m, "loot_gold", mctx))
+        if monster.location not in rooms:
+            raise SaveError(f"{mctx}: stands in '{monster.location}', not a room of "
+                            f"chapter '{chapter}' ({sorted(rooms)})")
+        inst.monsters[mid] = monster
+    for node, home in inst.roster.items():
+        if home and home not in world.campaign.world.locations:
+            raise SaveError(f"{ctx}: roster sends '{node}' home to '{home}', "
+                            f"which is not a world room")
+    return inst
+
+
+def _restore_combat(loc: str, raw: dict, world: WorldState) -> CombatState:
+    ctx = f"combat at '{loc}'"
+    combat = CombatState(
+        location=_str(raw, "location", ctx), order=[str(c) for c in raw.get("order", [])],
+        current=_int(raw, "current", ctx), adventure=raw.get("adventure", ""),
+    )
+    if combat.location != loc:
+        # Everything looks a fight up by its dict key; a mismatch would make it
+        # unreachable to commands yet still ticked — an immortal combat.
+        raise SaveError(f"{ctx}: is filed under '{loc}' but says its location "
+                        f"is '{combat.location}'")
+    inst = world.running.get(combat.adventure)
+    if inst is None:
+        raise SaveError(f"{ctx}: belongs to adventure '{combat.adventure}', "
+                        f"which the save does not have running")
+    if combat.location not in inst.locations():
+        raise SaveError(f"{ctx}: room '{combat.location}' is not active in "
+                        f"chapter '{inst.current_chapter}'")
+    if not combat.order:
+        raise SaveError(f"{ctx}: has an empty turn order")
+    if not 0 <= combat.current < len(combat.order):
+        raise SaveError(f"{ctx}: turn index {combat.current} is outside its "
+                        f"order of {len(combat.order)}")
+    for cid in combat.order:
+        if cid not in world.characters and cid not in inst.monsters:
+            raise SaveError(f"{ctx}: combatant '{cid}' is neither a character "
+                            f"nor one of the adventure's creatures")
+    return combat
+
+
+def _validate_stock(world: WorldState) -> None:
+    known = set(world.campaign.shop.by_id()) if world.campaign.shop else set()
+    for item in world.shop_stock:
+        if item not in known:
+            raise SaveError(f"shop_stock: item '{item}' is not in the loaded content")
+
+
+# --- typed extraction helpers ------------------------------------------
+
+def _str(d: dict, key: str, ctx: str) -> str:
+    if key not in d:
+        raise SaveError(f"{ctx}: missing field '{key}'")
+    return str(d[key])
+
+
+def _int(d: dict, key: str, ctx: str) -> int:
+    if key not in d:
+        raise SaveError(f"{ctx}: missing field '{key}'")
+    return _as_int(d[key], f"{ctx} field '{key}'")
+
+
+def _as_int(value, what: str) -> int:
+    # bool is an int subclass; a save holding `true` for hp is corrupt, not 1.
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise SaveError(f"{what} must be an integer, got {value!r}")
+    return value
+
+
+# --- storage backends ---------------------------------------------------
+
+class Store:
+    """Where snapshots live. Interface + swappable backend, like `Transport`:
+    JSON on disk now, SQLite later, without the game logic noticing."""
+
+    def load(self) -> dict | None:
+        """The last saved snapshot, or None if there has never been one."""
+        raise NotImplementedError
+
+    def save(self, data: dict) -> None:
+        """Persist a snapshot, atomically: a crash mid-save must leave the
+        previous save intact, never a half-written file."""
+        raise NotImplementedError
+
+
+class JsonStore(Store):
+    """Atomic JSON snapshot on disk (write to a temp file + `os.replace`).
+
+    A single writer (the DM node) and a small structured state make this
+    enough for the alpha — and the file stays readable and hand-editable,
+    which the strict `restore` errors count on.
+    """
+
+    def __init__(self, path: str | Path) -> None:
+        self.path = Path(path)
+
+    def load(self) -> dict | None:
+        try:
+            text = self.path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return None
+        except OSError as e:
+            raise SaveError(f"cannot read save {self.path}: {e}")
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError as e:
+            raise SaveError(f"{self.path} is not valid JSON: {e}")
+
+    def save(self, data: dict) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_name(self.path.name + ".tmp")
+        with tmp.open("w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+            f.flush()
+            os.fsync(f.fileno())    # §7: a field node dies without warning; make it hit disk
+        os.replace(tmp, self.path)

@@ -14,14 +14,20 @@ import csv
 import threading
 import time
 from datetime import datetime
+from pathlib import Path
 
+# snr/rssi/hops are first-class columns, not free text in `detail`: they are
+# what post-playtest analysis actually filters on (the tx-power rule triggers
+# on RSSI, `calibrar` reasons per hop count), and a column can be plotted
+# straight from the CSV while a "snr=9.5 rssi=-28" string has to be parsed.
 FIELDS = ["ts_iso", "ts_mono", "event", "direction", "node", "channel",
-          "pki", "routing", "latency_s", "detail", "text"]
+          "pki", "routing", "latency_s", "snr", "rssi", "hops", "detail", "text"]
 
 
 class Telemetry:
     def __init__(self, path) -> None:
         self._lock = threading.Lock()
+        _rotate_if_schema_changed(path)
         self._f = open(path, "a", newline="", encoding="utf-8")
         self._w = csv.DictWriter(self._f, fieldnames=FIELDS, extrasaction="ignore")
         if self._f.tell() == 0:
@@ -29,12 +35,14 @@ class Telemetry:
             self._f.flush()
 
     def log(self, event: str, *, direction: str = "", node: str = "", channel="",
-            pki="", routing: str = "", latency_s="", detail: str = "", text: str = "") -> None:
+            pki="", routing: str = "", latency_s="", snr="", rssi="", hops="",
+            detail: str = "", text: str = "") -> None:
         row = {
             "ts_iso": datetime.now().isoformat(timespec="milliseconds"),
             "ts_mono": f"{time.monotonic():.3f}",
             "event": event, "direction": direction, "node": node, "channel": channel,
             "pki": pki, "routing": routing, "latency_s": latency_s,
+            "snr": snr, "rssi": rssi, "hops": hops,
             "detail": detail, "text": text,
         }
         with self._lock:
@@ -47,3 +55,20 @@ class Telemetry:
                 self._f.close()
             except Exception:
                 pass
+
+
+def _rotate_if_schema_changed(path) -> None:
+    """Move an existing CSV aside when its header no longer matches FIELDS.
+
+    We append across sessions, so after a schema change the old header would
+    silently mislabel every new row. The old file is kept (renamed `.old`),
+    never thrown away — it is playtest data.
+    """
+    p = Path(path)
+    try:
+        with p.open("r", encoding="utf-8", newline="") as f:
+            header = next(csv.reader(f), None)
+    except (OSError, UnicodeDecodeError):
+        return                        # no file (or unreadable): nothing to rotate
+    if header is not None and header != FIELDS:
+        p.replace(p.with_name(p.name + ".old"))

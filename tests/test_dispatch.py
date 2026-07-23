@@ -207,3 +207,52 @@ def test_channel_verb_by_dm_without_character_prompts_create():
     w = new_world()
     replies = handle_message(w, _msg("J9", "dm", None, "atacar goblin"))
     assert replies and "crear" in replies[0].text.lower()   # onboarding, not medium advice
+
+
+# --- blocklist: a blocked node simply does not exist to the engine -----
+
+def test_blocked_node_is_ignored_on_both_media():
+    w, _ = _world_with_char()
+    w.blocked.add("J1")
+    assert handle_message(w, _msg("J1", "channel", "plaza", "!mirar")) == []
+    assert handle_message(w, _msg("J1", "dm", None, "estado")) == []
+
+
+def test_blocked_node_cannot_even_start_creating():
+    """The gate sits before every flow — silence, and no state change: a reply
+    would hand a spammer an airtime amplifier."""
+    w = new_world()
+    w.blocked.add("J9")
+    assert handle_message(w, _msg("J9", "dm", None, "crear Malo")) == []
+    assert "J9" not in w.pending
+
+
+def test_blocking_one_node_leaves_the_rest_playing():
+    w, _ = _world_with_char()
+    w.blocked.add("J9")
+    replies = handle_message(w, _msg("J1", "dm", None, "estado"))
+    assert replies and replies[0].kind == "dm"
+
+
+# --- channel labels: the DM says which channel carries a room ----------
+
+def test_room_references_carry_their_channel_label():
+    w, _ = _world_with_char()
+    w.location_labels = {"plaza": "plaza"}
+    replies = handle_message(w, _msg("J1", "dm", None, "mirar"))
+    assert any("(plaza)" in r.text for r in replies)
+
+
+def test_go_options_name_the_channel_when_it_differs_from_the_room():
+    # A recycled slot: the room rides a channel still named after the room it
+    # was provisioned for, so the destination says which channel to open.
+    w, _ = _world_with_char()
+    w.location_labels = {"tienda": "entrada"}
+    replies = handle_message(w, _msg("J1", "dm", None, "ayuda ir"))
+    assert any("canal entrada" in r.text for r in replies)
+
+
+def test_without_labels_rooms_read_as_before():
+    w, _ = _world_with_char()
+    replies = handle_message(w, _msg("J1", "dm", None, "mirar"))
+    assert not any("(plaza)" in r.text for r in replies)   # sim/tests: no host, no labels

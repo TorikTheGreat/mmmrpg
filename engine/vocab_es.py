@@ -72,7 +72,7 @@ ASK_DESCRIPTION = "Por último, describe a {name} en una línea — qué lo muev
 CHOOSE_ORIGIN = "Elige tu origen:\n{options}"
 INVALID_CHOICE = "Elige un número de la lista."
 CHOICE_MADE = "{lore}  ({effects})"
-BORN_SUFFIX = "Naces en {location}."
+BORN_SUFFIX = "Llegas a {location}."
 BORN_PUBLIC = "{name} aparece."
 
 # --- Inventory & movement ---

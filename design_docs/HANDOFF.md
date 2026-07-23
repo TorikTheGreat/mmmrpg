@@ -1,0 +1,93 @@
+# Handoff — Fase 1 del alpha
+
+Documento de entrada para quien (persona o modelo) tome la implementación de la Fase 1.
+**Antes de escribir una línea de código: leé lo que está en "Qué leer", preguntá lo que no cuadre, y solo entonces empezá.**
+
+---
+
+## 1. Qué leer, en este orden
+
+1. **`design_docs/DESIGN.md` §15** — el plan de ejecución de la Fase 1 (Hitos 9–18). Es la especificación: cada hito trae objetivo, entregables y un **"listo cuando"** verificable.
+2. **`design_docs/DESIGN.md` §14** — el porqué de cada cosa del plan, ordenado por estado (implementado / comprometido a Fase 1 / después / horizonte largo). §15 dice *qué y cuándo*; §14 dice *por qué*.
+3. **`design_docs/DESIGN.md` §5, §6, §8, §12, §13** — arquitectura de interacción, estructura de canales, stack y frontera motor/contenido, modelo de datos, creación de personaje. Son los invariantes sobre los que se construye todo lo demás.
+4. **El código** — `engine/` (lógica pura), `transport/` (radio), `content/` (TOML), `tests/`.
+
+El resto de DESIGN.md es historia del PoC: útil como contexto, no como instrucción.
+
+---
+
+## 2. Estado real del repositorio (verificado, no de memoria)
+
+- **168 tests en verde.** `python -m pytest` *(actualizado al cerrar el Hito 9; era 138 al abrir la fase)*
+- **`python -m engine content/campaign.toml`** carga y valida el contenido.
+- El refactor **mundo persistente + aventuras instanciadas** está hecho y revisado (dos pasadas de code review).
+- **Hito 9 hecho:** persistencia (`engine/store.py`: snapshot JSON atómico, restore estricto validado contra contenido, turnos re-armados al cargar), blocklist (`blocklist.json` del host, chequeo en el motor), etiquetas de canal en referencias a sala, y «Llegas a…». Decisiones registradas en DESIGN §12 y §15.
+- **El campo `[campaign] id` es ahora obligatorio** en el TOML de campaña (los saves lo nombran).
+- **`README.md` tiene 2 líneas.**
+- **Densidad de documentación medida: 17.9%** (docstrings + comentarios sobre líneas totales de `.py`). El objetivo está en §4 de este documento.
+- El contenido de `content/` es un **esqueleto de schema**, escrito para ejercitar el loader. **No es la campaña.** Marco escribe la campaña.
+
+---
+
+## 3. Restricciones permanentes (no negociables, no las deduzcas de nuevo)
+
+- **Marco corre todo lo que toque git.** Nunca ejecutar `commit`, `push`, `checkout`, `merge` ni nada que mute el repo. Preparás el trabajo y le pasás los comandos.
+- **Código, comentarios, docstrings, mensajes de error de dev y logs en inglés.** El proyecto es open source. El contenido del juego (valores de los TOML) y el texto que ve el jugador son localizables; hoy en español.
+- **Nunca poner tráfico de juego en LongFast / canal 0.** Es el canal público de Meshtastic; sería spam a terceros.
+- **`mesh_channels.json` nunca se commitea** — contiene PSKs. Ya está en `.gitignore`; verificar con `git check-ignore` si se toca.
+- **No referenciar números de sección de DESIGN.md dentro del código.** El doc se reorganiza y las referencias se pudren. En el doc sí, en el código no.
+- **El tope de ~7 canales es diseño, no un bug.** Antes de "resolver" cualquier límite del medio, verificá si hay una mecánica apoyada encima. La escasez de canales sostiene la economía social entera (§14.2).
+
+---
+
+## 4. El mandato de legibilidad y documentación
+
+**La barra la puso Marco: Evennia** (motor MUD open source grande) **ronda el 40% de documentación en su code base, y ese es el nivel de transparencia y facilidad de entrada que queremos aquí.**
+
+- **Base actual: 17.9%.** No es una meta a alcanzar con relleno: el punto es que alguien que nunca vio el proyecto pueda entrar, entender por qué las cosas están donde están, y contribuir.
+- **Documentar el porqué, no el qué.** `# incrementa i` no cuenta. Lo que hace falta es lo que no se deduce del código: por qué el reenvío de DM se guía por el veredicto del firmware y no por timeout, por qué la presencia es la autorización, por qué el slot de settlement es por jugador.
+- **Refactor de legibilidad como entregable**, no como efecto secundario: el objetivo explícito es que el código se lea sin contexto previo. Si una función necesita un párrafo para explicarse, probablemente quiere partirse.
+- **Cuidado con dos formas de romper esto:** documentación que repite el código (ruido que envejece mal) y comentarios que describen una versión anterior del código (peor que no tener). Si el código cambia, el comentario cambia en el mismo commit.
+
+**Tres guías, entregables del Hito 17:**
+
+| Guía | Para quién | Idioma |
+|---|---|---|
+| **Diseño de campañas** | quien escribe contenido | inglés (ejemplos en español) |
+| **Del jugador** | quien juega | español (es texto player-facing, localizable) |
+| **De contribución** | quien toca el motor | inglés |
+
+*(La asignación de idiomas sale de la regla de §3; si Marco la quiere distinta, manda él.)*
+
+La guía de diseño de campañas es la más importante de las tres: la tesis del proyecto es que la frontera motor/contenido convierte un juego en una plataforma (§8), y sin esa guía la plataforma es teórica.
+
+---
+
+## 5. Cómo trabajar
+
+- **Un hito a la vez, en el orden de §15.** Las dependencias son reales: la persistencia va primero porque todo lo que viene después añade estado que debe sobrevivir a un reinicio, y retrofitear serialización sobre un modelo ya crecido cuesta mucho más.
+- **⛳ Parar en el checkpoint del Hito 10.** Ese hito congela el schema de interacción, y Marco escribe la campaña contra ese schema. Si cambia después, su trabajo se rompe. Presentar el schema y esperar su revisión antes de seguir.
+- **Pasada de code review al cerrar cada hito** — y **revisar también los arreglos**, no solo el código original. En este proyecto ya pasó dos veces seguidas que un fix introdujo un defecto nuevo que solo cazó la ronda siguiente. Arreglar y volver a revisar es el ciclo normal.
+- **Los tests se mantienen verdes.** Un test tautológico (que pasa pase lo que pase) es peor que ninguno; ya se coló uno y hubo que borrarlo.
+- **Todo lo que se decida se escribe en `DESIGN.md`**, en el momento de decidirlo. Ese doc es la fuente única de verdad y también alimenta las guías. Escribir la decisión y su porqué, no lo obvio.
+
+---
+
+## 6. Trampas conocidas (errores que ya se cometieron acá)
+
+- **No inventar un comando `unirse` ni ningún atajo para entrar a una aventura.** Hoy `admit()` no tiene quién lo llame y eso es **deliberado**: la entrada es un prólogo diegético definido por contenido (§14.2). Ese atajo ya fue propuesto y rechazado explícitamente.
+- **No rellenar los huecos de diseño inventando diseño.** Lo que falta, falta a propósito. Preguntar.
+- **No concluir antes de tener evidencia.** Varias veces en este proyecto una causa "obvia" resultó falsa y hubo que retractarla en el doc — la última, un bug de RF que en realidad era una variable sin definir. Si no se aisló, se dice que no se aisló.
+- **El contenido de `content/` no se pule.** Es andamiaje; Marco lo reemplaza.
+
+---
+
+## 7. Riesgo abierto de la fase
+
+**El techo de airtime con N jugadores.** Todo lo probado hasta hoy fue con 1–2 jugadores. El nodo-DM es un **único transmisor half-duplex** con un `send_gap` que serializa toda la salida: broadcasts de sala, DMs personales y unicasts de sigilo compiten por la misma banda. El límite de jugadores concurrentes es de **aire, no de CPU**, y **no sabemos dónde está**. Hay que medirlo en el Hito 16, antes del playtest abierto — no descubrirlo en vivo. Puede forzar decisiones de diseño (por ejemplo, un presupuesto explícito para el sigilo, que gasta N unicasts en lugar de 1 broadcast).
+
+---
+
+## 8. Lo primero que se espera de vos
+
+Leer lo de §1, y **volver con preguntas** — sobre el plan, sobre las decisiones que no se entiendan, sobre lo que parezca contradictorio o incompleto. Este documento y §15 están escritos para que se puedan cuestionar antes de ejecutarse, no después.
