@@ -28,7 +28,8 @@ from transport.telemetry import Telemetry
 from . import combat, dispatch, story
 from .errors import ContentError, SaveError
 from .loader import (
-    load_adventures, load_bestiary, load_campaign, load_origins, validate_content,
+    load_adventures, load_bestiary, load_campaign, load_npcs, load_origins,
+    load_quests, validate_content,
 )
 from .state import WorldState
 from .store import JsonStore, restore, snapshot
@@ -162,7 +163,9 @@ def main(argv: list[str] | None = None) -> int:
         origins = load_origins(content / "origins")
         bestiary = load_bestiary(content / "bestiary")
         adventures = load_adventures(content / "adventures", bestiary)
-        validate_content(campaign, adventures)
+        npcs = load_npcs(content / "npcs")
+        quests = load_quests(content / "quests")
+        validate_content(campaign, adventures, npcs, origins, quests)
     except ContentError as e:
         print(f"content error: {e}")
         return 1
@@ -171,12 +174,12 @@ def main(argv: list[str] | None = None) -> int:
     saved = store.load()
     try:
         if saved is not None:
-            world = restore(saved, campaign, origins, adventures, bestiary)
+            world = restore(saved, campaign, origins, adventures, bestiary, npcs, quests)
             print(f"restored save {store.path.name}: {len(world.characters)} characters, "
                   f"{len(world.running)} adventures running")
         else:
             world = WorldState.new(campaign, origins, adventures=adventures, bestiary=bestiary,
-                                   world_seed=0)
+                                   npcs=npcs, quests=quests, world_seed=0)
     except SaveError as e:
         print(f"save error: {e}\n(fix or remove {store.path} and relaunch)")
         return 1
@@ -238,7 +241,7 @@ def main(argv: list[str] | None = None) -> int:
                     store.save(snapshot(world))
                     time.sleep(REPLY_DELAY)   # let the sender's radio free up before we answer
                 send_and_track(replies)
-            timed = combat.tick(world, now) + story.advance_story(world)   # expiry/defeat
+            timed = combat.tick(world, now) + dispatch.aftermath(world)   # expiry/defeat/quests
             if timed:
                 store.save(snapshot(world))
             send_and_track(timed)

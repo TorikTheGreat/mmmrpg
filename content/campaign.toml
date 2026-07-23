@@ -35,6 +35,19 @@ name = "La Jarra Torcida"
 description = "Cerveza tibia y rumores calientes."
 
 # ---------------------------------------------------------------------
+#  NPCs del mundo — solo el placement; la definición (y su diálogo)
+#  vive en content/npcs/<id>.toml
+# ---------------------------------------------------------------------
+
+[[npcs]]
+npc = "tabernero"
+location = "taberna"
+
+[[npcs]]
+npc = "borin"
+location = "tienda"
+
+# ---------------------------------------------------------------------
 #  Valores de arranque del personaje (knobs de balance)
 # ---------------------------------------------------------------------
 

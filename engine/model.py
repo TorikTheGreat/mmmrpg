@@ -60,6 +60,11 @@ class Chapter:
     locations: list[str] = field(default_factory=list)
     paths: list[Edge] = field(default_factory=list)
     encounters: list[Encounter] = field(default_factory=list)
+    npcs: list["NpcPlacement"] = field(default_factory=list)
+    set_world_flags: list[str] = field(default_factory=list)
+    #  World flags raised when this chapter is entered — the event function
+    #  that lets an adventure's outcome mark the persistent world (a victory
+    #  chapter raising `cripta_limpiada` that quests and NPCs then read).
     terminal: bool = False
     return_to: str = ""
     #  On an ending, the world room this outcome drops its members into — so victory
@@ -139,6 +144,10 @@ class Adventure:
     key_phrase: str = ""              # -> this adventure's own readable PSK, so recycling
     #                                   the channel slots doesn't let past players listen in
     entry: list[str] = field(default_factory=list)   # conditions that open the hook (AND)
+    prologue: "Interaction | None" = None
+    #  The entry microadventure: a DM-guided interaction whose endings admit the
+    #  player (`enter`/`at`), deciding which room — which channel — they start
+    #  on. Optional: a hook may also admit directly from an NPC option.
     on_all_down: str = ""             # instance flag raised when every member present is down
     start_chapter: str = ""
     chapters: dict[str, Chapter] = field(default_factory=dict)
@@ -164,36 +173,141 @@ class Campaign:
     character_start: CharacterStart
     shop: Shop | None
     adventures: dict[str, Adventure] = field(default_factory=dict)
+    npcs: list["NpcPlacement"] = field(default_factory=list)   # who stands where in the world
     turn_limit: int = 120     # seconds a combat turn lasts before it expires
 
+    def item_ids(self) -> set[str]:
+        """Every item id that exists in this campaign. Today the shop is the
+        only item registry; when a dedicated registry lands, this method is
+        the single seam to repoint — the loader and the save validation both
+        resolve "does this item exist" through here."""
+        return set(self.shop.by_id()) if self.shop else set()
 
-# --- Character origins -------------------------------------------------
+
+# --- The interaction graph (one primitive, four uses) ------------------
+#
+# Character creation, the tutorial, an adventure's entry prologue and NPC
+# dialogue are all the same machine: a DM-guided decision graph defined by
+# content — prompt steps, options with conditions and effects, seeded rolls,
+# and endings that place the player somewhere. Building them separately would
+# mean four graph walkers with four schemas to reconcile later.
 
 @dataclass
-class OriginOption:
-    """A choice at an origin step. Applies `effects` (stat deltas) to the
-    character being built, appends `lore` to the backstory, and moves to
-    the `next` step — or ends creation when `next` is None."""
+class QuestObjective:
+    """One step of a sidequest: done when every condition holds (AND, the
+    shared DSL). Objectives complete in order — parallel goals are one
+    objective with several conditions."""
+    id: str
+    description: str
+    done_when: list[str] = field(default_factory=list)
+
+
+@dataclass
+class Quest:
+    """A sidequest: an ordered series of objectives a character works through.
+
+    Everything speaks flags: objectives *read* them (`done_when`), completion
+    *raises* them (`[complete]`) — so any event function the engine grows can
+    drive a quest, and a quest can drive anything that reads flags (an NPC, an
+    adventure hook, a settlement ladder). Progress is tracked per character;
+    a group quest is expressed by reading `world.*` flags, whose state is
+    shared by everyone.
+
+    `start_when`: optional conditions that start the quest automatically; the
+    other way in is an interaction option's `give_quest`. Both may be used.
+    """
+    id: str
+    name: str
+    description: str = ""
+    start_when: list[str] = field(default_factory=list)
+    objectives: list[QuestObjective] = field(default_factory=list)
+    # [complete] — what finishing grants, in the option-effect vocabulary:
+    complete_lore: str = ""
+    complete_effects: dict[str, str] = field(default_factory=dict)
+    complete_set_flags: list[str] = field(default_factory=list)
+    complete_clear_flags: list[str] = field(default_factory=list)
+    #  How a redemption quest actually redeems: finishing it can erase the
+    #  rep.* mark it existed to clean.
+    complete_set_world_flags: list[str] = field(default_factory=list)
+    complete_give_items: list[str] = field(default_factory=list)
+    complete_announce: str = ""    # optional public line on the character's channel
+
+
+@dataclass
+class InteractionOption:
+    """A choice at an interaction step.
+
+    `conditions` gate whether the option is *shown* (AND; the DSL is the story
+    graph's: `flag.<name>` reads the character's flags, `has.<item>` their
+    inventory; an unknown condition is false, so content may carry aspirational
+    gates — e.g. `faction.<id>` before factions exist — without breaking).
+
+    Picking it applies `effects` (stat deltas), raises `set_flags` on the
+    character, adds `give_items` to their inventory, shows `lore`, and moves to
+    the `next` step. An option with no `next` ends the interaction; `enter`/`at`
+    then place the player into an adventure **through its hook** (the engine
+    still checks the entry conditions — content cannot bypass the gate), and
+    `prologue` instead hands off to an adventure's entry prologue."""
     text: str
     lore: str = ""
     effects: dict[str, str] = field(default_factory=dict)  # stat -> "+2" / "+1d4"
+    conditions: list[str] = field(default_factory=list)
+    set_flags: list[str] = field(default_factory=list)
+    clear_flags: list[str] = field(default_factory=list)
+    #  Flags removed from the character — how a name gets cleaned: content
+    #  decides what act of contrition erases a rep.* mark.
+    set_world_flags: list[str] = field(default_factory=list)
+    give_items: list[str] = field(default_factory=list)
+    give_quest: str = ""   # start this sidequest for the character
+    announce: str = ""
+    #  A line broadcast on the character's current channel when the option is
+    #  picked — for the consequences the whole room should witness ("X rompió
+    #  su promesa"). Everything else about a dialogue stays private.
     next: str | None = None
+    enter: str = ""        # ending: adventure id to be admitted to (via its hook)
+    at: str = ""           # ...and the room to enter by — the prologue's real payoff:
+    #                        which of the adventure channels you start on
+    prologue: str = ""     # ending: start this adventure's entry prologue instead
 
 
 @dataclass
-class OriginStep:
-    """One prompt of an origin plus the options the player may pick."""
+class InteractionStep:
+    """One prompt of an interaction plus the options the player may pick."""
     id: str
     prompt: str
-    options: list[OriginOption] = field(default_factory=list)
+    options: list[InteractionOption] = field(default_factory=list)
+
+
+@dataclass
+class Interaction:
+    """A decision graph: entered at `start`, walked one choice per DM."""
+    start: str
+    steps: dict[str, InteractionStep] = field(default_factory=dict)
 
 
 @dataclass
 class Origin:
-    """A character origin: a small decision graph the player walks at
-    creation, entered at `start`, each choice shaping stats and backstory."""
+    """A character origin: an interaction walked at creation, each choice
+    shaping stats and backstory. The prototype the other uses generalize."""
     id: str
     name: str
     intro: str
-    start: str
-    steps: dict[str, OriginStep]
+    graph: Interaction
+
+
+@dataclass
+class Npc:
+    """What an NPC **is**: its identity and its dialogue graph. Like a monster,
+    the definition is separate from placement (`NpcPlacement`), so the same
+    character can stand in several rooms or several campaigns."""
+    id: str
+    name: str
+    description: str = ""
+    dialogue: Interaction = field(default_factory=lambda: Interaction(start=""))
+
+
+@dataclass
+class NpcPlacement:
+    """An NPC *standing* in a room — the Encounter pattern for people."""
+    npc: str
+    location: str

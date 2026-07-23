@@ -29,6 +29,8 @@ INVENTORY = "inventory"
 MOVE = "move"
 BUY = "buy"
 ATTACK = "attack"
+TALK = "talk"
+QUESTS = "quests"
 HELP = "help"
 
 # Expected route of a command (enforced later by the dispatcher).
@@ -55,6 +57,11 @@ VERBS: dict[str, VerbSpec] = {
     MOVE:      VerbSpec(ANY, min_args=1),
     BUY:       VerbSpec(DM, min_args=1),
     ATTACK:    VerbSpec(CHANNEL, min_args=1),
+    TALK:      VerbSpec(DM, min_args=1),
+    #  Talking is private on purpose: what an NPC tells you is YOURS to share,
+    #  hold back or lie about — the asymmetric information the diplomacy layer
+    #  runs on. A public `hablar` would broadcast every hook to the room.
+    QUESTS:    VerbSpec(DM),
     HELP:      VerbSpec(ANY),
 }
 

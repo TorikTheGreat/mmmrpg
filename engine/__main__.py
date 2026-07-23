@@ -12,9 +12,10 @@ from pathlib import Path
 
 from .errors import ContentError
 from .loader import (
-    load_adventures, load_bestiary, load_campaign, load_origins, validate_content,
+    load_adventures, load_bestiary, load_campaign, load_npcs, load_origins,
+    load_quests, validate_content,
 )
-from .model import Adventure, Campaign, Monster, Origin
+from .model import Adventure, Campaign, Monster, Npc, Origin
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -32,17 +33,20 @@ def main(argv: list[str] | None = None) -> int:
         origins = load_origins(content / "origins")
         bestiary = load_bestiary(content / "bestiary")
         adventures = load_adventures(content / "adventures", bestiary)
-        validate_content(campaign, adventures)
+        npcs = load_npcs(content / "npcs")
+        quests = load_quests(content / "quests")
+        validate_content(campaign, adventures, npcs, origins, quests)
     except ContentError as e:
         print(f"content error: {e}")
         return 1
 
-    _print_summary(campaign, origins, bestiary, adventures)
+    _print_summary(campaign, origins, bestiary, adventures, npcs, quests)
     return 0
 
 
 def _print_summary(c: Campaign, origins: dict[str, Origin], bestiary: dict[str, Monster],
-                   adventures: dict[str, Adventure]) -> None:
+                   adventures: dict[str, Adventure], npcs: dict[str, Npc],
+                   quests: dict) -> None:
     """Print a human-readable overview of the loaded content."""
     print(f"Campaign: {c.name}")
     if c.description:
@@ -83,9 +87,22 @@ def _print_summary(c: Campaign, origins: dict[str, Origin], bestiary: dict[str, 
                 cond = " ∧ ".join(p.conditions) or "?"
                 print(f"          → {p.to}   if {cond}")
 
+    print(f"\nNPCs ({len(npcs)}):")
+    placements = list(c.npcs) + [p for a in adventures.values()
+                                 for ch in a.chapters.values() for p in ch.npcs]
+    for nid, n in npcs.items():
+        where = ", ".join(p.location for p in placements if p.npc == nid) or "unplaced"
+        print(f"  - {n.name} ({nid}) — {len(n.dialogue.steps)} steps  · stands in: {where}")
+
+    print(f"\nQuests ({len(quests)}):")
+    for qid, q in quests.items():
+        auto = "  · auto-starts: " + " ∧ ".join(q.start_when) if q.start_when else ""
+        print(f"  - {q.name} ({qid}) — {len(q.objectives)} objectives{auto}")
+
     print(f"\nOrigins ({len(origins)}):")
     for oid, o in origins.items():
-        print(f"  - {o.name} ({oid}) — {len(o.steps)} steps, enters at '{o.start}'")
+        print(f"  - {o.name} ({oid}) — {len(o.graph.steps)} steps, "
+              f"enters at '{o.graph.start}'")
 
 
 if __name__ == "__main__":

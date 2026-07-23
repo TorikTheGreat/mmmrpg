@@ -27,11 +27,38 @@ on_all_down = "grupo_caido"
 name = "La cripta del goblin"
 description = "Húmeda, oscura, con olor a naipes marcados."
 
+[locations.tunel]
+name = "El túnel angosto"
+description = "Una grieta que huele a tierra mojada. Se oye al goblin al otro lado."
+
+# --- prólogo de entrada ---
+# La entrada ES una microaventura: el gancho (flag por contenido) abre el
+# prólogo, y la decisión del prólogo elige POR CUÁL de las dos salas/canales
+# entras — dos aproximaciones, no dos salas. Sin comando `unirse`.
+[prologue]
+start = "ladera"
+
+[prologue.steps.ladera]
+prompt = "La huella del ladrón sube la ladera y se parte: la boca abierta de la cripta, o una grieta angosta entre las rocas."
+
+  [[prologue.steps.ladera.options]]
+  text = "Entrar de frente por la boca de la cripta."
+  lore = "Bajas con paso firme. Que te oiga."
+  enter = "cripta_del_goblin"
+  at = "cripta"
+
+  [[prologue.steps.ladera.options]]
+  text = "Colarte por la grieta."
+  lore = "Te escurres entre la piedra. En un recoveco encuentras una poción olvidada."
+  give_items = ["pocion"]
+  enter = "cripta_del_goblin"
+  at = "tunel"
+
 # --- grafo ---
 [chapters.descenso]
 title = "Asalto a la cripta"
 description = "La boca de la ladera se traga la luz."
-locations = ["cripta"]
+locations = ["cripta", "tunel"]
 
   [[chapters.descenso.encounters]]
   monster = "goblin"
@@ -55,6 +82,7 @@ description = "El goblin cae. El pueblo respira. (Su mazo de cartas queda huérf
 terminal = true
 locations = []
 return_to = "plaza"        # salís por la puerta grande: la aventura decide el epílogo
+set_world_flags = ["cripta_limpiada"]   # la victoria marca el mundo persistente
 
 [chapters.derrota]
 title = "Derrota"

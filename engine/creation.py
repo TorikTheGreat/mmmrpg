@@ -6,12 +6,19 @@ last, so the backstory just built can inspire it). Each choice records its
 effects and lore; nothing is rolled until the end, when the effects are
 replayed from the character's seed — so the finished character is
 reproducible from the seed and the choices made.
+
+Origins ride the same interaction graph as NPC dialogue and prologues
+(`engine/interaction.py` holds the shared pieces); this module differs in one
+way only: there is no live character yet, so consequences are *recorded* on
+the pending draft and applied at finalize, instead of immediately.
 """
 
 from __future__ import annotations
 
-from . import render
+from . import quests, render
 from . import vocab_es as vocab
+from .interaction import parse_choice, present_step, visible_options
+from .render import format_effects
 from .model import Origin
 from .reply import Reply
 from .state import (
@@ -36,29 +43,32 @@ def advance_creation(world: WorldState, node: str, text: str) -> list[Reply]:
 
     if pending.stage == "choose_origin":
         order = _origin_order(world)
-        idx = _parse_choice(text, len(order))
+        idx = parse_choice(text, len(order))
         if idx is None:
             return [Reply("dm", node, vocab.INVALID_CHOICE)]
         origin = world.origins[order[idx]]
         pending.origin = origin.id
-        pending.step = origin.start
         pending.stage = "step"
-        return [Reply("dm", node, f"{origin.intro}\n{_present_step(origin, origin.start)}")]
+        return [Reply("dm", node, f"{origin.intro}\n{_stand_on(world, pending, origin, origin.graph.start)}")]
 
     if pending.stage == "step":
         origin = world.origins[pending.origin]
-        options = origin.steps[pending.step].options
-        idx = _parse_choice(text, len(options))
+        options = origin.graph.steps[pending.step].options
+        idx = parse_choice(text, len(pending.shown))
         if idx is None:
             return [Reply("dm", node, vocab.INVALID_CHOICE)]
 
-        option = options[idx]
+        option = options[pending.shown[idx]]
         pending.effects.append(option.effects)
         pending.backstory.append(option.lore)
-        confirm = vocab.CHOICE_MADE.format(lore=option.lore, effects=_format_effects(option.effects))
+        pending.flags += option.set_flags
+        pending.items += option.give_items
+        pending.world_flags += option.set_world_flags
+        if option.give_quest:
+            pending.quest_ids.append(option.give_quest)
+        confirm = vocab.CHOICE_MADE.format(lore=option.lore, effects=format_effects(option.effects))
         if option.next is not None:
-            pending.step = option.next
-            return [Reply("dm", node, f"{confirm}\n{_present_step(origin, option.next)}")]
+            return [Reply("dm", node, f"{confirm}\n{_stand_on(world, pending, origin, option.next)}")]
         # Backstory done -> ask for the free description last, so it can be
         # inspired by the events the player just chose.
         pending.stage = "describe"
@@ -67,6 +77,21 @@ def advance_creation(world: WorldState, node: str, text: str) -> list[Reply]:
     # pending.stage == "describe" (final refinement)
     pending.description = "" if text == "-" else text
     return _finalize(world, node, pending)
+
+
+def _stand_on(world: WorldState, pending: PendingCreation, origin: Origin,
+              step_id: str) -> str:
+    """Put the draft on a step and render its prompt.
+
+    Origins carry no conditions (the loader rejects them: there is no
+    character yet to evaluate against), so every option is always visible —
+    `shown` is kept anyway so creation and dialogue share one answer-mapping
+    mechanism, and the save schema stays uniform.
+    """
+    step = origin.graph.steps[step_id]
+    pending.step = step_id
+    pending.shown = visible_options(world, step, None)
+    return present_step(step, pending.shown)
 
 
 def _finalize(world: WorldState, node: str, pending: PendingCreation) -> list[Reply]:
@@ -81,8 +106,11 @@ def _finalize(world: WorldState, node: str, pending: PendingCreation) -> list[Re
     for effects in pending.effects:
         apply_effects(char, effects, rng)
     char.backstory = list(pending.backstory)
+    char.flags.update(pending.flags)
+    char.inventory.extend(pending.items)
     full_heal(char)   # max_hp may have changed; start at full
 
+    world.flags.update(pending.world_flags)
     world.forget(node)                   # a replaced character leaves any adventure roster behind
     char.location = world.spawn          # you are born into the world, never into an adventure
     world.characters[node] = char
@@ -92,6 +120,8 @@ def _finalize(world: WorldState, node: str, pending: PendingCreation) -> list[Re
         replies.append(Reply("channel", char.location, vocab.BORN_PUBLIC.format(name=char.name)))
     born = vocab.BORN_SUFFIX.format(location=render.loc_ref(world, char.location))
     replies.append(Reply("dm", node, f"{render.status_line(char)}\n{born}"))
+    for quest_id in pending.quest_ids:      # a starter quest arrives with the birth notice
+        replies += quests.grant(world, node, char, quest_id)
     return replies
 
 
@@ -105,23 +135,3 @@ def _origin_order(world: WorldState) -> list[str]:
 def _list_origins(world: WorldState) -> str:
     return "\n".join(f"{i}) {world.origins[oid].name}"
                      for i, oid in enumerate(_origin_order(world), start=1))
-
-
-def _present_step(origin: Origin, step_id: str) -> str:
-    step = origin.steps[step_id]
-    opts = "\n".join(f"{i}) {o.text}" for i, o in enumerate(step.options, start=1))
-    return f"{step.prompt}\n{opts}"
-
-
-def _parse_choice(text: str, count: int) -> int | None:
-    """Parse a 1-based menu choice into a 0-based index, or None if invalid."""
-    tokens = text.split()
-    if not tokens or not tokens[0].isdecimal():   # isdecimal(): exactly what int() accepts
-        return None
-    n = int(tokens[0])
-    return n - 1 if 1 <= n <= count else None
-
-
-def _format_effects(effects: dict) -> str:
-    return ", ".join(f"{vocab.STAT_LABELS.get(stat, stat)} {expr}"
-                     for stat, expr in effects.items())

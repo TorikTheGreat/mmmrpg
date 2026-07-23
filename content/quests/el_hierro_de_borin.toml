@@ -1,0 +1,28 @@
+# =====================================================================
+#  Quest "grupal": sus objetivos leen flags de MUNDO, que son compartidos
+#  — todos los que la llevan avanzan juntos cuando la aventura avanza.
+#  (El progreso se sigue por personaje; lo grupal es el estado que leen.)
+#  Los dos flags los gira la aventura la_bodega_del_cuervo al alcanzar
+#  sus capítulos — la función-evento «capítulo alcanzado».
+# =====================================================================
+
+[quest]
+id = "el_hierro_de_borin"
+name = "El hierro de Borin"
+description = "Recupera el hierro que la banda del Cuervo le robó a Borin."
+
+[[objectives]]
+id = "dar_con_la_banda"
+description = "Da con la banda y ábrete paso hasta su guarida."
+done_when = ["world.la_banda_sabe_de_ti"]
+
+[[objectives]]
+id = "recuperar_el_hierro"
+description = "Recupera el hierro."
+done_when = ["world.hierro_recuperado"]
+
+[complete]
+lore = "Borin revisa la carretilla dos veces y por primera vez en semanas se le destensa la cara. «Lo dicho: aquí no pagas más.»"
+effects = { gold = "+25" }
+set_flags = ["rep.heroe_del_pueblo"]
+announce = "Borin sale de la tienda gritando: «¡Volvió mi hierro! ¡Esta vez sí que hay héroe!»"

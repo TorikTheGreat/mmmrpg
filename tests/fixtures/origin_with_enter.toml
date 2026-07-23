@@ -1,0 +1,13 @@
+# An origin whose ending tries to admit into an adventure — must be rejected:
+# creation always ends at the world's spawn, so the field would be silently dead.
+[origin]
+id = "colado"
+name = "Colado"
+start = "unico"
+
+[steps.unico]
+prompt = "¿Cómo llegaste aquí?"
+
+  [[steps.unico.options]]
+  text = "Colándome."
+  enter = "cripta_del_goblin"

@@ -1,0 +1,111 @@
+# =====================================================================
+#  Aventura demo #2 — ejercita lo que la cripta no ejercita:
+#    - DOS capítulos jugables -> transición y reciclaje de los 2 canales
+#    - NPC colocado DENTRO de la aventura (Tolo, capítulo 2)
+#    - prólogo con botín en una puerta (give_items en un final `enter`)
+#    - AMBOS finales marcan el mundo (set_world_flags): victoria Y derrota
+#      dejan huella persistente — la historia overarching emergente
+#    - el arco de reputación arranca aquí (opción de Tolo -> rep.desalmado)
+# =====================================================================
+
+[adventure]
+id = "la_bodega_del_cuervo"
+title = "La bodega del Cuervo"
+description = "El hierro de Borin acabó en la bodega de una banda con nombre de pájaro."
+key_phrase = "bodegaDelCuervo"
+start_chapter = "el_patio"
+entry = ["flag.acepte_el_encargo"]     # lo gira aceptar el encargo de Borin
+on_all_down = "grupo_caido"
+
+# --- salas propias ---
+[locations.patio]
+name = "El patio trasero"
+description = "Cajas apiladas y un perro que no ladra. Mala señal."
+
+[locations.bodega]
+name = "La bodega"
+description = "Huele a vino agrio y a metal. El hierro tiene que andar cerca."
+
+[locations.guarida]
+name = "La guarida del Cuervo"
+description = "Un sótano con pretensiones de trono."
+
+# --- prólogo: dos entradas, una con premio ---
+[prologue]
+start = "acercarse"
+
+[prologue.steps.acercarse]
+prompt = "La bodega tiene dos entradas: el portón del patio, vigilado, o una reja suelta que da directo adentro."
+
+  [[prologue.steps.acercarse.options]]
+  text = "Entrar por el portón, de frente."
+  lore = "Que el perro ladre si quiere."
+  enter = "la_bodega_del_cuervo"
+  at = "patio"
+
+  [[prologue.steps.acercarse.options]]
+  text = "Forzar la reja suelta."
+  lore = "La reja cede sin ruido. Adentro, alguien dejó una poción a medio esconder."
+  give_items = ["pocion"]
+  enter = "la_bodega_del_cuervo"
+  at = "bodega"
+
+# --- capítulo 1: el patio ---
+[chapters.el_patio]
+title = "El patio del alambique"
+description = "Entre cajas y toneles, un bandido monta guardia."
+locations = ["patio", "bodega"]
+
+  [[chapters.el_patio.encounters]]
+  monster = "bandido"
+  location = "patio"
+  on_death = "guardia_caido"
+
+  [[chapters.el_patio.paths]]
+  to = "la_guarida"
+  conditions = ["flag.guardia_caido"]
+
+  [[chapters.el_patio.paths]]
+  to = "derrota"
+  conditions = ["flag.grupo_caido"]
+
+# --- capítulo 2: la guarida (los 2 canales se reciclan aquí) ---
+[chapters.la_guarida]
+title = "La guarida"
+description = "Bajo la bodega, el Cuervo cuenta lo que no es suyo."
+locations = ["guarida"]
+set_world_flags = ["la_banda_sabe_de_ti"]   # llegar hasta aquí ya deja huella
+
+  [[chapters.la_guarida.encounters]]
+  monster = "cuervo"
+  location = "guarida"
+  on_death = "cuervo_caido"
+
+  [[chapters.la_guarida.npcs]]
+  npc = "prisionero"
+  location = "guarida"
+
+  [[chapters.la_guarida.paths]]
+  to = "victoria"
+  conditions = ["flag.cuervo_caido"]
+
+  [[chapters.la_guarida.paths]]
+  to = "derrota"
+  conditions = ["flag.grupo_caido"]
+
+# --- finales: los dos marcan el mundo ---
+[chapters.victoria]
+title = "El hierro vuelve a casa"
+description = "La banda se dispersa. El hierro de Borin vuelve al pueblo en carretilla."
+terminal = true
+locations = []
+return_to = "plaza"
+set_world_flags = ["hierro_recuperado"]
+
+[chapters.derrota]
+title = "La banda se envalentona"
+description = "Despiertas en la taberna, magullado. El Cuervo sigue contando lo ajeno."
+terminal = true
+locations = []
+return_to = "taberna"
+set_world_flags = ["la_banda_se_envalentona"]

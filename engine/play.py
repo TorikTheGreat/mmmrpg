@@ -19,7 +19,8 @@ from transport.sim import SimTransport, format_incoming, format_outgoing, parse_
 from . import combat, dispatch, story
 from .errors import ContentError
 from .loader import (
-    load_adventures, load_bestiary, load_campaign, load_origins, validate_content,
+    load_adventures, load_bestiary, load_campaign, load_npcs, load_origins,
+    load_quests, validate_content,
 )
 from .state import WorldState
 
@@ -41,12 +42,15 @@ def main(argv: list[str] | None = None) -> int:
         campaign = load_campaign(path)
         bestiary = load_bestiary(path.parent / "bestiary")
         adventures = load_adventures(path.parent / "adventures", bestiary)
-        validate_content(campaign, adventures)
         origins = load_origins(path.parent / "origins")
+        npcs = load_npcs(path.parent / "npcs")
+        quests = load_quests(path.parent / "quests")
+        validate_content(campaign, adventures, npcs, origins, quests)
     except ContentError as e:
         print(f"content error: {e}")
         return 1
-    _repl(WorldState.new(campaign, origins, adventures=adventures, bestiary=bestiary),
+    _repl(WorldState.new(campaign, origins, adventures=adventures, bestiary=bestiary,
+                         npcs=npcs, quests=quests),
           SimTransport())
     return 0
 
@@ -67,7 +71,7 @@ def _repl(world: WorldState, transport: SimTransport) -> None:
         # Advance the turn machine for the real time elapsed since the last input
         # (in a headless deployment a background loop would call this on a timer).
         dispatch.send(transport, combat.tick(world, now))
-        dispatch.send(transport, story.advance_story(world))   # e.g. a defeat on expiry
+        dispatch.send(transport, dispatch.aftermath(world))   # e.g. a defeat on expiry
 
         tag, *rest = parse_line(line, dm_node=transport.dm_node)
         if tag == "player":

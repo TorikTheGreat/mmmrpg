@@ -1,0 +1,16 @@
+# An origin option with conditions — must be rejected: during creation there
+# is no character yet to evaluate them against, so the option could never show.
+[origin]
+id = "condicionado"
+name = "Condicionado"
+start = "unico"
+
+[steps.unico]
+prompt = "¿Quién eras?"
+
+  [[steps.unico.options]]
+  text = "Un espadachín."
+  conditions = ["has.espada_corta"]
+
+  [[steps.unico.options]]
+  text = "Nadie."

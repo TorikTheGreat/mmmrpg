@@ -1,0 +1,164 @@
+"""The demo campaign, played end to end by two simulated players.
+
+This is the living harness the milestones feed: every mechanic the engine has
+should appear in this run — creation, NPC dialogue, quests (given, automatic,
+group-via-world-flags), the diegetic entry with two doors, multi-chapter
+adventure with channel recycling, an in-adventure NPC, the reputation arc
+(mark, public announce, redemption), combat with the turn machine, and a
+mid-run save/restore. When a new mechanic lands (factions, channels, stealth),
+it gets a beat here.
+"""
+
+import json
+
+from engine.dispatch import handle_message
+from engine.store import restore, snapshot
+from helpers import new_world, with_char
+from transport.base import Message
+
+
+def _dm(w, node, text, now=0.0):
+    return handle_message(w, Message(node, "dm", None, "DM", text), now)
+
+
+def _ch(w, node, channel, text, now=0.0):
+    return handle_message(w, Message(node, "channel", channel, None, text), now)
+
+
+def _texts(replies):
+    return "\n".join(r.text for r in replies)
+
+
+def _kill(w, nodes, channel, target, deadline=200):
+    """Take turns attacking on the channel until the target falls. Whoever's
+    turn it isn't just gets «no es tu turno» — like a real party would."""
+    for now in range(deadline):
+        for node in nodes:
+            replies = _ch(w, node, channel, f"!atacar {target}", float(now))
+            inst = w.running.get("la_bodega_del_cuervo")
+            if inst is None or target not in inst.monsters or not inst.monsters[target].alive:
+                return replies
+    raise AssertionError(f"{target} never died")
+
+
+def test_the_demo_campaign_end_to_end():
+    w = new_world(with_origins=True, world_seed=11)
+
+    # --- two players arrive: one walks the full creation, one is seeded ---
+    _dm(w, "J1", "crear Ana")
+    _dm(w, "J1", "1")                       # origin
+    while "J1" in w.pending and w.pending["J1"].stage == "step":
+        _dm(w, "J1", "1")
+    _dm(w, "J1", "Vino a saldar una deuda que no es suya.")
+    ana = w.characters["J1"]
+    assert ana.location == w.spawn
+    with_char(w, "J2", name="Bruno", location="plaza")
+    bruno = w.characters["J2"]
+    ana.attack = bruno.attack = 6           # a party that can actually win
+    ana.hit_chance = bruno.hit_chance = 95
+    ana.hp = ana.max_hp = bruno.hp = bruno.max_hp = 40
+
+    # --- the errand: Borin gives the quest and the key, then the doors ---
+    for node in ("J1", "J2"):
+        _dm(w, node, "ir tienda")
+        _dm(w, node, "hablar borin")
+        _dm(w, node, "1")                   # ask about the robbery
+        _dm(w, node, "1")                   # accept -> flag + quest
+        assert "el_hierro_de_borin" in w.characters[node].quests
+    _dm(w, "J1", "1")                       # leave now -> prologue
+    _dm(w, "J1", "1")                       # the front gate
+    assert ana.location == "patio"
+    _dm(w, "J2", "1")                       # J2 takes the loose grate instead
+    replies = _dm(w, "J2", "2")
+    assert bruno.location == "bodega"
+    assert "pocion" in bruno.inventory      # the sneaky door's little edge
+    roster = w.running["la_bodega_del_cuervo"].roster
+    assert roster["J1"].door == "patio" and roster["J2"].door == "bodega"
+    assert roster["J1"].home == "tienda"    # the world room they left from
+
+    # --- chapter 1: the guard falls, the party regroups below ---
+    _kill(w, ["J1"], "patio", "bandido")
+    inst = w.running["la_bodega_del_cuervo"]
+    assert inst.current_chapter == "la_guarida"
+    assert ana.location == bruno.location == "guarida"   # both relocated
+    assert "la_banda_sabe_de_ti" in w.flags              # the chapter marked the world
+    # ...which advanced the GROUP quest for both, through shared world state:
+    assert w.characters["J1"].quests["el_hierro_de_borin"].objective == 1
+    assert w.characters["J2"].quests["el_hierro_de_borin"].objective == 1
+
+    # --- mid-adventure restart: nothing is lost ---
+    w2 = restore(json.loads(json.dumps(snapshot(w))), w.campaign, w.origins,
+                 w.adventures, w.bestiary, w.npcs, w.quests)
+    assert w2.running["la_bodega_del_cuervo"].current_chapter == "la_guarida"
+    assert w2.characters["J2"].quests["el_hierro_de_borin"].objective == 1
+    w = w2
+    ana, bruno = w.characters["J1"], w.characters["J2"]
+
+    # --- the moral beat: Ana frees Tolo; Bruno leaves him — publicly ---
+    _dm(w, "J1", "hablar prisionero")
+    _dm(w, "J1", "1")
+    assert "liberaste_a_tolo" in ana.flags
+    _dm(w, "J2", "hablar prisionero")
+    replies = _dm(w, "J2", "2")
+    assert "rep.desalmado" in bruno.flags
+    assert any(r.kind == "channel" and r.target == "guarida" and "Tolo" in r.text
+               for r in replies)                          # the room witnessed it
+    assert "limpiar_tu_nombre" in bruno.quests            # the redemption quest auto-started
+
+    # --- chapter 2: the boss falls; both quests complete on the world flag ---
+    replies = _kill(w, ["J1", "J2"], "guarida", "cuervo")
+    assert "la_bodega_del_cuervo" not in w.running        # victory tore it down
+    assert "hierro_recuperado" in w.flags
+    assert ana.location == "plaza" and bruno.location == "plaza"
+    assert w.characters["J1"].quests["el_hierro_de_borin"].done
+    assert w.characters["J2"].quests["el_hierro_de_borin"].done
+    assert "rep.heroe_del_pueblo" in ana.flags
+    assert any("héroe" in r.text for r in replies if r.kind == "channel")
+
+    # --- the world remembers: Borin's dialogue changed ---
+    _dm(w, "J1", "ir tienda")
+    replies = _dm(w, "J1", "hablar borin")
+    assert "aprendiz" in _texts(replies).lower()          # world.* condition now shows it
+
+    # --- redemption: Bruno pays his penance and the mark is erased ---
+    _dm(w, "J2", "ir taberna")
+    _dm(w, "J2", "hablar tabernero")
+    shown = w.pending["J2"].shown
+    step = w.npcs["tabernero"].dialogue.steps["saludo"]
+    penance = next(i for i in shown if step.options[i].text.startswith("Pagar una ronda"))
+    replies = _dm(w, "J2", str(shown.index(penance) + 1))
+    assert bruno.quests["limpiar_tu_nombre"].done
+    assert "rep.desalmado" not in bruno.flags             # clean again
+    assert "vuelven a mirarte" in _texts(replies)
+
+
+def test_defeat_also_marks_the_world():
+    """Both endings leave a trace — the emergent overarching story."""
+    w = new_world()
+    with_char(w, "J1", location="tienda", hit_chance=0)   # doomed: never hits
+    w.characters["J1"].hp = 1
+    _dm(w, "J1", "hablar borin")
+    _dm(w, "J1", "1")
+    _dm(w, "J1", "1")
+    _dm(w, "J1", "1")
+    _dm(w, "J1", "1")                                     # front gate, hp 1
+    _ch(w, "J1", "patio", "!atacar bandido")              # the guard answers...
+    assert not w.characters["J1"].alive
+    assert "la_bodega_del_cuervo" not in w.running
+    assert "la_banda_se_envalentona" in w.flags
+
+
+def test_every_chapter_fits_the_channel_budget():
+    """A guard for ALL content, present and future: no chapter may declare more
+    rooms than there are adventure channel slots, and the world must fit its
+    pool — a room past the budget broadcasts into the void (transport drops
+    it). This is the test that will catch the alpha campaign too."""
+    from transport.channels import ADVENTURE_CHANNELS, WORLD_CHANNELS
+
+    w = new_world()
+    assert len(w.world_locations) <= len(WORLD_CHANNELS)
+    for aid, adventure in w.adventures.items():
+        for cid, chapter in adventure.chapters.items():
+            assert len(chapter.locations) <= len(ADVENTURE_CHANNELS), \
+                f"adventure '{aid}' chapter '{cid}' declares {len(chapter.locations)} " \
+                f"rooms but only {len(ADVENTURE_CHANNELS)} adventure channels exist"

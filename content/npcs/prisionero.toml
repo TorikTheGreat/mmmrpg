@@ -1,0 +1,26 @@
+# =====================================================================
+#  NPC dentro de una aventura (placement en [chapters.la_guarida.npcs]).
+#  El dilema moral que arranca el arco de reputación: la opción cruel
+#  marca rep.desalmado Y lo anuncia a la sala (announce) — el resto del
+#  arco lo llevan la quest de auto-inicio `limpiar_tu_nombre` y Roque.
+# =====================================================================
+
+[npc]
+id = "prisionero"
+name = "Tolo, el aprendiz"
+description = "Atado a un barril. El aprendiz de Borin, más asustado que herido."
+start = "atado"
+
+[steps.atado]
+prompt = "«¡Sácame de aquí antes de que vuelva el Cuervo! Sé dónde esconden el hierro.»"
+
+  [[steps.atado.options]]
+  text = "Cortarle las cuerdas."
+  lore = "Tolo se frota las muñecas. «Detrás del trono, bajo la lona. Te debo una.»"
+  set_flags = ["liberaste_a_tolo"]
+
+  [[steps.atado.options]]
+  text = "Dejarlo atado — un testigo menos."
+  lore = "Tolo te mira sin entender. Luego entiende."
+  set_flags = ["rep.desalmado"]
+  announce = "Un grito ahogado corta el aire: alguien dejó a Tolo atado a su suerte."

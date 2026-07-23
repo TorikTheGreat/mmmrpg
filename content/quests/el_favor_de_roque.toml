@@ -1,0 +1,40 @@
+# =====================================================================
+#  Sidequest: esqueleto de schema — Marco lo reemplaza.
+#
+#  Todo habla en flags (funciones-evento -> flags -> objetivos):
+#    - `has.*`    lo gira el inventario (comprar, give_items)
+#    - `world.*`  lo gira un capítulo alcanzado (set_world_flags) o una opción
+#    - `flag.*`   lo gira cualquier opción de interacción
+#  Los objetivos se cumplen EN ORDEN; el [complete] usa el mismo vocabulario
+#  de efectos que las opciones. Este ejercita: entrega por NPC (give_quest),
+#  objetivo por inventario, objetivo por flag de mundo (girado por la
+#  victoria de la aventura), recompensa con oro y marca de reputación
+#  anunciada públicamente.
+# =====================================================================
+
+# OJO (hueco conocido, DESIGN §15 Hito 11): los flags de mundo son pegajosos.
+# Con la cripta ya limpia, cualquier personaje nuevo que tome esta quest y
+# compre la espada la completa AL INSTANTE (recompensa + anuncio de nuevo).
+# La campaña real debe cerrar esa puerta en contenido: p.ej. que el objetivo 1
+# sea un flag que solo se gana una vez, no un objeto comprable.
+
+[quest]
+id = "el_favor_de_roque"
+name = "El favor de Roque"
+description = "Roque quiere que alguien baje a la cripta y vuelva entero."
+
+[[objectives]]
+id = "armarse"
+description = "Consigue un arma decente (la espada de Borin, por ejemplo)."
+done_when = ["has.espada_corta"]
+
+[[objectives]]
+id = "limpiar_la_cripta"
+description = "Acaba con lo que vive en la cripta."
+done_when = ["world.cripta_limpiada"]
+
+[complete]
+lore = "Roque te sirve una jarra sin cobrar. «Sabía que no eras puro cuento.»"
+effects = { gold = "+10" }
+set_flags = ["rep.heroe_del_pueblo"]
+announce = "Roque alza la voz: «¡Una ronda por quien limpió la cripta!»"

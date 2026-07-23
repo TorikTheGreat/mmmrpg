@@ -16,3 +16,21 @@ damage = 3
 hit_chance = 75
 loot_gold = 7
 description = "Una pequeña y fea criatura. Acostumbra hacer trampa en juegos de cartas."
+
+[[monsters]]
+id = "bandido"
+name = "Bandido del Cuervo"
+hp = 8
+damage = 2
+hit_chance = 70
+loot_gold = 4
+description = "Pañuelo negro, cuchillo corto, pocas pulgas."
+
+[[monsters]]
+id = "cuervo"
+name = "El Cuervo"
+hp = 16
+damage = 4
+hit_chance = 80
+loot_gold = 15
+description = "El jefe de la banda. Colecciona cosas que no son suyas."

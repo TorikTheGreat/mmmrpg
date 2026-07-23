@@ -14,8 +14,9 @@ from pathlib import Path
 
 from .errors import ContentError
 from .model import (
-    STATS, Adventure, Campaign, Chapter, CharacterStart, Edge, Encounter, Location,
-    Monster, Origin, OriginOption, OriginStep, Shop, ShopItem, World,
+    STATS, Adventure, Campaign, Chapter, CharacterStart, Edge, Encounter, Interaction,
+    InteractionOption, InteractionStep, Location, Monster, Npc, NpcPlacement, Origin,
+    Quest, QuestObjective, Shop, ShopItem, World,
 )
 
 # Effect grammar: "<sign><value>", value is an integer or an NdM die.
@@ -57,6 +58,45 @@ def _require_int(d: dict, key: str, ctx: str) -> int:
     return _as_int(_require(d, key, ctx), key, ctx)
 
 
+def _str_list(d: dict, key: str, ctx: str) -> list[str]:
+    """`d[key]` as a list of strings ([] when absent).
+
+    A bare string is refused, not iterated: `done_when = "has.espada"` (the
+    natural forgot-the-brackets mistake) would otherwise explode into
+    per-character conditions — each an unknown verb, each silently false —
+    and the field would be dead with no diagnostics anywhere.
+    """
+    value = d.get(key, [])
+    if not isinstance(value, list):
+        raise ContentError(f"{ctx}: field '{key}' must be a list, got {value!r}")
+    return [str(v) for v in value]
+
+
+def _load_dir(directory, parse_file: Callable[[Path], dict], what: str) -> dict:
+    """Load and merge every `*.toml` in a directory.
+
+    `parse_file` returns the file's contributions as an id-keyed dict (one
+    bundle for adventures/origins/NPCs, many creatures for a bestiary file);
+    an id appearing twice across files is a content error. One loop for every
+    content directory, so they can never drift apart — and the next content
+    type (the planned item registry) is a one-liner."""
+    d = Path(directory)
+    out: dict = {}
+    if not d.is_dir():
+        return out
+    for f in sorted(d.glob("*.toml")):
+        for iid, item in parse_file(f).items():
+            if iid in out:
+                raise ContentError(f"duplicate {what} id '{iid}' in {f}")
+            out[iid] = item
+    return out
+
+
+def _keyed(item) -> dict:
+    """A single loaded bundle as the id-keyed dict `_load_dir` merges."""
+    return {item.id: item}
+
+
 def _reachable(start: str, successors: Callable[[str], list[str]]) -> set[str]:
     """Nodes reachable from `start`; `successors(node)` yields its out-neighbors."""
     seen: set[str] = set()
@@ -95,6 +135,101 @@ def _monsters_from(raw: dict, ctx: str) -> dict[str, Monster]:
             description=m.get("description", ""),
         )
     return out
+
+
+# --- The interaction graph (shared by origins, NPCs and prologues) -----
+
+def _interaction_from(steps_raw: dict, start: str, ctx: str) -> Interaction:
+    """Parse a `[steps.*]` table into an Interaction graph."""
+    steps: dict[str, InteractionStep] = {}
+    for sid, s in steps_raw.items():
+        options = [
+            InteractionOption(
+                text=_require(opt, "text", f"{ctx} [steps.{sid}] option"),
+                lore=opt.get("lore", ""),
+                effects=dict(opt.get("effects", {})),
+                conditions=_str_list(opt, "conditions", f"{ctx} [steps.{sid}]"),
+                set_flags=_str_list(opt, "set_flags", f"{ctx} [steps.{sid}]"),
+                clear_flags=_str_list(opt, "clear_flags", f"{ctx} [steps.{sid}]"),
+                set_world_flags=_str_list(opt, "set_world_flags", f"{ctx} [steps.{sid}]"),
+                give_items=_str_list(opt, "give_items", f"{ctx} [steps.{sid}]"),
+                give_quest=opt.get("give_quest", ""),
+                announce=opt.get("announce", ""),
+                next=opt.get("next"),
+                enter=opt.get("enter", ""), at=opt.get("at", ""),
+                prologue=opt.get("prologue", ""),
+            )
+            for opt in s.get("options", [])
+        ]
+        steps[sid] = InteractionStep(id=sid, prompt=s.get("prompt", ""), options=options)
+    return Interaction(start=start, steps=steps)
+
+
+def _validate_interaction(inter: Interaction, ctx: str) -> None:
+    """Check an interaction graph: the start step exists, every option's `next`
+    resolves, effects are well-formed, ending fields are consistent, every step
+    is reachable, and at least one *ending* is reachable (a graph with none
+    would trap the player in the flow forever)."""
+    if inter.start not in inter.steps:
+        raise ContentError(
+            f"{ctx}: start '{inter.start}' is not a step (available: {sorted(inter.steps)})")
+
+    for sid, st in inter.steps.items():
+        if not st.options:
+            raise ContentError(f"{ctx} [steps.{sid}]: has no options")
+        for opt in st.options:
+            if opt.next is not None and opt.next not in inter.steps:
+                raise ContentError(
+                    f"{ctx} [steps.{sid}]: option jumps to '{opt.next}', which does not exist")
+            if opt.next is not None and (opt.enter or opt.prologue or opt.at):
+                raise ContentError(
+                    f"{ctx} [steps.{sid}]: option has `next` and an ending "
+                    f"(enter/at/prologue) — it must either continue or end")
+            if opt.enter and opt.prologue:
+                raise ContentError(
+                    f"{ctx} [steps.{sid}]: option has both `enter` and `prologue`; "
+                    f"pick one ending")
+            if opt.prologue and (opt.give_items or opt.effects):
+                # Chaining only *starts* the prologue — entry is not assured
+                # (the player may walk out and re-chain), so a grant here would
+                # be collectible again and again. `enter` endings are safe: the
+                # engine grants only after the door is known to open.
+                raise ContentError(
+                    f"{ctx} [steps.{sid}]: a `prologue` option cannot carry "
+                    f"give_items/effects — put the reward inside the prologue, "
+                    f"on its `enter` endings")
+            if opt.at and not opt.enter:
+                raise ContentError(
+                    f"{ctx} [steps.{sid}]: option has `at` without `enter` — "
+                    f"`at` chooses the room of the adventure being entered")
+            for stat, e in opt.effects.items():
+                if stat not in STATS:
+                    raise ContentError(
+                        f"{ctx} [steps.{sid}]: effect on unknown stat '{stat}' "
+                        f"(valid: {list(STATS)})")
+                if not _EFFECT_RE.match(str(e)):
+                    raise ContentError(
+                        f"{ctx} [steps.{sid}]: malformed effect '{stat}={e}' "
+                        f"(use +2, -1, +1d4)")
+
+    reachable = _reachable(
+        inter.start, lambda n: [o.next for o in inter.steps[n].options if o.next])
+    orphans = sorted(set(inter.steps) - reachable)
+    if orphans:
+        raise ContentError(f"{ctx}: steps unreachable from '{inter.start}': {orphans}")
+    if not any(o.next is None for sid in reachable for o in inter.steps[sid].options):
+        raise ContentError(
+            f"{ctx}: no reachable ending (every option has `next`) — "
+            f"the player could never leave this interaction")
+
+
+def _placements_from(raw: dict, ctx: str) -> list[NpcPlacement]:
+    """Parse a `[[npcs]]` placement list (who stands where)."""
+    return [
+        NpcPlacement(npc=_require(p, "npc", f"{ctx} [[npcs]]"),
+                     location=_require(p, "location", f"{ctx} [[npcs]]"))
+        for p in raw.get("npcs", [])
+    ]
 
 
 # --- Campaign: the persistent world ------------------------------------
@@ -145,7 +280,7 @@ def load_campaign(path) -> Campaign:
     campaign = Campaign(
         id=cid, name=name, description=camp.get("description", ""), key_phrase=key_phrase,
         world=world, locations=locations, character_start=character_start,
-        shop=shop, turn_limit=turn_limit,
+        shop=shop, npcs=_placements_from(raw, ctx), turn_limit=turn_limit,
     )
     _validate_campaign(campaign, ctx)
     return campaign
@@ -166,6 +301,11 @@ def _validate_campaign(c: Campaign, ctx: str) -> None:
     if c.shop and c.shop.location not in c.world.locations:
         raise ContentError(
             f"{ctx} [shop]: location '{c.shop.location}' is not one of the world's locations")
+    for p in c.npcs:
+        if p.location not in c.world.locations:
+            raise ContentError(
+                f"{ctx} [[npcs]]: '{p.npc}' placed in '{p.location}', which is not one "
+                f"of the world's locations")
 
 
 # --- Bestiary: what exists in the setting ------------------------------
@@ -176,32 +316,14 @@ def load_bestiary(directory) -> dict[str, Monster]:
     The bestiary is the setting's library of *what exists*; an adventure places
     those creatures with `Encounter`s. Keeping them apart is what lets the same
     stories be reskinned — swap the bestiary, keep the adventures."""
-    d = Path(directory)
-    monsters: dict[str, Monster] = {}
-    if not d.is_dir():
-        return monsters
-    for f in sorted(d.glob("*.toml")):
-        for mid, m in _monsters_from(_read_toml(f), str(f)).items():
-            if mid in monsters:
-                raise ContentError(f"duplicate monster id '{mid}' in {f}")
-            monsters[mid] = m
-    return monsters
+    return _load_dir(directory, lambda f: _monsters_from(_read_toml(f), str(f)), "monster")
 
 
 # --- Adventures: the close-ended, instanced stories --------------------
 
 def load_adventures(directory, bestiary: dict[str, Monster] | None = None) -> dict[str, Adventure]:
     """Load every `*.toml` in an adventures directory."""
-    d = Path(directory)
-    out: dict[str, Adventure] = {}
-    if not d.is_dir():
-        return out
-    for f in sorted(d.glob("*.toml")):
-        a = load_adventure(f, bestiary)
-        if a.id in out:
-            raise ContentError(f"duplicate adventure id '{a.id}' in {f}")
-        out[a.id] = a
-    return out
+    return _load_dir(directory, lambda f: _keyed(load_adventure(f, bestiary)), "adventure")
 
 
 def load_adventure(path, bestiary: dict[str, Monster] | None = None) -> Adventure:
@@ -230,13 +352,23 @@ def load_adventure(path, bestiary: dict[str, Monster] | None = None) -> Adventur
         chapters[cid] = Chapter(
             id=cid, title=c.get("title", cid), description=c.get("description", ""),
             locations=list(c.get("locations", [])), paths=paths, encounters=encounters,
+            npcs=_placements_from(c, cctx),
+            set_world_flags=_str_list(c, "set_world_flags", cctx),
             terminal=bool(c.get("terminal", False)), return_to=c.get("return_to", ""),
         )
 
+    prologue = None
+    if "prologue" in raw:
+        pr = raw["prologue"]
+        pctx = f"{ctx} [prologue]"
+        prologue = _interaction_from(_require(pr, "steps", pctx),
+                                     _require(pr, "start", pctx), pctx)
+        _validate_interaction(prologue, pctx)
+
     adventure = Adventure(
         id=aid, title=ad.get("title", aid), description=ad.get("description", ""),
-        key_phrase=_require(ad, "key_phrase", actx), entry=list(ad.get("entry", [])),
-        on_all_down=ad.get("on_all_down", ""),
+        key_phrase=_require(ad, "key_phrase", actx), entry=_str_list(ad, "entry", actx),
+        prologue=prologue, on_all_down=ad.get("on_all_down", ""),
         start_chapter=_require(ad, "start_chapter", actx), chapters=chapters,
         locations=_locations_from(raw), monsters=_monsters_from(raw, ctx),
     )
@@ -278,6 +410,11 @@ def _validate_adventure(a: Adventure, ctx: str, bestiary: dict[str, Monster]) ->
                 raise ContentError(
                     f"{ctx} [chapters.{cid}]: encounter places '{e.monster}' in '{e.location}', "
                     f"which is not active in this chapter")
+        for p in ch.npcs:
+            if p.location not in ch.locations:
+                raise ContentError(
+                    f"{ctx} [chapters.{cid}]: places npc '{p.npc}' in '{p.location}', "
+                    f"which is not active in this chapter")
 
         if not ch.terminal and not ch.locations:
             raise ContentError(
@@ -299,90 +436,223 @@ def _validate_adventure(a: Adventure, ctx: str, bestiary: dict[str, Monster]) ->
         raise ContentError(f"{ctx}: chapters unreachable from '{a.start_chapter}': {orphans}")
 
 
-def validate_content(campaign: Campaign, adventures: dict[str, Adventure]) -> None:
-    """Cross-bundle checks that need both halves of the content at once.
+def validate_content(campaign: Campaign, adventures: dict[str, Adventure],
+                     npcs: dict[str, Npc] | None = None,
+                     origins: dict[str, Origin] | None = None,
+                     quests: dict[str, Quest] | None = None) -> None:
+    """Cross-bundle checks that need several halves of the content at once.
 
     An adventure is loaded on its own (it is a portable bundle), so it cannot
-    know the world's rooms. `return_to` names one, though: catch a typo here
-    instead of silently falling back at the end of a session.
+    know the world's rooms; NPCs and origins likewise cannot know which
+    adventures exist. Everything that references *across* bundles is checked
+    here: `return_to` names a world room, a placement names a real NPC, an
+    interaction ending (`enter`/`at`/`prologue`) names a real adventure/room,
+    a `give_quest` names a real quest, and a quest's rewards exist.
     """
+    npcs = npcs or {}
+    quests = quests or {}
     for aid, a in adventures.items():
         for cid, ch in a.chapters.items():
             if ch.return_to and ch.return_to not in campaign.world.locations:
                 raise ContentError(
                     f"adventure '{aid}' [chapters.{cid}]: return_to '{ch.return_to}' is not one "
                     f"of the world's rooms {sorted(campaign.world.locations)}")
+            for p in ch.npcs:
+                if p.npc not in npcs:
+                    raise ContentError(
+                        f"adventure '{aid}' [chapters.{cid}]: places unknown npc '{p.npc}'")
+    for p in campaign.npcs:
+        if p.npc not in npcs:
+            raise ContentError(f"campaign [[npcs]]: unknown npc '{p.npc}'")
+
+    interactions = [(f"npc '{nid}'", n.dialogue) for nid, n in npcs.items()]
+    interactions += [(f"origin '{oid}'", o.graph) for oid, o in (origins or {}).items()]
+    interactions += [(f"adventure '{aid}' prologue", a.prologue)
+                     for aid, a in adventures.items() if a.prologue]
+    for what, inter in interactions:
+        _validate_endings(what, inter, campaign, adventures)
+        for sid, st in inter.steps.items():
+            for opt in st.options:
+                if opt.give_quest and opt.give_quest not in quests:
+                    raise ContentError(
+                        f"{what} [steps.{sid}]: gives unknown quest '{opt.give_quest}' "
+                        f"(available: {sorted(quests)})")
+
+    for qid, quest in quests.items():
+        for item in quest.complete_give_items:
+            if item not in campaign.item_ids():
+                raise ContentError(
+                    f"quest '{qid}' [complete]: gives unknown item '{item}' "
+                    f"(known: {sorted(campaign.item_ids())})")
+
+
+def _validate_endings(what: str, inter: Interaction, campaign: Campaign,
+                      adventures: dict[str, Adventure]) -> None:
+    """An ending that admits (`enter`/`at`) or chains (`prologue`) must point at
+    a real adventure — and `prologue` at one that actually has a prologue. A
+    `give_items` must name items the campaign defines (today: the shop — the
+    only item registry there is), or a save holding the granted item would be
+    refused on restore."""
+    known_items = campaign.item_ids()
+    for sid, st in inter.steps.items():
+        for opt in st.options:
+            for item in opt.give_items:
+                if item not in known_items:
+                    raise ContentError(
+                        f"{what} [steps.{sid}]: gives unknown item '{item}' "
+                        f"(known: {sorted(known_items)})")
+            for aid in (opt.enter, opt.prologue):
+                if aid and aid not in adventures:
+                    raise ContentError(
+                        f"{what} [steps.{sid}]: ending names unknown adventure '{aid}' "
+                        f"(available: {sorted(adventures)})")
+            if opt.prologue and adventures[opt.prologue].prologue is None:
+                raise ContentError(
+                    f"{what} [steps.{sid}]: chains to the prologue of '{opt.prologue}', "
+                    f"but that adventure has none")
+            if opt.at:
+                target = adventures[opt.enter]
+                start_rooms = target.chapters[target.start_chapter].locations
+                # Validate against the *start chapter*, not the whole bundle:
+                # admit only honors rooms active in the current chapter and
+                # silently falls back otherwise — a bundle-wide check would
+                # bless doors the runtime can never open, and the prologue's
+                # two-door choice would collapse with no error anywhere.
+                if opt.at not in start_rooms:
+                    raise ContentError(
+                        f"{what} [steps.{sid}]: enters '{opt.enter}' at '{opt.at}', which "
+                        f"is not a room of its start chapter ({sorted(start_rooms)}) — "
+                        f"the door would silently fall back to the first room")
+
+
+# --- Sidequests --------------------------------------------------------
+
+def load_quests(directory) -> dict[str, Quest]:
+    """Load every `*.toml` in a quests directory."""
+    return _load_dir(directory, lambda f: _keyed(load_quest(f)), "quest")
+
+
+def load_quest(path) -> Quest:
+    """Load and validate a single sidequest file.
+
+    `done_when`/`start_when` conditions are free strings (unknown = false, so
+    a quest may aspirationally wait on a mechanic that doesn't exist yet);
+    everything the completion *grants* is validated strictly — a reward must
+    exist to be granted."""
+    raw = _read_toml(path)
+    ctx = str(path)
+    q = _require(raw, "quest", ctx)
+    qid = _require(q, "id", f"{ctx} [quest]")
+
+    objectives = []
+    seen_ids: set[str] = set()
+    for i, o in enumerate(raw.get("objectives", [])):
+        octx = f"{ctx} objective #{i + 1}"
+        _require(o, "done_when", octx)
+        oid = o.get("id", f"objective_{i + 1}")
+        if oid in seen_ids:
+            # Objective ids are the persistence key (saves name the current
+            # objective by id): a duplicate — including an explicit id
+            # colliding with a later auto-generated one — would silently
+            # rewind restored progress onto the first match.
+            raise ContentError(f"{ctx}: duplicate objective id '{oid}'")
+        seen_ids.add(oid)
+        objectives.append(QuestObjective(
+            id=oid,
+            description=_require(o, "description", octx),
+            done_when=_str_list(o, "done_when", octx),
+        ))
+    if not objectives:
+        raise ContentError(f"{ctx}: a quest needs at least one [[objectives]]")
+
+    comp = raw.get("complete", {})
+    quest = Quest(
+        id=qid, name=q.get("name", qid), description=q.get("description", ""),
+        start_when=_str_list(q, "start_when", f"{ctx} [quest]"),
+        objectives=objectives,
+        complete_lore=comp.get("lore", ""),
+        complete_effects=dict(comp.get("effects", {})),
+        complete_set_flags=_str_list(comp, "set_flags", f"{ctx} [complete]"),
+        complete_clear_flags=_str_list(comp, "clear_flags", f"{ctx} [complete]"),
+        complete_set_world_flags=_str_list(comp, "set_world_flags", f"{ctx} [complete]"),
+        complete_give_items=_str_list(comp, "give_items", f"{ctx} [complete]"),
+        complete_announce=comp.get("announce", ""),
+    )
+    for stat, e in quest.complete_effects.items():
+        if stat not in STATS:
+            raise ContentError(f"{ctx} [complete]: effect on unknown stat '{stat}' "
+                               f"(valid: {list(STATS)})")
+        if not _EFFECT_RE.match(str(e)):
+            raise ContentError(f"{ctx} [complete]: malformed effect '{stat}={e}' "
+                               f"(use +2, -1, +1d4)")
+    return quest
 
 
 # --- Origins -----------------------------------------------------------
 
 def load_origins(directory) -> dict[str, Origin]:
     """Load every `*.toml` in an origins directory."""
-    d = Path(directory)
-    origins: dict[str, Origin] = {}
-    if not d.is_dir():
-        return origins
-    for f in sorted(d.glob("*.toml")):
-        o = load_origin(f)
-        if o.id in origins:
-            raise ContentError(f"duplicate origin id '{o.id}' in {f}")
-        origins[o.id] = o
-    return origins
+    return _load_dir(directory, lambda f: _keyed(load_origin(f)), "origin")
 
 
 def load_origin(path) -> Origin:
-    """Load and validate a single origin file."""
+    """Load and validate a single origin file (an interaction graph plus the
+    origin's identity — the prototype the other three uses generalize)."""
     raw = _read_toml(path)
     ctx = str(path)
 
     og = _require(raw, "origin", ctx)
     oid = _require(og, "id", f"{ctx} [origin]")
-    start = _require(og, "start", f"{ctx} [origin]")
-
-    steps: dict[str, OriginStep] = {}
-    for sid, s in _require(raw, "steps", ctx).items():
-        options = [
-            OriginOption(
-                text=_require(opt, "text", f"{ctx} [steps.{sid}] option"),
-                lore=opt.get("lore", ""), effects=dict(opt.get("effects", {})),
-                next=opt.get("next"),
-            )
-            for opt in s.get("options", [])
-        ]
-        steps[sid] = OriginStep(id=sid, prompt=s.get("prompt", ""), options=options)
-
-    origin = Origin(
-        id=oid, name=og.get("name", oid), intro=og.get("intro", ""), start=start, steps=steps)
-    _validate_origin(origin, ctx)
-    return origin
-
-
-def _validate_origin(o: Origin, ctx: str) -> None:
-    """Check the origin's decision graph: the start step exists, every option
-    has a valid `next` (or none), effects act on known stats and are
-    well-formed, and all steps are reachable."""
-    if o.start not in o.steps:
-        raise ContentError(
-            f"{ctx}: start '{o.start}' is not a step (available: {sorted(o.steps)})")
-
-    for sid, st in o.steps.items():
-        if not st.options:
-            raise ContentError(f"{ctx} [steps.{sid}]: has no options")
+    graph = _interaction_from(_require(raw, "steps", ctx),
+                              _require(og, "start", f"{ctx} [origin]"), ctx)
+    _validate_interaction(graph, ctx)
+    for sid, st in graph.steps.items():
         for opt in st.options:
-            if opt.next is not None and opt.next not in o.steps:
+            if opt.enter or opt.prologue:
+                # Creation would silently ignore these (it always births into
+                # the world's spawn); accepting them would let an author write
+                # an ending that validates cleanly and does nothing.
                 raise ContentError(
-                    f"{ctx} [steps.{sid}]: option jumps to '{opt.next}', which does not exist")
-            for stat, e in opt.effects.items():
-                if stat not in STATS:
-                    raise ContentError(
-                        f"{ctx} [steps.{sid}]: effect on unknown stat '{stat}' "
-                        f"(valid: {list(STATS)})")
-                if not _EFFECT_RE.match(str(e)):
-                    raise ContentError(
-                        f"{ctx} [steps.{sid}]: malformed effect '{stat}={e}' "
-                        f"(use +2, -1, +1d4)")
+                    f"{ctx} [steps.{sid}]: an origin cannot use enter/prologue — "
+                    f"creation always ends at the world's spawn")
+            if opt.conditions:
+                # Equally dead: conditions read a character, and during
+                # creation there is none yet — the option would simply never
+                # be shown to anyone, silently.
+                raise ContentError(
+                    f"{ctx} [steps.{sid}]: an origin option cannot have "
+                    f"conditions — there is no character yet to evaluate them "
+                    f"against, so the option could never appear")
+            if opt.clear_flags:
+                raise ContentError(
+                    f"{ctx} [steps.{sid}]: an origin option cannot clear_flags — "
+                    f"a new character has none to clear")
+            if opt.announce:
+                raise ContentError(
+                    f"{ctx} [steps.{sid}]: an origin option cannot announce — "
+                    f"during creation the character stands in no room yet")
+    return Origin(id=oid, name=og.get("name", oid), intro=og.get("intro", ""), graph=graph)
 
-    reachable = _reachable(o.start, lambda n: [opt.next for opt in o.steps[n].options if opt.next])
-    orphans = sorted(set(o.steps) - reachable)
-    if orphans:
-        raise ContentError(f"{ctx}: steps unreachable from '{o.start}': {orphans}")
+
+# --- NPCs: people as placeable content ---------------------------------
+
+def load_npcs(directory) -> dict[str, Npc]:
+    """Load every `*.toml` in an npcs directory.
+
+    An NPC file is its identity plus its dialogue graph; where it *stands*
+    is a placement (campaign `[[npcs]]` for the world, chapter `[[npcs]]`
+    inside an adventure) — the same definition/placement split as monsters."""
+    return _load_dir(directory, lambda f: _keyed(load_npc(f)), "npc")
+
+
+def load_npc(path) -> Npc:
+    """Load and validate a single NPC file."""
+    raw = _read_toml(path)
+    ctx = str(path)
+    np = _require(raw, "npc", ctx)
+    nid = _require(np, "id", f"{ctx} [npc]")
+    dialogue = _interaction_from(_require(raw, "steps", ctx),
+                                 _require(np, "start", f"{ctx} [npc]"), ctx)
+    _validate_interaction(dialogue, ctx)
+    return Npc(id=nid, name=np.get("name", nid), description=np.get("description", ""),
+               dialogue=dialogue)

@@ -17,15 +17,17 @@ from transport.base import Message
 
 
 def _mid_game_world():
-    """A world exercising every persisted structure at once: two characters
-    (one inside the adventure, mid-combat; one out in the world), a purchase
-    (live shop stock), a creation flow in progress, and instance flags."""
+    """A world exercising every persisted structure at once: a character inside
+    the adventure mid-combat, one out in the world with a purchase (live shop
+    stock), a creation flow and an NPC dialogue both in progress, a spent
+    dialogue-roll counter, and instance flags."""
     w = new_world(with_origins=True, world_seed=7)
     w.campaign.turn_limit = 30
 
     with_char(w, "J1", name="Ann", location="plaza", hit_chance=0, attack=1)
     enter_adventure(w, "J1")
     handle_message(w, Message("J1", "channel", "cripta", None, "!atacar goblin"), 0.0)
+    w.running["cripta_del_goblin"].flags.add("marca_de_prueba")
 
     bob = with_char(w, "J2", name="Bob", location="tienda")
     bob.gold = 50
@@ -33,12 +35,17 @@ def _mid_game_world():
 
     handle_message(w, Message("J3", "dm", None, "DM", "crear Zed"))
     handle_message(w, Message("J3", "dm", None, "DM", "1"))     # an origin chosen, mid-walk
+
+    with_char(w, "J4", name="Eva", location="taberna")
+    handle_message(w, Message("J4", "dm", None, "DM", "hablar tabernero"))
+    handle_message(w, Message("J4", "dm", None, "DM", "2"))     # buy a round: rolls, ends
+    handle_message(w, Message("J4", "dm", None, "DM", "hablar tabernero"))   # talk again, mid-flow
     return w
 
 
 def _restore(w, data):
     """Restore against the same content the world was built from."""
-    return restore(data, w.campaign, w.origins, w.adventures, w.bestiary)
+    return restore(data, w.campaign, w.origins, w.adventures, w.bestiary, w.npcs)
 
 
 def _roundtrip(w):
@@ -62,7 +69,12 @@ def test_roundtrip_keeps_the_mid_game_facts():
     assert w2.shop_stock["espada_corta"] == 0
     assert w2.pending["J3"].stage == "step"     # the guided flow resumes where it stood
     assert "cripta" in w2.combats
-    assert w2.running["cripta_del_goblin"].roster["J1"] == "plaza"   # the way home survives
+    entry = w2.running["cripta_del_goblin"].roster["J1"]
+    assert entry.home == "plaza"        # the way home survives...
+    assert entry.door == "cripta"       # ...and so does which door they came in by
+    assert "marca_de_prueba" in w2.running["cripta_del_goblin"].flags
+    assert w2.pending["J4"].kind == "npc" and w2.pending["J4"].step == "saludo"
+    assert w2.dialogue_counter == 1     # the round Eva bought keeps its place in the stream
 
 
 def test_restored_world_plays_on_identically():
@@ -194,6 +206,45 @@ def test_pending_malformed_effect_is_refused():
         _restore(w, data)
 
 
+def test_pending_creation_shown_out_of_range_is_refused():
+    """The next answer indexes options via `shown`; unchecked, a corrupt save
+    turns the player's "1" into an IndexError that kills the node — repeatably."""
+    w = _mid_game_world()
+    data = snapshot(w)
+    data["pending"]["J3"]["shown"] = [99]
+    with pytest.raises(SaveError, match="99"):
+        _restore(w, data)
+
+
+def test_pending_creation_with_nothing_shown_is_refused():
+    """Empty `shown` at a step is an unanswerable prompt — and creation has no
+    command escape hatch, so the player would be stuck forever."""
+    w = _mid_game_world()
+    data = snapshot(w)
+    data["pending"]["J3"]["shown"] = []
+    with pytest.raises(SaveError, match="shown"):
+        _restore(w, data)
+
+
+def test_pending_creation_item_removed_from_content_is_refused():
+    """A ghost item in a pending would finalize into an inventory the NEXT
+    restore refuses — delayed save poisoning."""
+    w = _mid_game_world()
+    data = snapshot(w)
+    data["pending"]["J3"]["items"] = ["objeto_borrado"]
+    with pytest.raises(SaveError, match="objeto_borrado"):
+        _restore(w, data)
+
+
+def test_pending_dialogue_for_a_removed_npc_is_refused():
+    w = new_world()
+    with_char(w, "J1", location="taberna")
+    handle_message(w, Message("J1", "dm", None, "DM", "hablar tabernero"))
+    data = snapshot(w)
+    with pytest.raises(SaveError, match="tabernero"):
+        restore(data, w.campaign, w.origins, w.adventures, w.bestiary, {})   # npc gone
+
+
 def test_combat_filed_under_another_room_is_refused():
     """Everything looks a fight up by its dict key; a mismatch would leave an
     unreachable combat being ticked forever."""
@@ -240,3 +291,30 @@ def test_json_store_corrupt_file_fails_loudly(tmp_path):
     path.write_text("{truncated", encoding="utf-8")
     with pytest.raises(SaveError, match="JSON"):
         JsonStore(path).load()
+
+
+# --- /code-review regressions ------------------------------------------
+
+def test_wrong_container_type_fails_as_save_error_not_traceback():
+    """Shape corruption must surface as SaveError (the host's 'fix or remove'
+    path), never a raw TypeError/AttributeError traceback."""
+    w = _mid_game_world()
+    data = snapshot(w)
+    data["pending"]["J3"]["shown"] = 12                 # int where a list belongs
+    with pytest.raises(SaveError, match="malformed"):
+        _restore(w, data)
+
+    data = snapshot(w)
+    data["running"]["cripta_del_goblin"]["roster"] = [] # list where an object belongs
+    with pytest.raises(SaveError):
+        _restore(w, data)
+
+
+def test_pending_dialogue_with_nothing_shown_is_refused():
+    """Same bar as the creation flow: an unanswerable prompt is refused at
+    restore, not left for the player to discover."""
+    w = _mid_game_world()
+    data = snapshot(w)
+    data["pending"]["J4"]["shown"] = []
+    with pytest.raises(SaveError, match="shown"):
+        _restore(w, data)

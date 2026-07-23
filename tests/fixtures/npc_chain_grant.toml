@@ -1,0 +1,14 @@
+# A prologue-chaining option carrying a grant — must be rejected: chaining
+# only STARTS the prologue, entry is not assured, so the grant is re-collectible.
+[npc]
+id = "generoso"
+name = "El Generoso"
+start = "unico"
+
+[steps.unico]
+prompt = "¿Vamos?"
+
+  [[steps.unico.options]]
+  text = "Vamos."
+  give_items = ["pocion"]
+  prologue = "cripta_del_goblin"

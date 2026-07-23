@@ -19,11 +19,11 @@ from collections.abc import Callable
 
 from transport.base import Message
 
-from . import combat, commands, creation, render, story
+from . import combat, commands, creation, interaction, quests, render, story
 from . import vocab_es as vocab
 from .commands import Command
 from .reply import Reply
-from .state import Character, WorldState
+from .state import Character, PendingCreation, WorldState
 
 
 def handle_message(world: WorldState, msg: Message, now: float = 0.0) -> list[Reply]:
@@ -36,10 +36,28 @@ def handle_message(world: WorldState, msg: Message, now: float = 0.0) -> list[Re
     if msg.sender in world.blocked:
         return []
 
-    # A DM from a player mid-creation is an answer to the guided flow,
-    # not a command.
+    # A DM from a player mid-flow (creation, an NPC talk, a prologue) is an
+    # answer to that flow, not a command — with one escape hatch: during a
+    # *dialogue* the only valid answers are numbers, so a recognizable command
+    # ("ir plaza", "estado") is unambiguous — it ends the conversation and runs
+    # normally, instead of trapping the player in "pick a number". Only a
+    # command that will actually run counts: a channel-only verb typed by DM
+    # ("atacar goblin") would just be refused, and destroying the player's
+    # place in the flow for a command that never executes helps no one.
+    # Creation keeps every DM (its describe stage takes free text).
     if msg.kind == "dm" and msg.sender in world.pending:
-        return creation.advance_creation(world, msg.sender, msg.text) + story.advance_story(world)
+        pending = world.pending[msg.sender]
+        if not isinstance(pending, PendingCreation):
+            tag, cmd = commands.parse_command(msg.text, source="dm")
+            if tag == "command" and cmd.route != commands.CHANNEL:
+                world.pending.pop(msg.sender, None)
+                return ([Reply("dm", msg.sender, vocab.DIALOGUE_LEFT)]
+                        + handle_message(world, msg, now))
+        if isinstance(pending, PendingCreation):
+            replies = creation.advance_creation(world, msg.sender, msg.text)
+        else:
+            replies = interaction.advance_dialogue(world, msg.sender, msg.text)
+        return replies + aftermath(world)
 
     tag, payload = commands.parse_command(msg.text, source=msg.kind)
     if tag in ("chat", "empty", "noop"):
@@ -47,7 +65,15 @@ def handle_message(world: WorldState, msg: Message, now: float = 0.0) -> list[Re
     if tag == "error":
         return [_reply_to_sender(msg, payload)]
     replies = _dispatch(world, msg, payload, now)
-    return replies + story.advance_story(world)   # the command may advance an adventure
+    return replies + aftermath(world)
+
+
+def aftermath(world: WorldState) -> list[Reply]:
+    """What a state change may have set in motion, beyond the command itself:
+    a story edge firing, quests starting or advancing. Quests run second so an
+    objective reading a flag the transition just raised completes in the same
+    message — no dangling "one more command" beat."""
+    return story.advance_story(world) + quests.advance(world)
 
 
 def _reply_to_sender(msg: Message, text: str) -> Reply:
@@ -159,6 +185,14 @@ def _handle_inventory(world: WorldState, node: str, char: Character, cmd: Comman
     return [Reply("dm", node, vocab.INVENTORY.format(items=names))]
 
 
+def _handle_talk(world: WorldState, node: str, char: Character, cmd: Command) -> list[Reply]:
+    return interaction.start_talk(world, node, char, cmd.args[0])
+
+
+def _handle_quests(world: WorldState, node: str, char: Character, cmd: Command) -> list[Reply]:
+    return [Reply("dm", node, quests.status_lines(world, char))]
+
+
 def _handle_buy(world: WorldState, node: str, char: Character, cmd: Command) -> list[Reply]:
     shop = world.campaign.shop
     if shop is None or char.location != shop.location:
@@ -196,6 +230,7 @@ def _handle_move(world: WorldState, node: str, char: Character, cmd: Command) ->
     if origin:                              # departure and arrival are public (channel)
         replies.append(Reply("channel", origin, vocab.LEAVES.format(name=char.name)))
     replies.append(Reply("channel", dest, vocab.ARRIVES.format(name=char.name)))
+    replies += interaction.cancel_if_left(world, node, char)   # you can't talk from another room
     # Walking into a room where a fight is under way puts you *in* the fight.
     replies += combat.join_if_fighting(world, node, char)
     replies.append(Reply("dm", node, render.look_text(world, char)))   # new context, privately
@@ -210,6 +245,8 @@ _HANDLERS: dict[str, Handler] = {
     commands.INVENTORY: _handle_inventory,
     commands.MOVE: _handle_move,
     commands.BUY: _handle_buy,
+    commands.TALK: _handle_talk,
+    commands.QUESTS: _handle_quests,
 }
 
 

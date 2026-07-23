@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
-"""Drive the persistent world over real RF, paced gently for shared airtime.
+"""Drive the demo campaign over real RF, paced gently for shared airtime.
 
 The same engine as the simulator, over two serial radios (a DM node and a
-scripted player): create a character, look around, walk between rooms, buy
-something. Every transmission is throttled (`send_gap`) so we are polite to the
-shared LoRa band; each command is confirmed against the DM's world state and
-only resent after a long, patient interval. The DM side reuses the production
+scripted player): create a character, buy, talk to Borin, take the errand,
+walk the prologue, fight through both chapters of the adventure, free Tolo,
+and come home a hero — the full diegetic loop, over the air. Every
+transmission is throttled (`send_gap`); each step is confirmed against the
+DM's world state and only resent after a patient interval (shorter for combat,
+where re-sending *is* taking your turn). The DM side reuses the production
 host's `channel_map` / `transition_aware_send`, so this exercises the real
-channel handling. Logs, timestamped, to rf_playtest.log.
+channel handling, including the chapter remap mid-adventure. Logs to
+rf_playtest.log.
 
     python scripts/rf_playtest.py
 
-Scope note: this covers the **world** half only. Driving an adventure needs a
-way to earn its hook (the diegetic entry prologue), which does not exist yet
-— once it does, add those steps to `plan` below.
+Bench tuning: the fight is tuned in-memory (logged) so a single scripted
+player can win it — the content's real numbers assume a party. The rig
+validates the machinery over RF, not the balance.
 """
 
 from __future__ import annotations
@@ -27,19 +30,24 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from engine import combat, dispatch, story                                    # noqa: E402
-from engine.loader import (                                                   # noqa: E402
-    load_adventures, load_bestiary, load_campaign, load_origins,
+from engine import combat, dispatch                                            # noqa: E402
+from engine.loader import (                                                    # noqa: E402
+    load_adventures, load_bestiary, load_campaign, load_npcs, load_origins,
+    load_quests,
 )
-from engine.mesh_host import channel_map, transition_aware_send               # noqa: E402
-from engine.state import WorldState                                           # noqa: E402
-from transport.channels import DM_CHANNEL, SEND_GAP, WORLD_CHANNELS, allocate  # noqa: E402
-from transport.meshtastic_transport import MeshtasticTransport                # noqa: E402
+from engine.mesh_host import channel_map, refresh_labels, transition_aware_send  # noqa: E402
+from engine.state import WorldState                                            # noqa: E402
+from transport.channels import (                                               # noqa: E402
+    ADVENTURE_CHANNELS, DM_CHANNEL, SEND_GAP, WORLD_CHANNELS, allocate,
+)
+from transport.meshtastic_transport import MeshtasticTransport                 # noqa: E402
 
 DM_PORT = "/dev/ttyUSB0"
 PLAYER_PORT = "/dev/ttyUSB1"
 TURN_LIMIT = 900                 # 15 min turns so RF latency never expires them
 RESEND_AFTER = 240               # patient: resend a stalled command only after this long
+COMBAT_RESEND = 45               # ...but re-attacking IS the combat loop: keep it moving
+ADVENTURE = "la_bodega_del_cuervo"
 LOG = ROOT / "rf_playtest.log"
 CONTENT = ROOT / "content"
 
@@ -52,16 +60,25 @@ def log(msg: str) -> None:
 
 
 def main() -> int:
-    log("=== RF playtest (world) starting ===")
+    log("=== RF playtest (demo campaign, full loop) starting ===")
     campaign = load_campaign(CONTENT / "campaign.toml")
     origins = load_origins(CONTENT / "origins")
     bestiary = load_bestiary(CONTENT / "bestiary")
     adventures = load_adventures(CONTENT / "adventures", bestiary)
+    npcs = load_npcs(CONTENT / "npcs")
+    quests = load_quests(CONTENT / "quests")
     world = WorldState.new(campaign, origins, adventures=adventures, bestiary=bestiary,
-                           world_seed=0)
+                           npcs=npcs, quests=quests, world_seed=0)
     world.campaign.turn_limit = TURN_LIMIT
 
+    # Bench tuning (logged, in-memory only): a lone scripted player must be
+    # able to win a fight the content balances for a party.
+    for mid, hp, acc in (("bandido", 6, 40), ("cuervo", 8, 40)):
+        world.bestiary[mid].hp, world.bestiary[mid].hit_chance = hp, acc
+        log(f"bench tuning: {mid} -> hp {hp}, hit {acc}%")
+
     channels = channel_map(world)
+    refresh_labels(world, channels)
     dm = MeshtasticTransport(DM_PORT, channels, dm_channel=DM_CHANNEL, send_gap=SEND_GAP)
     player = MeshtasticTransport(PLAYER_PORT, allocate(world.world_locations, WORLD_CHANNELS),
                                  dm_channel=DM_CHANNEL, send_gap=SEND_GAP)
@@ -78,10 +95,14 @@ def main() -> int:
             channels = transition_aware_send(
                 dm, replies, world, channels,
                 on_send=lambda r: log(f"  DM->RF  {r.kind}->{r.target} {r.text!r}"))
-        timed = combat.tick(world, now) + story.advance_story(world)
+        timed = combat.tick(world, now) + dispatch.aftermath(world)
         channels = transition_aware_send(
             dm, timed, world, channels,
             on_send=lambda r: log(f"  DM->RF* {r.kind}->{r.target} {r.text!r}"))
+        refresh_labels(world, channels)
+        # The scripted player's radio mirrors the live map (a human would be
+        # told the channel by the DM's labels and switch in the app).
+        player.set_channels(dict(channels))
         for m in player.receive():
             log(f"  PL<-RF  {m.kind} ch={m.channel} {m.text!r}")
 
@@ -89,14 +110,19 @@ def main() -> int:
         log(f"PLAYER -> DM: {text!r}")
         player.send_dm(dm_node, text)
 
-    def wait_until(label: str, ok, resend, timeout: float = 1800) -> bool:
+    def send_ch(location: str, text: str) -> None:
+        log(f"PLAYER -> #{location}: {text!r}")
+        player.broadcast(location, text)
+
+    def wait_until(label: str, ok, resend, timeout: float = 1800,
+                   resend_after: float = RESEND_AFTER) -> bool:
         t0 = last = time.time()
         while time.time() - t0 < timeout:
             pump()
             if ok(world):
                 log(f"[ok] {label}")
                 return True
-            if time.time() - last > RESEND_AFTER:
+            if time.time() - last > resend_after:
                 log(f"[resend] {label}")
                 resend()
                 last = time.time()
@@ -104,31 +130,66 @@ def main() -> int:
         log(f"[TIMEOUT] {label}")
         return False
 
-    def has_char():
+    def char():
         return world.characters.get(pnode)
 
+    def monster_dead(mid: str):
+        inst = world.running.get(ADVENTURE)
+        return inst is None or mid not in inst.monsters or not inst.monsters[mid].alive
+
+    def quest(qid: str):
+        c = char()
+        return c.quests.get(qid) if c else None
+
+    # (text, ok) DM steps; ("#room", text, ok) channel steps run with the
+    # combat resend cadence — re-sending an attack IS taking your next turn.
     plan = [
         ("crear Grognak", lambda w: pnode in w.pending),
         ("2",             lambda w: pnode in w.pending and w.pending[pnode].stage == "step"),
         ("1",             lambda w: pnode in w.pending and len(w.pending[pnode].effects) >= 1),
         ("1",             lambda w: pnode in w.pending and w.pending[pnode].stage == "describe"),
         ("-",             lambda w: pnode in w.characters),
-        ("ayuda ir",      lambda w: has_char() is not None),          # discoverability
-        ("ir tienda",     lambda w: has_char() and w.characters[pnode].location == "tienda"),
+        ("ir tienda",     lambda w: char() and char().location == "tienda"),
         ("comprar espada_corta",
-         lambda w: has_char() and "espada_corta" in w.characters[pnode].inventory),
-        ("ir plaza",      lambda w: has_char() and w.characters[pnode].location == "plaza"),
+         lambda w: char() and "espada_corta" in char().inventory),
+        ("hablar borin",  lambda w: pnode in w.pending),
+        ("1",             lambda w: pnode in w.pending and w.pending[pnode].step == "encargo"),
+        ("1",             lambda w: quest("el_hierro_de_borin") is not None),
+        ("1",             lambda w: pnode in w.pending and w.pending[pnode].kind == "prologue"),
+        ("2",             lambda w: char() and char().location == "bodega"
+                                    and "pocion" in char().inventory),   # the sneaky door
+        ("ir patio",      lambda w: char() and char().location == "patio"),
+        ("#patio", "!atacar bandido", lambda w: monster_dead("bandido")),
+        # chapter remap fires here: both rooms recycle onto the guarida
+        ("hablar prisionero", lambda w: pnode in w.pending),
+        ("1",             lambda w: char() and "liberaste_a_tolo" in char().flags),
+        ("#guarida", "!atacar cuervo", lambda w: monster_dead("cuervo")),
     ]
 
     try:
-        for text, ok in plan:
-            send_dm(text)
-            if not wait_until(f"after {text!r}", ok, lambda t=text: send_dm(t)):
+        for step in plan:
+            if step[0].startswith("#"):
+                room, text, ok = step[0][1:], step[1], step[2]
+                send_ch(room, text)
+                good = wait_until(f"after {text!r} in {room}", ok,
+                                  lambda r=room, t=text: send_ch(r, t),
+                                  resend_after=COMBAT_RESEND)
+            else:
+                text, ok = step
+                send_dm(text)
+                good = wait_until(f"after {text!r}", ok, lambda t=text: send_dm(t))
+            if not good:
                 log("aborting: a step never confirmed")
                 return 1
-        char = world.characters[pnode]
-        log(f"*** OUTCOME: {char.name} at {char.location} with {char.inventory} "
-            f"and {char.gold}g ***")
+
+        if not wait_until("homecoming: victory, back in the plaza, quest done",
+                          lambda w: char() and char().location == "plaza"
+                          and quest("el_hierro_de_borin") and quest("el_hierro_de_borin").done,
+                          lambda: None, timeout=300):
+            return 1
+        c = char()
+        log(f"*** OUTCOME: {c.name} at {c.location}, {c.gold}g, flags={sorted(c.flags)}, "
+            f"world={sorted(world.flags)} ***")
         return 0
     except Exception:
         log("EXCEPTION:\n" + traceback.format_exc())

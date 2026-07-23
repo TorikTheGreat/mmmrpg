@@ -1,0 +1,23 @@
+# =====================================================================
+#  El arco de redención — la mitad "limpiar tu nombre" del diseño de
+#  reputación. Ejercita:
+#    - start_when: arranca SOLA en cuanto el personaje carga la marca
+#    - un objetivo cumplido por una opción de NPC (Roque cobra la ronda,
+#      condicionada a rep.desalmado)
+#    - [complete] con clear_flags: completarla BORRA la marca
+# =====================================================================
+
+[quest]
+id = "limpiar_tu_nombre"
+name = "Limpiar tu nombre"
+description = "El pueblo murmura sobre lo que hiciste. Haz algo al respecto."
+start_when = ["flag.rep.desalmado"]
+
+[[objectives]]
+id = "penitencia"
+description = "Haz las paces con el pueblo. Roque sabría por dónde empezar."
+done_when = ["flag.penitencia_pagada"]
+
+[complete]
+lore = "Los murmullos amainan. Nadie olvida, pero vuelven a mirarte a la cara."
+clear_flags = ["rep.desalmado", "penitencia_pagada"]

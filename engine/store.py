@@ -27,13 +27,16 @@ import random
 from pathlib import Path
 
 from .errors import SaveError
-from .model import STATS, Adventure, Campaign, Monster, Origin
+from .model import STATS, Adventure, Campaign, Monster, Npc, Origin, Quest
 from .state import (
     AdventureInstance, Character, CombatState, MonsterInstance, PendingCreation,
-    WorldState, roll_effect,
+    PendingDialogue, QuestProgress, RosterEntry, WorldState, roll_effect,
 )
 
-SAVE_FORMAT = 1     # bump on breaking layout changes, so old saves can be migrated
+SAVE_FORMAT = 2     # bump on breaking layout changes, so old saves can be migrated
+# 1 -> 2: pending entries carry a `kind` discriminator, roster entries became
+# {home, door} objects, `dialogue_counter` joined the counters, and the world
+# gained `world_flags` plus per-character `quests` (objective named by id).
 
 
 # --- snapshot: WorldState -> plain dict --------------------------------
@@ -49,11 +52,13 @@ def snapshot(world: WorldState) -> dict:
     return {
         "save_format": SAVE_FORMAT,
         "campaign": world.campaign.id,
+        "world_flags": sorted(world.flags),
         "world_seed": world.world_seed,
         "seed_counter": world.seed_counter,
         "combat_counter": world.combat_counter,
+        "dialogue_counter": world.dialogue_counter,
         "max_running": world.max_running,
-        "characters": {node: _character_data(c) for node, c in world.characters.items()},
+        "characters": {node: _character_data(c, world) for node, c in world.characters.items()},
         "pending": {node: _pending_data(p) for node, p in world.pending.items()},
         "running": {aid: _instance_data(inst) for aid, inst in world.running.items()},
         "shop_stock": dict(world.shop_stock),
@@ -61,7 +66,7 @@ def snapshot(world: WorldState) -> dict:
     }
 
 
-def _character_data(c: Character) -> dict:
+def _character_data(c: Character, world: WorldState) -> dict:
     return {
         "name": c.name, "origin": c.origin, "description": c.description,
         "backstory": list(c.backstory),
@@ -70,14 +75,34 @@ def _character_data(c: Character) -> dict:
         "location": c.location, "inventory": list(c.inventory),
         "creation_seed": c.creation_seed, "adventure": c.adventure,
         "flags": sorted(c.flags),
+        # Progress names the objective by ID, not index: inserting an
+        # objective into a quest between sessions must not silently shift
+        # every mid-quest character onto a different goal.
+        "quests": {qid: {"objective": _objective_id(world, qid, p), "done": p.done}
+                   for qid, p in c.quests.items()},
     }
 
 
-def _pending_data(p: PendingCreation) -> dict:
+def _objective_id(world: WorldState, quest_id: str, p: QuestProgress) -> str:
+    quest = world.quests.get(quest_id)
+    if p.done or quest is None or not 0 <= p.objective < len(quest.objectives):
+        return ""                       # finished: past the last objective
+    return quest.objectives[p.objective].id
+
+
+def _pending_data(p: PendingCreation | PendingDialogue) -> dict:
+    # `kind` discriminates the two pending shapes; restore refuses a save
+    # without it rather than guess.
+    if isinstance(p, PendingDialogue):
+        return {"kind": p.kind, "source": p.source, "step": p.step,
+                "shown": list(p.shown), "location": p.location}
     return {
+        "kind": "creation",
         "name": p.name, "seed": p.seed, "stage": p.stage,
         "description": p.description, "origin": p.origin, "step": p.step,
-        "effects": list(p.effects), "backstory": list(p.backstory),
+        "shown": list(p.shown), "effects": list(p.effects),
+        "backstory": list(p.backstory), "flags": list(p.flags), "items": list(p.items),
+        "world_flags": list(p.world_flags), "quest_ids": list(p.quest_ids),
     }
 
 
@@ -86,7 +111,7 @@ def _instance_data(inst: AdventureInstance) -> dict:
         "current_chapter": inst.current_chapter,
         "monsters": {mid: _monster_data(m) for mid, m in inst.monsters.items()},
         "flags": sorted(inst.flags),
-        "roster": dict(inst.roster),
+        "roster": {node: {"home": e.home, "door": e.door} for node, e in inst.roster.items()},
     }
 
 
@@ -105,13 +130,31 @@ def _combat_data(c: CombatState) -> dict:
 # --- restore: dict + content -> WorldState -----------------------------
 
 def restore(data: dict, campaign: Campaign, origins: dict[str, Origin],
-            adventures: dict[str, Adventure], bestiary: dict[str, Monster]) -> WorldState:
+            adventures: dict[str, Adventure], bestiary: dict[str, Monster],
+            npcs: dict[str, Npc] | None = None,
+            quests: dict[str, Quest] | None = None) -> WorldState:
     """Rebuild a `WorldState` from a snapshot, validating it against content.
 
     The content given here is the freshly (re)loaded bundle — the save only
     holds references into it. Raises `SaveError` on the first reference that
-    no longer resolves.
+    no longer resolves — including shape corruption (a list where an object
+    should be): every failure a hand-edited save can cause must come out as a
+    SaveError the host renders as "fix or remove", never a raw traceback.
     """
+    try:
+        return _restore(data, campaign, origins, adventures, bestiary, npcs, quests)
+    except SaveError:
+        raise
+    except (TypeError, AttributeError, ValueError, KeyError) as e:
+        # A container of the wrong JSON type ("shown": 12, "roster": []) fails
+        # inside a coercion loop before any per-field check can name it.
+        raise SaveError(f"save is malformed: {type(e).__name__}: {e}")
+
+
+def _restore(data: dict, campaign: Campaign, origins: dict[str, Origin],
+             adventures: dict[str, Adventure], bestiary: dict[str, Monster],
+             npcs: dict[str, Npc] | None = None,
+             quests: dict[str, Quest] | None = None) -> WorldState:
     fmt = data.get("save_format")
     if fmt != SAVE_FORMAT:
         raise SaveError(f"save format {fmt!r} not supported (expected {SAVE_FORMAT})")
@@ -122,9 +165,12 @@ def restore(data: dict, campaign: Campaign, origins: dict[str, Origin],
 
     world = WorldState(
         campaign=campaign, origins=origins, adventures=adventures, bestiary=bestiary,
+        npcs=npcs or {}, quests=quests or {},
+        flags=set(_str_items(data, "world_flags", "save")),
         world_seed=_int(data, "world_seed", "save"),
         seed_counter=_int(data, "seed_counter", "save"),
         combat_counter=_int(data, "combat_counter", "save"),
+        dialogue_counter=_int(data, "dialogue_counter", "save"),
         max_running=_int(data, "max_running", "save"),
         shop_stock={k: _as_int(v, f"shop_stock['{k}']") for k, v in data.get("shop_stock", {}).items()},
     )
@@ -155,9 +201,9 @@ def _restore_character(node: str, raw: dict, world: WorldState) -> Character:
         max_hp=_int(raw, "max_hp", ctx), hp=_int(raw, "hp", ctx),
         gold=_int(raw, "gold", ctx), attack=_int(raw, "attack", ctx),
         hit_chance=_int(raw, "hit_chance", ctx),
-        location=_str(raw, "location", ctx), inventory=[str(s) for s in raw.get("inventory", [])],
+        location=_str(raw, "location", ctx), inventory=_str_items(raw, "inventory", ctx),
         creation_seed=_int(raw, "creation_seed", ctx), adventure=raw.get("adventure", ""),
-        flags={str(f) for f in raw.get("flags", [])},
+        flags=set(_str_items(raw, "flags", ctx)),
     )
     if char.origin and char.origin not in world.origins:
         raise SaveError(f"{ctx}: origin '{char.origin}' is not in the loaded content")
@@ -178,22 +224,57 @@ def _restore_character(node: str, raw: dict, world: WorldState) -> Character:
     if char.location and char.location not in rooms:
         raise SaveError(f"{ctx}: location '{char.location}' does not exist "
                         f"(known here: {sorted(rooms)})")
-    known_items = set(world.campaign.shop.by_id()) if world.campaign.shop else set()
+    known_items = world.campaign.item_ids()
     for item in char.inventory:
         if item not in known_items:
             raise SaveError(f"{ctx}: inventory item '{item}' is not in the loaded content")
+    for qid, raw_p in raw.get("quests", {}).items():
+        quest = world.quests.get(qid)
+        if quest is None:
+            raise SaveError(f"{ctx}: quest '{qid}' is not in the loaded content")
+        done = raw_p.get("done", False)
+        if not isinstance(done, bool):
+            # bool(...) would silently turn "false" (a truthy string) into a
+            # completed quest — the same paranoia as _as_int, for the same reason.
+            raise SaveError(f"{ctx}: quest '{qid}' field 'done' must be true/false, "
+                            f"got {done!r}")
+        if done:
+            char.quests[qid] = QuestProgress(objective=len(quest.objectives), done=True)
+            continue
+        # An unfinished quest names its current objective by id; resolving it
+        # against the (possibly edited) content is what makes drift loud.
+        oid = _str(raw_p, "objective", f"{ctx} quest '{qid}'")
+        ids = [o.id for o in quest.objectives]
+        if oid not in ids:
+            raise SaveError(f"{ctx}: quest '{qid}' is on objective '{oid}', which is "
+                            f"no longer one of its objectives {ids}")
+        char.quests[qid] = QuestProgress(objective=ids.index(oid), done=False)
     return char
 
 
-def _restore_pending(node: str, raw: dict, world: WorldState) -> PendingCreation:
+def _restore_pending(node: str, raw: dict,
+                     world: WorldState) -> PendingCreation | PendingDialogue:
+    kind = raw.get("kind")
+    if kind in ("npc", "prologue"):
+        return _restore_dialogue(node, kind, raw, world)
+    if kind != "creation":
+        raise SaveError(f"pending '{node}': unknown kind {kind!r}")
     ctx = f"pending creation '{node}'"
     p = PendingCreation(
         name=_str(raw, "name", ctx), seed=_int(raw, "seed", ctx),
         stage=raw.get("stage", "choose_origin"), description=raw.get("description", ""),
         origin=raw.get("origin"), step=raw.get("step"),
+        shown=[_as_int(i, f"{ctx} shown") for i in raw.get("shown", [])],
         effects=[dict(e) for e in raw.get("effects", [])],
         backstory=[str(s) for s in raw.get("backstory", [])],
+        flags=[str(f) for f in raw.get("flags", [])],
+        items=[str(i) for i in raw.get("items", [])],
+        world_flags=_str_items(raw, "world_flags", ctx),
+        quest_ids=_str_items(raw, "quest_ids", ctx),
     )
+    for qid in p.quest_ids:
+        if qid not in world.quests:
+            raise SaveError(f"{ctx}: pending quest '{qid}' is not in the loaded content")
     if p.stage not in ("choose_origin", "step", "describe"):
         raise SaveError(f"{ctx}: unknown stage '{p.stage}'")
     # Past choose_origin, an origin (and, mid-walk, a step) must exist: the
@@ -207,8 +288,25 @@ def _restore_pending(node: str, raw: dict, world: WorldState) -> PendingCreation
         origin = world.origins.get(p.origin)
         if origin is None:
             raise SaveError(f"{ctx}: origin '{p.origin}' is not in the loaded content")
-        if p.step is not None and p.step not in origin.steps:
+        if p.step is not None and p.step not in origin.graph.steps:
             raise SaveError(f"{ctx}: step '{p.step}' is not in origin '{p.origin}'")
+        if p.stage == "step":
+            # The player's next answer indexes options via `shown`; unchecked,
+            # a corrupt save turns their "1" into an IndexError that kills the
+            # node — and again on every relaunch. Empty `shown` is just as bad:
+            # an unanswerable prompt with no escape (creation keeps every DM).
+            count = len(origin.graph.steps[p.step].options)
+            if not p.shown:
+                raise SaveError(f"{ctx}: stage 'step' with no shown options — "
+                                f"the player could never answer")
+            for i in p.shown:
+                if not 0 <= i < count:
+                    raise SaveError(f"{ctx}: shown option index {i} is outside the "
+                                    f"step's {count} options")
+    known_items = world.campaign.item_ids()
+    for item in p.items:
+        if item not in known_items:
+            raise SaveError(f"{ctx}: pending item '{item}' is not in the loaded content")
     for effects in p.effects:
         for stat, expr in effects.items():
             if stat not in STATS:
@@ -224,6 +322,36 @@ def _restore_pending(node: str, raw: dict, world: WorldState) -> PendingCreation
     return p
 
 
+def _restore_dialogue(node: str, kind: str, raw: dict, world: WorldState) -> PendingDialogue:
+    ctx = f"pending dialogue '{node}'"
+    p = PendingDialogue(
+        kind=kind, source=_str(raw, "source", ctx), step=_str(raw, "step", ctx),
+        shown=[_as_int(i, f"{ctx} shown") for i in raw.get("shown", [])],
+        location=raw.get("location", ""),
+    )
+    if kind == "npc":
+        npc = world.npcs.get(p.source)
+        if npc is None:
+            raise SaveError(f"{ctx}: npc '{p.source}' is not in the loaded content")
+        graph = npc.dialogue
+    else:
+        adventure = world.adventures.get(p.source)
+        if adventure is None or adventure.prologue is None:
+            raise SaveError(f"{ctx}: adventure '{p.source}' has no prologue "
+                            f"in the loaded content")
+        graph = adventure.prologue
+    if p.step not in graph.steps:
+        raise SaveError(f"{ctx}: step '{p.step}' is not in the dialogue of '{p.source}'")
+    if not p.shown:
+        raise SaveError(f"{ctx}: no shown options — the player could never answer")
+    count = len(graph.steps[p.step].options)
+    for i in p.shown:
+        if not 0 <= i < count:
+            raise SaveError(f"{ctx}: shown option index {i} is outside the step's "
+                            f"{count} options")
+    return p
+
+
 def _restore_instance(aid: str, raw: dict, world: WorldState) -> AdventureInstance:
     ctx = f"running adventure '{aid}'"
     adventure = world.adventures.get(aid)
@@ -234,10 +362,16 @@ def _restore_instance(aid: str, raw: dict, world: WorldState) -> AdventureInstan
     if chapter not in adventure.chapters:
         raise SaveError(f"{ctx}: chapter '{chapter}' is not in the adventure "
                         f"(available: {sorted(adventure.chapters)})")
+    roster: dict[str, RosterEntry] = {}
+    for n, e in raw.get("roster", {}).items():
+        if not isinstance(e, dict):
+            raise SaveError(f"{ctx}: roster entry for '{n}' must be an object "
+                            f"with home/door, got {e!r}")
+        roster[str(n)] = RosterEntry(home=str(e.get("home", "")), door=str(e.get("door", "")))
     inst = AdventureInstance(
         adventure=adventure, current_chapter=chapter,
-        flags={str(f) for f in raw.get("flags", [])},
-        roster={str(n): str(home) for n, home in raw.get("roster", {}).items()},
+        flags=set(_str_items(raw, "flags", ctx)),
+        roster=roster,
     )
     rooms = set(inst.locations())
     for mid, m in raw.get("monsters", {}).items():
@@ -250,9 +384,9 @@ def _restore_instance(aid: str, raw: dict, world: WorldState) -> AdventureInstan
             raise SaveError(f"{mctx}: stands in '{monster.location}', not a room of "
                             f"chapter '{chapter}' ({sorted(rooms)})")
         inst.monsters[mid] = monster
-    for node, home in inst.roster.items():
-        if home and home not in world.campaign.world.locations:
-            raise SaveError(f"{ctx}: roster sends '{node}' home to '{home}', "
+    for node, entry in inst.roster.items():
+        if entry.home and entry.home not in world.campaign.world.locations:
+            raise SaveError(f"{ctx}: roster sends '{node}' home to '{entry.home}', "
                             f"which is not a world room")
     return inst
 
@@ -260,7 +394,7 @@ def _restore_instance(aid: str, raw: dict, world: WorldState) -> AdventureInstan
 def _restore_combat(loc: str, raw: dict, world: WorldState) -> CombatState:
     ctx = f"combat at '{loc}'"
     combat = CombatState(
-        location=_str(raw, "location", ctx), order=[str(c) for c in raw.get("order", [])],
+        location=_str(raw, "location", ctx), order=_str_items(raw, "order", ctx),
         current=_int(raw, "current", ctx), adventure=raw.get("adventure", ""),
     )
     if combat.location != loc:
@@ -288,7 +422,7 @@ def _restore_combat(loc: str, raw: dict, world: WorldState) -> CombatState:
 
 
 def _validate_stock(world: WorldState) -> None:
-    known = set(world.campaign.shop.by_id()) if world.campaign.shop else set()
+    known = world.campaign.item_ids()
     for item in world.shop_stock:
         if item not in known:
             raise SaveError(f"shop_stock: item '{item}' is not in the loaded content")
@@ -313,6 +447,18 @@ def _as_int(value, what: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         raise SaveError(f"{what} must be an integer, got {value!r}")
     return value
+
+
+def _str_items(d: dict, key: str, what: str) -> list[str]:
+    """`d[key]` as a list of strings ([] when absent), refusing a bare string.
+
+    Iterating `"abc"` yields `'a','b','c'` without an exception, so a corrupt
+    save would silently garble a flag set — and flags now gate story edges,
+    hooks and quests. Loud beats silent, same as everywhere else here."""
+    value = d.get(key, [])
+    if not isinstance(value, list):
+        raise SaveError(f"{what}: field '{key}' must be a list, got {value!r}")
+    return [str(v) for v in value]
 
 
 # --- storage backends ---------------------------------------------------

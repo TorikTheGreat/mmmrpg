@@ -18,6 +18,9 @@ KEYWORDS = {
     "ir": "move",
     "comprar": "buy",
     "atacar": "attack",
+    "hablar": "talk",
+    "misiones": "quests",
+    "mision": "quests",
     "ayuda": "help",
     "help": "help",
 }
@@ -32,6 +35,7 @@ USAGE = {
     "move": "uso: ir <ubicación>",
     "buy": "uso: comprar <objeto>",
     "attack": "uso: !atacar <objetivo>",
+    "talk": "uso: hablar <alguien>",
 }
 
 # --- Dispatcher / gameplay messages ---
@@ -61,6 +65,8 @@ COMMAND_HELP = {
     "move":      ("ir <lugar>", "moverte a otra ubicación activa"),
     "buy":       ("comprar <objeto>", "comprar en la tienda"),
     "attack":    ("atacar <objetivo>", "atacar en combate"),
+    "talk":      ("hablar <alguien>", "conversar con quien esté aquí"),
+    "quests":    ("misiones", "tus misiones y en qué vas"),
     "help":      ("ayuda", "lista de comandos; «ayuda <comando>» para detalle"),
 }
 
@@ -93,6 +99,24 @@ BUY_NO_SHOP_HERE = "aquí no hay tienda."
 BUY_NO_ITEM = "no existe «{item}» en la tienda."
 BUY_NO_STOCK = "«{item}» está agotado."
 BUY_NO_GOLD = "no te alcanza: «{item}» cuesta {price}o y tienes {gold}o."
+
+# --- NPCs and interactions ---
+LOOK_NPCS = "Puedes hablar con: {who}."
+NO_NPC = "aquí no hay nadie que se llame «{npc}»."
+DIALOGUE_LEFT = "Dejas la conversación atrás."
+DIALOGUE_OVER = "No hay más que decir."
+RECEIVED = "Recibes: {items}."
+ENTRY_LOCKED = "Todavía no ves cómo entrar ahí."
+
+# --- Sidequests ---
+QUEST_STARTED = "Nueva misión — {name}: {description}\nAhora: {objective}"
+QUEST_ADVANCED = "{name} — ahora: {objective}"
+QUEST_DONE = "Misión cumplida — {name}."
+QUEST_LINE = "{name} — {objective}"
+QUEST_LINE_DONE = "{name} — cumplida"
+NO_QUESTS = "No tienes misiones."
+NO_ADVENTURE_SLOT = "Ahora no es el momento — inténtalo más tarde."
+ALREADY_INSIDE = "Ya estás en medio de otra aventura."
 
 # --- Combat ---
 ATTACK_NO_TARGET = "no hay «{target}» aquí."

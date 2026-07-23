@@ -45,7 +45,7 @@ def test_load_adventure_bundles_its_own_graph_and_placement():
 def test_load_origins_ok():
     origins = load_origins(CONTENT / "origins")
     assert {"mercenario", "clero"} <= set(origins)
-    merc = origins["mercenario"]
+    merc = origins["mercenario"].graph          # an origin IS an interaction graph
     assert merc.start in merc.steps
     # every option with a `next` points to an existing step
     for step in merc.steps.values():

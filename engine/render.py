@@ -73,6 +73,11 @@ def look_text(world: WorldState, char: Character) -> str:
         parts.append(f"{loc_ref(world, char.location)}: {loc.description}")
     others = [c.name for c in world.occupants(char.location) if c is not char]
     parts.append(vocab.LOOK_HERE.format(who=", ".join(others)) if others else vocab.LOOK_ALONE)
+    npcs = world.npcs_for(char)
+    if npcs:
+        # "Name (id)": what they're called, and what to type after `hablar`.
+        listed = ", ".join(f"{n.name} ({n.id})" for n in npcs)
+        parts.append(vocab.LOOK_NPCS.format(who=listed))
     shop = world.campaign.shop
     if shop and shop.location == char.location:
         parts.append(_shop_wares(world, shop))
@@ -85,6 +90,12 @@ def _shop_wares(world: WorldState, shop: Shop) -> str:
         qty = "" if it.stock is None else f" [x{world.shop_stock.get(it.id, 0)}]"
         lines.append(f"{it.name} ({it.id}) — {it.price}o{qty}")
     return "\n".join(lines)
+
+
+def format_effects(effects: dict) -> str:
+    """Effects as the short player-facing summary ("PV máx +1d4, Oro -5")."""
+    return ", ".join(f"{vocab.STAT_LABELS.get(stat, stat)} {expr}"
+                     for stat, expr in effects.items())
 
 
 def item_names(world: WorldState, item_ids: list[str]) -> list[str]:

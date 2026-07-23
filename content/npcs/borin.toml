@@ -1,0 +1,56 @@
+# =====================================================================
+#  NPC quest-giver y gancho de aventura. Ejercita:
+#    - give_quest + set_flags en la misma opción (el encargo ES la llave)
+#    - encadenar al prólogo (prologue) desde el diálogo
+#    - una opción condicionada por un flag de MUNDO (world.*): el diálogo
+#      cambia según lo que ya pasó en la campaña — historia emergente
+# =====================================================================
+
+[npc]
+id = "borin"
+name = "Borin, el tendero"
+description = "Mira su tienda medio vacía como quien mira una muela rota."
+start = "mostrador"
+
+[steps.mostrador]
+prompt = "«¿Vienes a comprar o a mirar? Con el robo, poco me queda.»"
+
+  [[steps.mostrador.options]]
+  text = "Preguntar por el robo."
+  lore = "«La banda del Cuervo. Se llevaron hasta el yunque chico. Sé dónde paran, pero nadie quiere ir.»"
+  next = "encargo"
+
+  [[steps.mostrador.options]]
+  text = "«¿Y tu aprendiz? No lo veo por aquí.»"
+  conditions = ["world.la_banda_sabe_de_ti"]
+  lore = "«¿Tolo? Fue tras el hierro él solo, el muy bruto. No volvió.»"
+  next = "encargo"
+
+  [[steps.mostrador.options]]
+  text = "Nada, solo miraba."
+  lore = "Borin gruñe algo sobre la juventud."
+
+[steps.encargo]
+prompt = "«¿Irías tú? Pago bien. El que traiga mi hierro de vuelta no vuelve a pagar herramientas.»"
+
+  [[steps.encargo.options]]
+  text = "Aceptar el encargo."
+  lore = "«Paran en la vieja bodega del camino sur. Cuidado con el de arriba: se hace llamar el Cuervo.»"
+  set_flags = ["acepte_el_encargo"]
+  give_quest = "el_hierro_de_borin"
+  next = "salida"
+
+  [[steps.encargo.options]]
+  text = "Rechazar — demasiado riesgo."
+  lore = "«Ya. Como todos.»"
+
+[steps.salida]
+prompt = "«¿Sales ya, o necesitas prepararte?»"
+
+  [[steps.salida.options]]
+  text = "Salir ahora hacia la bodega."
+  prologue = "la_bodega_del_cuervo"
+
+  [[steps.salida.options]]
+  text = "Prepararme primero."
+  lore = "«El hierro no se recupera solo. Pero mejor vivo que rápido.»"

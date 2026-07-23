@@ -1,0 +1,72 @@
+# =====================================================================
+#  NPC: definición + diálogo. Esqueleto de schema — Marco lo reemplaza.
+#
+#  Un NPC es contenido colocado, igual que un monstruo: lo que ES vive
+#  aquí; DÓNDE está es un placement ([[npcs]] en campaign.toml para el
+#  mundo, [[chapters.X.npcs]] dentro de una aventura).
+#
+#  El diálogo es el mismo grafo de interacción que los orígenes y los
+#  prólogos: pasos con prompt, opciones con condiciones (ocultan la
+#  opción si no se cumplen), efectos, y finales. Este ejercita:
+#    - set_flags     -> el gancho diegético (gira el flag de entrada)
+#    - conditions    -> una opción visible solo con espada en el inventario
+#    - prologue      -> encadenar al prólogo de entrada de la aventura
+# =====================================================================
+
+[npc]
+id = "tabernero"
+name = "Roque, el tabernero"
+description = "Seca jarras con un trapo que ya vio mejores décadas."
+start = "saludo"
+
+[steps.saludo]
+prompt = "«¿Qué va a ser?» — Roque te mira de arriba abajo."
+
+  [[steps.saludo.options]]
+  text = "Preguntar por los rumores."
+  lore = "«Anoche asaltaron el puesto de Borin. Vieron al ladrón huir ladera arriba, hacia la cripta.»"
+  set_flags = ["vio_el_robo"]
+  next = "rumores"
+
+  [[steps.saludo.options]]
+  text = "Apoyar la espada en la barra."
+  conditions = ["has.espada_corta"]
+  lore = "Roque asiente, respetuoso. «Con eso hasta podrías bajar a la cripta.»"
+  next = "rumores"
+
+  [[steps.saludo.options]]
+  text = "Invitar una ronda."
+  lore = "La taberna brinda a tu salud. Roque no olvida a quien invita."
+  effects = { gold = "-2" }
+
+  [[steps.saludo.options]]
+  text = "Dejarse invitar."
+  conditions = ["flag.rep.heroe_del_pueblo"]
+  lore = "«Al héroe no se le cobra.» La jarra llega sola."
+
+  [[steps.saludo.options]]
+  text = "Pagar una ronda para todo el pueblo, en son de paz."
+  conditions = ["flag.rep.desalmado"]
+  lore = "Roque acepta el oro sin sonreír. «Con esto no compras memoria. Pero ayuda.»"
+  effects = { gold = "-10" }
+  set_flags = ["penitencia_pagada"]
+
+  [[steps.saludo.options]]
+  text = "Nada, solo miraba."
+  lore = "Roque vuelve a sus jarras."
+
+[steps.rumores]
+prompt = "«¿Y vas a hacer algo al respecto?»"
+
+  [[steps.rumores.options]]
+  text = "Salir tras el ladrón."
+  prologue = "cripta_del_goblin"
+
+  [[steps.rumores.options]]
+  text = "Ofrecerte a limpiar la cripta por encargo."
+  lore = "«¿En serio? Mira, si vuelves entero, aquí habrá jarra y oro.»"
+  give_quest = "el_favor_de_roque"
+
+  [[steps.rumores.options]]
+  text = "Mejor no meterse."
+  lore = "«Sabia decisión. O cobarde. Según se mire.»"

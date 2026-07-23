@@ -1,0 +1,229 @@
+"""Sidequests, world flags and reputation (Hito 11). The milestone bar: a
+quest defined only in content can be started, advanced and completed — and
+its result survives a restart.
+"""
+
+import json
+
+from engine import quests
+from engine.dispatch import handle_message
+from engine.model import Quest, QuestObjective
+from engine.state import QuestProgress
+from engine.store import restore, snapshot
+from helpers import new_world, with_char
+from transport.base import Message
+
+
+def _dm(w, node, text, now=0.0):
+    return handle_message(w, Message(node, "dm", None, "DM", text), now)
+
+
+def _texts(replies):
+    return "\n".join(r.text for r in replies)
+
+
+def _with_quest(w, node="J1"):
+    """The content path: Roque offers the errand and the player takes it."""
+    with_char(w, node, location="taberna")
+    _dm(w, node, "hablar tabernero")
+    _dm(w, node, "1")                        # rumors (raises the hook flag too)
+    return _dm(w, node, "2")                 # take the errand -> give_quest
+
+
+# --- start, advance, complete — all from content ------------------------
+
+def test_an_npc_can_give_a_quest():
+    w = new_world()
+    replies = _with_quest(w)
+    assert "el_favor_de_roque" in w.characters["J1"].quests
+    assert "Nueva misión" in _texts(replies)
+    assert "espada" in _texts(_dm(w, "J1", "misiones")).lower()   # current objective shown
+
+
+def test_an_objective_completes_the_moment_its_condition_holds():
+    w = new_world()
+    _with_quest(w)
+    w.characters["J1"].gold = 50
+    _dm(w, "J1", "ir tienda")
+    replies = _dm(w, "J1", "comprar espada_corta")
+    progress = w.characters["J1"].quests["el_favor_de_roque"]
+    assert progress.objective == 1                    # armed; now clean the crypt
+    assert "ahora" in _texts(replies).lower()         # and the player was told
+
+
+def test_the_full_quest_rides_the_adventure_to_completion():
+    """Buy the sword, enter through the hook, kill the goblin: the victory
+    chapter raises the world flag, the quest completes on it, and the reward
+    (gold, a public rep announcement) lands where the player now stands."""
+    w = new_world()
+    _with_quest(w)
+    char = w.characters["J1"]
+    char.gold, char.attack, char.hit_chance = 50, 100, 100
+    _dm(w, "J1", "ir tienda")
+    _dm(w, "J1", "comprar espada_corta")
+    _dm(w, "J1", "ir taberna")
+    _dm(w, "J1", "hablar tabernero")
+    _dm(w, "J1", "1")
+    _dm(w, "J1", "1")                                 # chase the thief -> prologue
+    _dm(w, "J1", "1")                                 # in through the crypt mouth
+    gold_before = char.gold
+    replies = handle_message(w, Message("J1", "channel", "cripta", None, "!atacar goblin"), 0.0)
+
+    assert "cripta_limpiada" in w.flags                # the chapter marked the world
+    progress = char.quests["el_favor_de_roque"]
+    assert progress.done
+    loot = w.bestiary["goblin"].loot_gold
+    assert char.gold == gold_before + 10 + loot        # reward + the goblin's loot
+    assert "rep.heroe_del_pueblo" in char.flags        # reputation is just a flag
+    assert any(r.kind == "channel" and r.target == "plaza" and "ronda" in r.text.lower()
+               for r in replies)                       # the room hears the announcement
+    assert "cumplida" in _texts(_dm(w, "J1", "misiones")).lower()
+
+
+def test_progress_survives_a_restart():
+    w = new_world()
+    _with_quest(w)
+    w.characters["J1"].gold = 50
+    _dm(w, "J1", "ir tienda")
+    _dm(w, "J1", "comprar espada_corta")               # objective 1 done
+    w.flags.add("mundo_de_prueba")
+
+    w2 = restore(json.loads(json.dumps(snapshot(w))), w.campaign, w.origins,
+                 w.adventures, w.bestiary, w.npcs, w.quests)
+    assert w2.characters["J1"].quests["el_favor_de_roque"].objective == 1
+    assert "mundo_de_prueba" in w2.flags
+    w2.flags.add("cripta_limpiada")                    # ...the adventure ends after the restart
+    replies = quests.advance(w2)
+    assert w2.characters["J1"].quests["el_favor_de_roque"].done
+    assert "cumplida" in _texts(replies).lower()
+
+
+# --- the second way in: automatic start ---------------------------------
+
+def test_a_quest_with_start_when_starts_by_itself():
+    w = new_world()
+    w.quests["chismosa"] = Quest(
+        id="chismosa", name="La chismosa", description="Alguien vio algo.",
+        start_when=["flag.vio_el_robo"],
+        objectives=[QuestObjective(id="x", description="Averigua más.",
+                                   done_when=["world.nunca"])])
+    with_char(w, "J1", location="taberna")
+    _dm(w, "J1", "hablar tabernero")
+    replies = _dm(w, "J1", "1")                        # raises vio_el_robo
+    assert "chismosa" in w.characters["J1"].quests
+    assert "La chismosa" in _texts(replies)
+
+
+# --- conditions: the one evaluator, everywhere --------------------------
+
+def test_quest_and_world_conditions_resolve():
+    w = new_world()
+    char = with_char(w, "J1")
+    assert not w.condition_met(char, "quest.el_favor_de_roque")
+    char.quests["el_favor_de_roque"] = QuestProgress(objective=2, done=True)
+    assert w.condition_met(char, "quest.el_favor_de_roque")
+    assert not w.condition_met(char, "world.cripta_limpiada")
+    w.flags.add("cripta_limpiada")
+    assert w.condition_met(char, "world.cripta_limpiada")
+    assert not w.condition_met(char, "faction.bandidos")   # aspirational: false, not an error
+
+
+def test_regranting_a_quest_is_silent_and_harmless():
+    w = new_world()
+    _with_quest(w)
+    w.characters["J1"].quests["el_favor_de_roque"].objective = 1
+    replies = quests.grant(w, "J1", w.characters["J1"], "el_favor_de_roque")
+    assert replies == []                               # no reset, no duplicate announcement
+    assert w.characters["J1"].quests["el_favor_de_roque"].objective == 1
+
+
+# --- review regressions -------------------------------------------------
+
+def test_a_bare_string_condition_list_is_rejected_at_load(tmp_path):
+    """`done_when = "has.x"` (forgot the brackets) must fail loudly, not
+    explode into per-character conditions that are silently false forever."""
+    import pytest
+
+    from engine.errors import ContentError
+    from engine.loader import load_quest
+
+    src = (tmp_path / "q.toml")
+    src.write_text('[quest]\nid = "x"\n[[objectives]]\ndescription = "y"\n'
+                   'done_when = "has.espada_corta"\n', encoding="utf-8")
+    with pytest.raises(ContentError, match="list"):
+        load_quest(src)
+
+
+def test_restore_refuses_a_stringly_done_flag():
+    import pytest
+
+    from engine.errors import SaveError
+
+    w = new_world()
+    _with_quest(w)
+    data = snapshot(w)
+    data["characters"]["J1"]["quests"]["el_favor_de_roque"]["done"] = "false"
+    with pytest.raises(SaveError, match="true/false"):
+        restore(data, w.campaign, w.origins, w.adventures, w.bestiary, w.npcs, w.quests)
+
+
+def test_progress_is_saved_by_objective_id_and_drift_fails_loudly():
+    """Inserting an objective between sessions must not silently shift every
+    mid-quest character onto a different goal."""
+    import pytest
+
+    from engine.errors import SaveError
+    from engine.model import QuestObjective
+
+    w = new_world()
+    _with_quest(w)
+    w.characters["J1"].gold = 50
+    _dm(w, "J1", "ir tienda")
+    _dm(w, "J1", "comprar espada_corta")               # now on 'limpiar_la_cripta'
+    data = snapshot(w)
+    assert data["characters"]["J1"]["quests"]["el_favor_de_roque"]["objective"] \
+        == "limpiar_la_cripta"
+
+    # content edited: the objective the save names still exists -> restore lands on it
+    w.quests["el_favor_de_roque"].objectives.insert(0, QuestObjective(
+        id="nuevo", description="algo nuevo", done_when=["world.nunca"]))
+    w2 = restore(data, w.campaign, w.origins, w.adventures, w.bestiary, w.npcs, w.quests)
+    obj = w2.characters["J1"].quests["el_favor_de_roque"].objective
+    assert w.quests["el_favor_de_roque"].objectives[obj].id == "limpiar_la_cripta"
+
+    # ...but an objective that vanished from content fails loudly
+    data["characters"]["J1"]["quests"]["el_favor_de_roque"]["objective"] = "borrado"
+    with pytest.raises(SaveError, match="borrado"):
+        restore(data, w.campaign, w.origins, w.adventures, w.bestiary, w.npcs, w.quests)
+
+
+def test_restore_refuses_a_stringly_world_flag_list():
+    import pytest
+
+    from engine.errors import SaveError
+
+    w = new_world()
+    with_char(w, "J1")
+    data = snapshot(w)
+    data["world_flags"] = "abc"
+    with pytest.raises(SaveError, match="list"):
+        restore(data, w.campaign, w.origins, w.adventures, w.bestiary, w.npcs, w.quests)
+
+
+def test_duplicate_objective_ids_are_rejected_at_load(tmp_path):
+    """Objective ids are the persistence key: a duplicate — even an explicit id
+    colliding with a later auto-generated one — would silently rewind restored
+    progress onto the first match."""
+    import pytest
+
+    from engine.errors import ContentError
+    from engine.loader import load_quest
+
+    src = tmp_path / "q.toml"
+    src.write_text('[quest]\nid = "x"\n'
+                   '[[objectives]]\nid = "objective_2"\ndescription = "a"\n'
+                   'done_when = ["world.a"]\n'
+                   '[[objectives]]\ndescription = "b"\ndone_when = ["world.b"]\n',
+                   encoding="utf-8")           # the 2nd auto-generates 'objective_2'
+    with pytest.raises(ContentError, match="objective_2"):
+        load_quest(src)

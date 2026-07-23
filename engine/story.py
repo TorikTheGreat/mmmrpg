@@ -5,9 +5,10 @@ transitions. After a command changes the state, each running adventure checks
 its current chapter's edges; the first edge whose conditions all hold fires,
 moving that adventure (and only its members) to the next chapter.
 
-Conditions are deliberately minimal — the engine understands exactly one:
+Edge conditions are deliberately minimal — the engine understands two:
 
-    flag.<name>    that flag is raised on this adventure's instance
+    flag.<name>     that flag is raised on this adventure's instance
+    world.<name>    that flag is raised on the persistent world
 
 Everything the engine *knows* mechanically (a creature died, everyone is down)
 is turned into a flag the **content named** (`on_death`, `on_all_down`). That
@@ -15,6 +16,10 @@ inversion is the point: the engine never decides what a chapter is *about*, so
 an adventure can end in a battle, a conversation, a timer or anything else its
 designer invents. An unrecognised condition is false and simply never fires, so
 content may carry aspirational edges the engine cannot evaluate yet.
+
+The reverse direction also exists: a chapter's `set_world_flags` marks the
+persistent world when the chapter is entered — how an adventure's outcome
+becomes part of the overarching, emergent story (and what quests/NPCs read).
 """
 
 from __future__ import annotations
@@ -37,7 +42,7 @@ def _advance_instance(world: WorldState, inst: AdventureInstance) -> list[Reply]
     replies: list[Reply] = []
     _raise_event_flags(world, inst)
     for _ in range(len(inst.adventure.chapters) + 1):    # bound against content cycles
-        edge = next((e for e in inst.chapter().paths if _edge_ready(inst, e)), None)
+        edge = next((e for e in inst.chapter().paths if _edge_ready(world, inst, e)), None)
         if edge is None:
             break
         replies += _enter_chapter(world, inst, edge.to)
@@ -57,13 +62,20 @@ def _raise_event_flags(world: WorldState, inst: AdventureInstance) -> None:
         inst.flags.add(flag)
 
 
-def _edge_ready(inst: AdventureInstance, edge: Edge) -> bool:
-    return all(_condition_met(inst, c) for c in edge.conditions)
+def _edge_ready(world: WorldState, inst: AdventureInstance, edge: Edge) -> bool:
+    return all(_condition_met(world, inst, c) for c in edge.conditions)
 
 
-def _condition_met(inst: AdventureInstance, cond: str) -> bool:
+def _condition_met(world: WorldState, inst: AdventureInstance, cond: str) -> bool:
+    """Edge conditions: `flag.*` reads THIS instance (not a character — a story
+    transition is about the adventure, not any one member); `world.*` reads the
+    shared world, same as everywhere else."""
     verb, _, arg = cond.partition(".")
-    return verb == "flag" and arg in inst.flags
+    if verb == "flag":
+        return arg in inst.flags
+    if verb == "world":
+        return arg in world.flags
+    return False
 
 
 def _enter_chapter(world: WorldState, inst: AdventureInstance, target: str) -> list[Reply]:
@@ -77,6 +89,7 @@ def _enter_chapter(world: WorldState, inst: AdventureInstance, target: str) -> l
     inst.monsters = monsters_for_chapter(inst.adventure, target, world.bestiary)
 
     chapter = inst.chapter()
+    world.flags.update(chapter.set_world_flags)  # the outcome marks the world
     banner = f"{chapter.title}: {chapter.description}"
     dest = chapter.locations[0] if chapter.locations else None
 

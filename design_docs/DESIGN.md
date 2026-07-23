@@ -647,6 +647,8 @@ Tres carriles que avanzan en paralelo después del Hito 10:
 | **Contenido** | la campaña del alpha (la escribe Marco) | al congelar el schema (Hito 10) |
 | **Docs** | guías de campaña / jugador / contribución | incremental, cierra en el Hito 17 |
 
+**Campaña demo + arnés vivo (decidido con Marco al cerrar el Hito 11):** `content/` dejó de ser esqueleto suelto y es una **campaña demo de referencia** que ejercita todas las mecánicas existentes — dos aventuras (una de dos capítulos con reciclaje de canales y NPC interno), tres NPCs, tres quests (por NPC, auto-inicio, grupal vía `world.*`), el arco completo de reputación (marca → redención con `clear_flags`), prólogos con dos puertas. **No es la campaña del alpha** — esa la escribe Marco usando esta como mapa de estructura. Sobre ella corren dos playtests automatizados: `tests/test_demo_campaign.py` (dos jugadores simulados de punta a punta + save/restore a media aventura + **guardián del presupuesto de canales**, que valida también el contenido futuro) y `scripts/rf_playtest.py` (el mismo bucle completo sobre radios reales; lo ejecuta Marco con los nodos por USB). La campaña demo **crece con cada hito**: cada mecánica nueva añade su beat al arnés.
+
 ---
 
 #### Hito 9 — Base operativa: persistencia y legibilidad ✅
@@ -661,19 +663,35 @@ Tres carriles que avanzan en paralelo después del Hito 10:
 
 #### Hito 10 — Motor de interacción genérico + NPCs ⭐
 **Objetivo:** la keystone de la fase (14.2). Una sola primitiva para creación, tutorial, prólogo de entrada y diálogo de NPC. **Congela el schema de contenido narrativo** y con eso desbloquea el track de campaña.
-- [ ] Generalizar el grafo de orígenes (§13) a un **motor de interacción**: nodos-prompt, opciones con **condiciones** (DSL de flags) y **efectos** (stats, flags, objetos, membresía, entrega de canal), tiradas sembradas, terminaciones que **colocan** al jugador.
-- [ ] **NPCs como contenido**: definición en su propio TOML + placement por sala (mismo patrón que `Encounter`), y el comando `hablar`.
-- [ ] **Prólogo de entrada**: cablear la condición `entry` de la aventura a un prólogo real, que además elige **en cuál de los 2 canales** entra el jugador. Se acaba el bloqueo de 14.1 — sin inventar ningún comando `unirse`.
-- [ ] **Membresía de aventura por jugador** (quién fue admitido, por qué puerta, con qué estado).
-- **Listo cuando:** un mismo motor corre los cuatro usos, y una partida de prueba entra a la aventura **solo** por el gancho diegético.
+- [x] Generalizar el grafo de orígenes (§13) a un **motor de interacción** (`engine/interaction.py` + parser compartido en el loader): nodos-prompt, opciones con **condiciones** y **efectos**, tiradas sembradas, terminaciones que **colocan** al jugador. Los orígenes son ahora el mismo grafo (`Origin.graph`).
+- [x] **NPCs como contenido**: definición + diálogo en `content/npcs/<id>.toml`; placement por sala (`[[npcs]]` en campaña para el mundo, `[[chapters.X.npcs]]` en aventuras — mismo patrón que `Encounter`); comando `hablar <id>`. Se ven con `mirar`.
+- [x] **Prólogo de entrada**: `[prologue]` en el TOML de la aventura; sus finales admiten vía `admit()` (el gancho **siempre** se re-chequea: el contenido no puede saltarse la puerta) y eligen **en cuál de los 2 canales** entra el jugador. Se acaba el bloqueo de 14.1 — sin comando `unirse` (hay un test que garantiza que no existe).
+- [x] **Membresía de aventura por jugador**: el roster guarda `home` (a dónde vuelve) y `door` (por qué puerta entró — legible por contenido futuro).
+- **Listo cuando:** ✅ un mismo motor corre los cuatro usos, y la partida de prueba entra a la aventura **solo** por el gancho diegético (`tests/test_interaction.py`).
 - **⛳ checkpoint:** revisar el schema con calma **antes** de escribir contenido contra él — es el contrato que va a cargar toda la campaña.
 
-#### Hito 11 — Flags persistentes, sidequests y reputación
+**Decisiones tomadas al implementar (el porqué corto de cada una):**
+- **Schema de opción:** `text` + `lore` + `conditions[]` + `effects{stat: "+2"/"+1d4"}` + `set_flags[]` + `give_items[]` + (`next` | fin). Finales: `enter`/`at` (admisión por el gancho) o `prologue` (encadena al prólogo de una aventura). `next` y final son excluyentes; `at` exige `enter`.
+- **Condiciones**: `flag.<nombre>` (flags del personaje) y `has.<objeto>` (inventario); desconocida = falsa, así el contenido puede llevar `faction.*` antes de que existan facciones. Una condición no cumplida **oculta** la opción; la numeración que ve el jugador se guarda en el estado pendiente para que su respuesta mapee a lo que vio, aunque su estado cambie entre prompt y respuesta.
+- **`hablar` va por DM**: lo que un NPC te cuenta es TUYO — compartirlo, callarlo o mentir es la asimetría de información sobre la que corre la diplomacia (14.2). Un `hablar` público difundiría cada gancho a la sala.
+- **El diálogo está atado a la sala donde empezó** (presencia aplicada a la conversación): moverse lo cancela. Y un comando reconocido por DM a mitad de diálogo **sale de la conversación y se ejecuta** — en diálogo las únicas respuestas válidas son números, así que no hay ambigüedad; sin esto el jugador quedaría atrapado en «elige un número». La creación no tiene esta salida (su etapa de descripción es texto libre).
+- **Efectos de diálogo aplican al instante** con su propio stream sembrado (`dialogue_counter`, persistido) — a diferencia de la creación, que difiere las tiradas al finalize y las reproduce del seed del personaje. Dos momentos distintos, el mismo determinismo.
+- **El prólogo chequea gancho y slot ANTES de caminar**: a nadie se le hace jugar un prólogo cuya puerta no puede abrirse.
+- **`give_items` se valida contra la tienda** — hoy el único registro de objetos que existe. Cuando haya un registro de items propio, esta validación apunta ahí.
+- **Entrega de canal como efecto**: reservada para el Hito 13, como estaba previsto (el slot del schema queda definido por los finales; no se inventó por adelantado).
+- **Membresía exclusiva**: un personaje está en una sola aventura a la vez; `admit` rechaza a quien ya está dentro de otra, y una re-admisión por otra puerta conserva el `home` original (si no, el «a dónde vuelvo» sería una sala de aventura y el save se envenenaría).
+- **En un final que coloca, la puerta se chequea antes que el botín**: si la entrada falla (slot ocupado entre prompt y respuesta), no se entregan objetos/efectos — reintentarlo no duplica nada. Los `set_flags` sí aplican primero: la propia opción puede girar el flag que es su llave.
+- **Hueco conocido (a decidir con la campaña, no inventado ahora):** un diálogo repetible con `give_items`/`effects` en una opción intermedia es **farmeable** — el DSL de condiciones no tiene negación ni marcador de «una sola vez», así que el contenido no puede expresar «esta recompensa ya fue tomada». Mitigación hoy: poner recompensas solo en finales **`enter`** (el motor las entrega únicamente si la puerta abre, y una entrada no se repite) o aceptar el farmeo; el loader rechaza recompensas en opciones que encadenan a un prólogo, porque ahí la entrada aún no está asegurada. Si duele al escribir la campaña, la extensión natural es `not.flag.<x>` o un `once = true` por opción.
+
+#### Hito 11 — Flags persistentes, sidequests y reputación ✅
 **Objetivo:** el sustrato de estado que la capa social da por sentado.
-- [ ] **Flags de mundo y de personaje**, persistidos (Hito 9) — hoy existen en memoria y por instancia.
-- [ ] **Sidequests**: seguimiento de una serie de objetivos por personaje/grupo. Los pide §6 explícitamente (el canal de settlement **se gana** completando sidequests difíciles).
-- [ ] **Reputación** como flags sociales legibles por el contenido — incluida la marca de *snitch* (14.2). El castigo es social; el motor solo recuerda.
-- **Listo cuando:** una sidequest definida solo en contenido se puede empezar, avanzar y completar, y su resultado sobrevive a un reinicio.
+- [x] **Flags de mundo y de personaje**, persistidos. Namespace `world.<flag>` (`WorldState.flags`), girado por contenido: `set_world_flags` en opciones de interacción **y en capítulos** (alcanzar un capítulo marca el mundo — así la victoria de una aventura deja huella persistente que quests y NPCs leen: la historia overarching emergente de 14.1).
+- [x] **Sidequests** (`content/quests/<id>.toml`, motor en `engine/quests.py`): serie **ordenada** de objetivos; cada objetivo es un conjunto de condiciones del DSL (AND; paralelo = un objetivo con varias condiciones). Dos vías de inicio, **ambas** (decisión de Marco): `give_quest` desde una opción de interacción, y `start_when` automático por condición. Bloque `[complete]` con el mismo vocabulario de efectos de las opciones (+`announce` público opcional). Comando `misiones` para ver el progreso. Progreso **por personaje**; una quest grupal se expresa leyendo `world.*` (estado compartido) — sin sistema de tracking grupal aparte.
+- [x] **Reputación** = convención `rep.*` sobre los flags de personaje, sin sistema nuevo (diseño de Marco): el cambio se anuncia al jugador por DM y, **solo cuando el contenido lo pide** (`announce`), a la sala; después el flag es interno y se delata por chisme o por cómo reaccionan los NPCs (opciones condicionadas). «Limpiar tu nombre» = `clear_flags` desde una interacción. **Diferido:** decay por timer — exige maquinaria de tiempo sobre flags que no existe; se decide si el playtest lo pide.
+- **Listo cuando:** ✅ una sidequest definida solo en contenido se puede empezar, avanzar y completar, y su resultado sobrevive a un reinicio (`tests/test_quests.py`, incluido el recorrido completo espada→cripta→victoria→recompensa+marca pública).
+- **Hueco conocido (mismo linaje que el del Hito 10):** los flags de mundo son pegajosos — una quest cuyos objetivos leen `world.*` ya girado se completa al instante para cualquier personaje nuevo (incluido un re-roll tras morir), re-disparando recompensa y anuncio. Sin `once`/negación en el DSL, la puerta se cierra **en contenido**: que algún objetivo dependa de un flag ganable una sola vez. El progreso del save nombra el objetivo por **id**, no por índice, así editar una quest entre sesiones falla ruidoso en vez de correr a todos los personajes de objetivo.
+
+**La arquitectura de los objetivos (decisión de Marco, 2026-07-23):** todo habla en **flags true/false** puestos por *funciones-evento* modulares. Catálogo actual: opción de interacción elegida (`set_flags`/`set_world_flags`), muerte de criatura (`on_death`), grupo caído (`on_all_down`), capítulo alcanzado (`set_world_flags`), objeto en inventario (`has.`), quest completada (`quest.`). Un tipo nuevo de sidequest no toca el sistema de quests: se escribe una función-evento nueva que gire un flag. El evaluador es **único** (`WorldState.condition_met`: `flag.` / `has.` / `world.` / `quest.`; desconocida = falsa) — una condición significa lo mismo en opciones, ganchos de entrada, objetivos y (para `world.*`/`flag.` de instancia) aristas del grafo.
 
 #### Hito 12 — Facciones
 **Objetivo:** que la afiliación tenga efecto mecánico, con el diseño de incentivos en contenido.
@@ -716,7 +734,7 @@ Tres carriles que avanzan en paralelo después del Hito 10:
 - [ ] **Comando/script `calibrar`**: medir en *ese* despliegue el delay mínimo que entrega al primer intento y ajustar los knobs. Reusa `transport/telemetry.py`.
 - [ ] **Auto-detección de proximidad/TX**: RSSI muy alto (p.ej. > −40 dBm) → sugerir o aplicar bajar `tx_power` y apagar RX boosted gain. Es el modo de fallo más probable con mucha gente junta.
 - [ ] **Medir el techo de airtime**: cuántos jugadores concurrentes aguanta un nodo-DM antes de que la latencia se vuelva injugable. Es el riesgo abierto de la fase.
-- [ ] **Extender `scripts/rf_playtest.py` a una aventura completa** (ahora que la entrada existe), incluyendo un paso sigiloso.
+- [~] **Extender `scripts/rf_playtest.py` a una aventura completa** — hecho al cerrar el Hito 11 (bucle completo: creación → encargo → prólogo → dos capítulos de combate → NPC interno → victoria y regreso, con re-mapeo de canales a mitad de aventura). Falta el paso sigiloso (llega con el Hito 15).
 - **Listo cuando:** existe un número medido de jugadores concurrentes soportados, y la aventura completa se juega sobre RF con el runner.
 
 #### Hito 17 — Documentación y legibilidad

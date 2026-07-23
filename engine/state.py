@@ -14,7 +14,8 @@ import re
 from dataclasses import dataclass, field
 
 from .model import (
-    STATS, Adventure, Campaign, Chapter, CharacterStart, Location, Monster, Origin,
+    STATS, Adventure, Campaign, Chapter, CharacterStart, Location, Monster, Npc,
+    NpcPlacement, Origin, Quest,
 )
 
 # An effect is "<sign><value>", value being an integer or NdM dice.
@@ -49,6 +50,12 @@ class Character:
     #  Earned markers, set by content (a prologue, an NPC, an interaction) and read by
     #  `flag.<name>` conditions. The engine never decides *how* a flag is earned — that
     #  is exactly what lets each adventure design its own idiosyncratic hook.
+    #  Reputation is a naming convention on these, not a separate system: a
+    #  `rep.*` flag is raised/cleared by content and read by content; the
+    #  engine only remembers.
+    quests: dict[str, "QuestProgress"] = field(default_factory=dict)
+    #  Sidequest tracking, by quest id. Progress is per character; a group
+    #  quest reads `world.*` flags, whose state everyone shares.
 
     @property
     def alive(self) -> bool:
@@ -124,6 +131,9 @@ class PendingCreation:
     Only serializable data is kept — no live RNG. The rolls are replayed
     from `seed` over the chosen options' `effects` when creation finalizes,
     so the whole character is reproducible from the seed and the choices.
+    `shown` maps the player's numbered answer onto the options actually
+    displayed (options may be condition-hidden); `flags`/`items` accumulate
+    the non-stat consequences to grant at finalize.
     """
     name: str
     seed: int
@@ -131,8 +141,42 @@ class PendingCreation:
     description: str = ""
     origin: str | None = None
     step: str | None = None
+    shown: list[int] = field(default_factory=list)      # displayed option indices at `step`
     effects: list[dict] = field(default_factory=list)   # chosen options' effects, in order
     backstory: list[str] = field(default_factory=list)  # chosen options' lore, in order
+    flags: list[str] = field(default_factory=list)      # chosen options' set_flags, in order
+    items: list[str] = field(default_factory=list)      # chosen options' give_items, in order
+    world_flags: list[str] = field(default_factory=list)   # chosen options' set_world_flags
+    quest_ids: list[str] = field(default_factory=list)  # chosen options' give_quest grants
+
+
+@dataclass
+class QuestProgress:
+    """Where a character stands in one sidequest: the index of the objective
+    they are on, and whether the quest is finished. Only serializable data."""
+    objective: int = 0
+    done: bool = False
+
+
+@dataclass
+class PendingDialogue:
+    """A dialogue interaction in progress: an NPC conversation or an adventure
+    prologue, walked one DM at a time.
+
+    `shown` holds the indices (into the step's full option list) that were
+    displayed — options may be hidden by conditions, and the state can shift
+    between prompt and answer (a channel action may grant an item), so the
+    player's number must map onto what they actually *saw*, not onto a fresh
+    evaluation. `location` binds the dialogue to the room it began in — NPC
+    talks and prologues alike: walking away ends it ("" = unbound; nothing
+    uses that today, it exists for DM-only flows like the tutorial). Only
+    serializable data.
+    """
+    kind: str                        # "npc" | "prologue"
+    source: str                      # npc id, or adventure id for a prologue
+    step: str
+    shown: list[int] = field(default_factory=list)
+    location: str = ""
 
 
 @dataclass
@@ -192,6 +236,16 @@ def monsters_for_chapter(adventure: Adventure, chapter_id: str,
 
 
 @dataclass
+class RosterEntry:
+    """One admitted member's membership record: where in the world they came
+    from (`home` — where the adventure puts them back when it ends) and which
+    door the hook let them in by (`door` — the room their prologue chose;
+    content can later read it: the two doors are two dramatic approaches)."""
+    home: str
+    door: str = ""
+
+
+@dataclass
 class AdventureInstance:
     """A running adventure: which bundle, where its story stands, the creatures
     it has in play, and who was admitted through its hook.
@@ -208,9 +262,8 @@ class AdventureInstance:
     #  engine events the content declared (`on_death`, `on_all_down`) and read by the
     #  chapters' `flag.<name>` conditions. Distinct from a Character's personal flags,
     #  which are what open an adventure's entry hook.
-    roster: dict[str, str] = field(default_factory=dict)
-    #  node id -> the world room they entered from, so the adventure can put them
-    #  back exactly where they left when it ends. Its keys are the membership.
+    roster: dict[str, RosterEntry] = field(default_factory=dict)
+    #  node id -> membership record. Its keys are the membership.
 
     @property
     def id(self) -> str:
@@ -248,13 +301,22 @@ class WorldState:
     origins: dict[str, Origin] = field(default_factory=dict)
     adventures: dict[str, Adventure] = field(default_factory=dict)   # bundles available to run
     bestiary: dict[str, Monster] = field(default_factory=dict)       # creature definitions
+    npcs: dict[str, Npc] = field(default_factory=dict)               # people definitions
+    quests: dict[str, Quest] = field(default_factory=dict)           # sidequest definitions
     running: dict[str, AdventureInstance] = field(default_factory=dict)   # live instances by id
-    pending: dict[str, PendingCreation] = field(default_factory=dict)
+    pending: dict[str, "PendingCreation | PendingDialogue"] = field(default_factory=dict)
     shop_stock: dict[str, int] = field(default_factory=dict)      # live count of finite-stock items
     combats: dict[str, CombatState] = field(default_factory=dict)        # active combats by location
+    flags: set[str] = field(default_factory=set)
+    #  WORLD flags: the persistent, shared state of the world itself, read by
+    #  `world.<name>` conditions anywhere (options, entry hooks, story edges,
+    #  quest objectives) and raised by content (`set_world_flags` on options
+    #  and chapters). This — not a graph — is how the overarching story is
+    #  recorded: the sequence of adventures that ran leaves its marks here.
     world_seed: int = 0
     seed_counter: int = 0
     combat_counter: int = 0
+    dialogue_counter: int = 0
     max_running: int = 1
     #  How many adventures may run at once. It is a plain number, not a channel
     #  import, so the engine stays transport-agnostic — the host sets it from its
@@ -279,13 +341,16 @@ class WorldState:
     def new(cls, campaign: Campaign, origins: dict[str, Origin] | None = None, *,
             adventures: dict[str, Adventure] | None = None,
             bestiary: dict[str, Monster] | None = None,
+            npcs: dict[str, Npc] | None = None,
+            quests: dict[str, Quest] | None = None,
             world_seed: int = 0) -> "WorldState":
         """Start a fresh game: the world is live, no adventure is running yet."""
         stock: dict[str, int] = {}
         if campaign.shop:
             stock = {it.id: it.stock for it in campaign.shop.items if it.stock is not None}
         return cls(campaign=campaign, origins=origins or {}, adventures=adventures or {},
-                   bestiary=bestiary or {}, shop_stock=stock, world_seed=world_seed)
+                   bestiary=bestiary or {}, npcs=npcs or {}, quests=quests or {},
+                   shop_stock=stock, world_seed=world_seed)
 
     # --- adventures ----------------------------------------------------
     def start_adventure(self, adventure_id: str) -> AdventureInstance | None:
@@ -303,22 +368,43 @@ class WorldState:
         self.running[adventure_id] = inst
         return inst
 
+    def condition_met(self, char: Character | None, cond: str) -> bool:
+        """THE condition evaluator — options, entry hooks, quest objectives and
+        (for `world.*`) story edges all resolve through here, so a condition
+        means exactly one thing everywhere content can write one.
+
+        The DSL: `flag.<name>` reads the character's flags, `has.<item>` their
+        inventory, `world.<name>` the world's shared flags, `quest.<id>` whether
+        they finished that sidequest. An unknown verb is false, so content may
+        carry aspirational conditions (`faction.*` before factions exist) that
+        simply never fire."""
+        verb, _, arg = cond.partition(".")
+        if verb == "world":
+            return arg in self.flags
+        if char is None:
+            return False
+        if verb == "flag":
+            return arg in char.flags
+        if verb == "has":
+            return arg in char.inventory
+        if verb == "quest":
+            progress = char.quests.get(arg)
+            return progress is not None and progress.done
+        return False
+
     def may_enter(self, node: str, adventure_id: str) -> bool:
         """Whether this player has earned an adventure's hook.
 
-        The engine understands exactly one condition, `flag.<name>`: content sets
-        the flag however it likes — a prologue, an NPC, witnessing a theft — and
-        the engine only checks it. That is what lets every adventure design its
-        own idiosyncratic entry without the engine knowing anything about it. An
-        unknown condition is false, so a hook the engine cannot evaluate yet
-        never opens by accident.
+        Content sets the state however it likes — a prologue, an NPC,
+        witnessing a theft — and the engine only checks the declared
+        conditions. That is what lets every adventure design its own
+        idiosyncratic entry without the engine knowing anything about it.
         """
         char = self.characters.get(node)
         adventure = self.adventures.get(adventure_id)
         if char is None or adventure is None or not adventure.entry:
             return False
-        return all(c.startswith("flag.") and c[len("flag."):] in char.flags
-                   for c in adventure.entry)
+        return all(self.condition_met(char, c) for c in adventure.entry)
 
     def admit(self, node: str, adventure_id: str, *, at: str | None = None,
               force: bool = False) -> AdventureInstance | None:
@@ -328,18 +414,28 @@ class WorldState:
         lets you *hear* an adventure, but the engine places you, gives you a turn
         and counts you as a member only from this roster. Returns None when the
         hook has not been earned. `force` is for a GM/admin override, never for
-        the normal path. `at` is the entry point the prologue chose.
+        the normal path. `at` is the entry point the prologue chose — recorded on
+        the roster as the member's door, so content can later ask who came in
+        which way.
         """
         if not force and not self.may_enter(node, adventure_id):
             return None
         char = self.characters[node]
+        if char.adventure and char.adventure != adventure_id:
+            return None       # membership is exclusive: leave one adventure before another
         inst = self.start_adventure(adventure_id)
         if inst is None:
             return None                              # no free adventure slot right now
-        inst.roster[node] = char.location            # where to send them back
+        # On a re-admission (content may run a member through another door) the
+        # original home is kept: char.location is an adventure room by then,
+        # and recording it as home would strand them there when the adventure
+        # ends — and poison the save (home must be a world room).
+        prior = inst.roster.get(node)
+        home = prior.home if prior else char.location
         char.adventure = adventure_id
         rooms = inst.locations()
         char.location = at if at in rooms else (rooms[0] if rooms else char.location)
+        inst.roster[node] = RosterEntry(home=home, door=char.location)
         return inst
 
     def send_home(self, inst: AdventureInstance, *, to: str = "") -> None:
@@ -351,11 +447,11 @@ class WorldState:
         names no real world room, each member returns to where they entered from.
         """
         dest = to if to in self.campaign.world.locations else ""
-        for node, home in inst.roster.items():
+        for node, entry in inst.roster.items():
             char = self.characters.get(node)
             if char is not None:
                 char.adventure = ""
-                char.location = dest or home
+                char.location = dest or entry.home
         self.running.pop(inst.id, None)
 
     def instance_of(self, node: str) -> AdventureInstance | None:
@@ -382,6 +478,34 @@ class WorldState:
         r = random.Random(f"{self.world_seed}:combat:{self.combat_counter}").randint(1, sides)
         self.combat_counter += 1
         return r
+
+    def dialogue_rng(self) -> random.Random:
+        """A fresh deterministic RNG for one dialogue choice's effects.
+
+        Dialogue effects apply immediately (unlike creation, which replays its
+        rolls from the character seed at finalize), so each choice draws from
+        its own seeded stream — the persisted counter makes a session
+        reproducible from the world seed, same as combat.
+        """
+        rng = random.Random(f"{self.world_seed}:dialogue:{self.dialogue_counter}")
+        self.dialogue_counter += 1
+        return rng
+
+    def npcs_for(self, char: Character) -> list[Npc]:
+        """The NPCs this character can see and talk to.
+
+        Resolved through the character's own context — the adventure they are
+        inside, or the world — because room ids may collide across bundles
+        (the same reason CombatState carries its adventure): a bare room-id
+        lookup could surface a world NPC inside an adventure room of the same
+        name."""
+        if char.adventure:
+            inst = self.running.get(char.adventure)
+            placements: list[NpcPlacement] = inst.chapter().npcs if inst else []
+        else:
+            placements = self.campaign.npcs
+        return [self.npcs[p.npc] for p in placements
+                if p.location == char.location and p.npc in self.npcs]
 
     def next_seed(self) -> int:
         """Mint a fresh, deterministic per-character creation seed."""
