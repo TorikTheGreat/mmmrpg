@@ -28,7 +28,9 @@ from . import vocab_es as vocab
 from .model import Interaction, InteractionOption, InteractionStep
 from .render import format_effects
 from .reply import Reply
-from .state import Character, PendingDialogue, WorldState, apply_effects
+from .state import (
+    Character, PendingDialogue, WorldState, apply_rolled, roll_effects,
+)
 
 # --- conditions ---------------------------------------------------------
 
@@ -151,6 +153,14 @@ def advance_dialogue(world: WorldState, node: str, text: str) -> list[Reply]:
         return [Reply("dm", node, vocab.INVALID_CHOICE)]
     option = step.options[pending.shown[idx]]
 
+    # Marco's rule: no transaction takes more than you have. The purse check
+    # runs before ANY consequence — no flags, no ending, no door — and the
+    # dialogue stays on this step so the player can retry or pick otherwise.
+    rolled = roll_effects(option.effects, world.dialogue_rng()) if option.effects else {}
+    if char.gold + rolled.get("gold", 0) < 0:
+        return [Reply("dm", node, vocab.CANT_AFFORD.format(
+            cost=-rolled["gold"], gold=char.gold))]
+
     target = option.enter or option.prologue
     gate_lines = None
     if target:
@@ -174,7 +184,8 @@ def advance_dialogue(world: WorldState, node: str, text: str) -> list[Reply]:
     else:
         gate_lines, gate_replies = None, []
 
-    replies = _apply_option(world, node, char, option, gate_lines=gate_lines)
+    replies = _apply_option(world, node, char, option, gate_lines=gate_lines,
+                            rolled=rolled)
     replies = gate_replies + replies
     if not char.alive:                    # a lethal effect ends the talk — and a
         world.pending.pop(node, None)     # corpse is never walked on or admitted
@@ -237,7 +248,8 @@ def _gate_effects(world: WorldState, node: str, char: Character,
 
 def _apply_option(world: WorldState, node: str, char: Character,
                   option: InteractionOption, *,
-                  gate_lines: list[str] | None = None) -> list[Reply]:
+                  gate_lines: list[str] | None = None,
+                  rolled: dict[str, int] | None = None) -> list[Reply]:
     """One choice's immediate consequences: flags, items, quest, stat effects,
     lore — and, when the content asked for witnesses, a public announcement.
 
@@ -254,8 +266,10 @@ def _apply_option(world: WorldState, node: str, char: Character,
     char.flags.difference_update(option.clear_flags)
     world.flags.update(option.set_world_flags)
     char.inventory.extend(option.give_items)
-    if option.effects:
-        apply_effects(char, option.effects, world.dialogue_rng())
+    if rolled is None and option.effects:      # non-dialogue callers roll here
+        rolled = roll_effects(option.effects, world.dialogue_rng())
+    if rolled:
+        apply_rolled(char, rolled)
         char.hp = min(char.hp, char.max_hp)   # a max_hp *drop* must not leave hp above it
     parts = []
     if option.lore:

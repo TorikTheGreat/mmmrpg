@@ -114,6 +114,7 @@ LOOK_NPCS = "Puedes hablar con: {who}."
 NO_NPC = "aquí no hay nadie que se llame «{npc}»."
 DIALOGUE_LEFT = "Dejas la conversación atrás."
 DIALOGUE_OVER = "No hay más que decir."
+CANT_AFFORD = "No te alcanza: cuesta {cost}o y tienes {gold}o. Reúne más e inténtalo."
 RECEIVED = "Recibes: {items}."
 ENTRY_LOCKED = "Todavía no ves cómo entrar ahí."
 

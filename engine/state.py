@@ -116,6 +116,25 @@ def roll_effect(expr: str, rng: random.Random) -> int:
     return -value if sign == "-" else value
 
 
+def roll_effects(effects: dict[str, str], rng: random.Random) -> dict[str, int]:
+    """Evaluate every effect expression to its concrete delta, in one pass.
+
+    Rolling BEFORE applying lets a payment be checked against the purse and
+    refused whole (Marco's rule: no transaction may take more than you have —
+    it fails and you try again). A refused attempt still consumed its dice
+    draw; that's fine — the stream position is state, and a retry is a new
+    attempt, not a replay. Sorted order keeps a given seed reproducible."""
+    return {stat: roll_effect(effects[stat], rng) for stat in sorted(effects)}
+
+
+def apply_rolled(character: Character, rolled: dict[str, int]) -> None:
+    """Apply concrete deltas (already rolled) to a character's stats."""
+    for stat, delta in rolled.items():
+        if stat not in STATS:
+            raise ValueError(f"unknown stat: {stat}")
+        setattr(character, stat, getattr(character, stat) + delta)
+
+
 def apply_effects(character: Character, effects: dict[str, str], rng: random.Random) -> None:
     """Apply stat effects to `character`, rolling any dice with `rng`.
 

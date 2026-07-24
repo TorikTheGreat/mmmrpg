@@ -258,3 +258,27 @@ def test_hygiene_survives_settlements_without_secret_channels(tmp_path):
     campaign = load_campaign(tmp_path / "c.toml")
     warnings = content_warnings(campaign, {}, {}, {}, {}, {"f": None})
     assert any("nothing ever founds" in w for w in warnings)   # runs, and still warns
+
+
+def test_an_unaffordable_payment_fails_whole_and_is_retryable():
+    """Marco's rule: no transaction takes more than you have — the option
+    fails before ANY consequence (no flag, no quest step), the dialogue stays
+    open, and earning the gold makes the retry work."""
+    w = _militia_town()
+    w.characters["J1"].gold = 10                       # cannot afford the 30
+    _dm(w, "J1", "hablar borin")
+    _pick(w, "J1", "borin", "mostrador", "Hablar de El Faro")
+    _pick(w, "J1", "borin", "faro", "Tomar la empresa")
+    _dm(w, "J1", "hablar borin")
+    _pick(w, "J1", "borin", "mostrador", "Hablar de El Faro")
+    replies = _pick(w, "J1", "borin", "faro", "Aportar materiales")
+    assert "no te alcanza" in _texts(replies).lower()
+    assert w.characters["J1"].gold == 10               # nothing was taken
+    assert "materiales_aportados" not in w.characters["J1"].flags
+    assert "el_faro" not in w.founded
+    assert "J1" in w.pending                           # still talking: try again
+
+    w.characters["J1"].gold = 40                       # the adventures paid off
+    replies = _pick(w, "J1", "borin", "faro", "Aportar materiales")
+    assert w.characters["J1"].gold == 10               # 40 - 30
+    assert "el_faro" in w.founded                      # and the chain completed
