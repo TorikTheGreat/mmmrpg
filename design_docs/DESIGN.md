@@ -750,13 +750,18 @@ Tres carriles que avanzan en paralelo después del Hito 10:
 - **Ajustes al implementar (2026-07-24):** (1) monstruo que pasa percepción = descubrimiento público inmediato, no conocimiento privado — forzado por el combate público por turnos; ver la nota "a ratificar" en 14.2. (2) `colarse` es comando por DM (anunciarlo por canal sería contradictorio). (3) Colarse encadenado (ya oculto → colarse a otra sala) no difunde ni la salida: la sala que dejás nunca te vio llegar. (4) `visto_por.<npc>` es silencioso al girarse: que te enteres de que te vieron es asunto del contenido. (5) `estado` muestra los tres stats nuevos (SIG/PCP/INI). (6) `SAVE_FORMAT` 2→3 (sneaking/noticed_by/stats/stealth_counter persistidos, percepción/iniciativa copiadas al MonsterInstance al spawnear), **con migración automática 2→3**: un save previo carga con todo en 0 (personajes «sin entrenar»), no se rechaza. (7) Pase de revisión del hito: 10 hallazgos confirmados y corregidos + 1 en la re-revisión (los gordos: reubicaciones de historia no limpiaban el sigilo; el save viejo quedaba ilegible; colarse consultaba la aventura equivocada por colisión de ids de sala).
 - **Listo cuando:** un personaje entra a una sala ocupada sin que el canal lo anuncie, y solo quienes pasaron la percepción lo saben. ✅ *(test_stealth.py, 15 tests + beat en el harness de la demo.)*
 
-#### Hito 16 — Campo: calibración, airtime y aventuras sobre RF
+#### Hito 16 — ✅ Campo: calibración, airtime y aventuras sobre RF *(etapa 2 radios; re-medir techo con 4)*
 **Objetivo:** que el despliegue aguante gente de verdad. Esto **habilita** el playtest abierto; no es pulido.
-- [ ] **Comando/script `calibrar`**: medir en *ese* despliegue el delay mínimo que entrega al primer intento y ajustar los knobs. Reusa `transport/telemetry.py`.
-- [ ] **Auto-detección de proximidad/TX**: RSSI muy alto (p.ej. > −40 dBm) → sugerir o aplicar bajar `tx_power` y apagar RX boosted gain. Es el modo de fallo más probable con mucha gente junta.
-- [ ] **Medir el techo de airtime**: cuántos jugadores concurrentes aguanta un nodo-DM antes de que la latencia se vuelva injugable. Es el riesgo abierto de la fase.
-- [~] **Extender `scripts/rf_playtest.py` a una aventura completa** — hecho al cerrar el Hito 11 (bucle completo: creación → encargo → prólogo → dos capítulos de combate → NPC interno → victoria y regreso, con re-mapeo de canales a mitad de aventura). Falta el paso sigiloso (llega con el Hito 15).
-- **Listo cuando:** existe un número medido de jugadores concurrentes soportados, y la aventura completa se juega sobre RF con el runner.
+
+**Decisiones de Marco (2026-07-24):**
+- **Techo de airtime en dos etapas:** se mide YA con las 2 radios conectadas (concurrencia sintética: la radio-jugador emite al ritmo agregado de N jugadores simulados — mide el throughput del nodo-DM, no la contención real del mesh) y el script queda listo para re-correrse con las 4 radios; el número honesto se toma entonces.
+- **Ajuste de TX por proximidad: sugerir por default, `--apply` explícito lo escribe.** La calibración imprime el ajuste recomendado; solo con el flag toca la config de la radio.
+- **Umbral de «injugable»: p90 > 60 s** comando→respuesta. El juego es asíncrono por diseño; «aguanta N jugadores» significa que con N concurrentes el 90% de las respuestas llega en ≤60 s.
+- [x] **Comando/script `calibrar`**: `scripts/calibrate.py` con tres fases (`probe`, `gap`, `ceiling`), lógica de veredicto pura y testeada en `transport/calibration.py`, decisiones sobre el CSV de `transport/telemetry.py`. Todo por DMs PKC — no escribe canales, jamás toca el canal 0. **Medido en banco (2026-07-24, 2 radios a centímetros):** `gap` da el codo limpio en **3 s** (6/6 al primer intento en 4 s y 3 s; 4/6 en 2 s; 2/6 en 1 s) — el default `SEND_GAP=3.0` queda validado con datos, no por corazonada.
+- [x] **Auto-detección de proximidad/TX**: fase `probe` de `calibrate.py`. Juzga sobre la **mediana** de RSSI (un paquete reflejado no reconfigura radios); umbral > −40 dBm → sugiere `tx_power` 2 dBm + `sx126x_rx_boosted_gain` off e imprime los comandos exactos; `--apply` los escribe (decisión de Marco: escribir config es explícito). **En banco:** 8/8 recibidos, mediana −22 dBm → dispara correctamente. No se aplicó: dejaría las radios débiles para el campo.
+- [x] **Medir el techo de airtime** — **medido (2026-07-24, etapa sintética con 2 radios): 12 jugadores concurrentes** (cada jugador simulado comanda cada 90 s; p90 comando→respuesta ≤ 60 s, y ningún comando sin responder). La rampa (medición honesta, segunda corrida): 4 jug. → p90 4,7 s · 8 → 5,1 s · 12 → 7,8 s · 16 → ROTO (8 de 16 comandos sin respuesta). Coincide con la teoría: el DM satura cuando el intervalo agregado (90/N s) se acerca a su tiempo de servicio (~5–7 s por comando: `send_gap` 3 s + turnaround del half-duplex); pasado el codo no es que se enlentezca — directamente **pierde comandos**. Palancas si hace falta más: bajar `send_gap` (el barrido dice que 3 s es el piso fiable con UNA radio DM), multi-radio DM (§14.2), o respuestas más cortas. **Nota de método:** una primera corrida dio 16, pero la revisión del hito encontró que el pacer se auto-limitaba (bloqueaba dentro del throttle del DM) y que el p90 usaba round en vez de ceil — con ambos arreglados y el DM en su propio hilo, el número honesto es 12. Queda registrado porque ES la lección: el arnés de medición también se revisa. **Pendiente:** re-correr con las 4 radios para el número con contención real de mesh (`--player-port` repetible ya lo soporta).
+- [x] **Extender `scripts/rf_playtest.py` a una aventura completa** — hecho al cerrar el Hito 11 (bucle completo: creación → encargo → prólogo → dos capítulos de combate → NPC interno → victoria y regreso, con re-mapeo de canales a mitad de aventura). **Paso sigiloso añadido y corrido (2026-07-24):** tras la victoria, `colarse taberna` (el estado del DM confirma `sneaking` sin broadcast de llegada — y Roque, percepción 80, dejó su `visto_por.tabernero`) y `ir plaza` revela. Corrida completa: ~5 min 15 s, cero timeouts.
+- **Listo cuando:** existe un número medido de jugadores concurrentes soportados, y la aventura completa se juega sobre RF con el runner. ✅ **Cumplido (2026-07-24): 12 concurrentes (sintético, 2 radios, medición post-revisión) + campaña completa con sigilo sobre RF.** El hito queda cerrado en su etapa de 2 radios; la re-medición con 4 radios es el único remanente y no bloquea el Hito 17.
 
 #### Hito 17 — Documentación y legibilidad
 **Objetivo:** que alguien que no escribió el código pueda diseñar una campaña, jugar, y contribuir.
@@ -777,6 +782,115 @@ Tres carriles que avanzan en paralelo después del Hito 10:
 - [ ] Nodo-DM en su configuración de campo (§7), con persistencia y calibración.
 - [ ] Plan de observación: qué queremos aprender (¿la diplomacia ocurre? ¿los canales se negocian? ¿el sigilo se usa? ¿dónde se rompe el airtime?).
 - **Listo cuando:** se jugó, y hay notas suficientes para decidir la Fase 2.
+
+---
+
+## 16. Catálogo de mecánicas implementadas
+
+> **Por qué existe esta sección (pedido de Marco, 2026-07-24):** el inventario canónico de las herramientas que YA existen — para tenerlas presentes al diseñar y para que un diseñador de campañas conozca su caja de herramientas. Se mantiene al día en cada hito (una mecánica nueva = una entrada nueva) y es la fuente de la que saldrán las guías del Hito 17. La verdad última es el código (`engine/`); si esto discrepa, esto es lo que hay que corregir.
+
+### 16.1 Comandos de jugador
+
+Todo llega por texto: `!comando` por el canal de la sala, o el comando pelado por DM al nodo-DM. `ayuda` da la lista; `ayuda <comando>`, el detalle.
+
+| Comando | Qué hace |
+|---|---|
+| `crear <nombre>` | inicia la creación guiada (origen + decisiones con tiradas + descripción libre) |
+| `mirar` | dónde estás, quiénes están (filtrado por sigilo: ves solo a quien sabés que está), NPCs, y la tienda si la hay |
+| `estado` | tu línea de personaje: PV, ATQ, PREC, SIG, PCP, INI, oro y facción |
+| `inventario` | lo que llevás |
+| `ir <lugar>` | moverte a una ubicación activa; salida y llegada se anuncian por canal |
+| `colarse <lugar>` | moverte SIN anunciar la llegada (solo por DM); cada presente tira percepción |
+| `comprar <objeto>` | comprar en la tienda (falla con mensaje si no te alcanza el oro — regla de solvencia) |
+| `atacar <objetivo>` | atacar; abre combate o consume tu turno |
+| `hablar <npc>` | entrar al diálogo del NPC presente (por DM, opciones numeradas) |
+| `misiones` | tus quests y el objetivo en curso |
+| `canales` | tus canales secretos con nombre y clave (para escribirlos en la radio) |
+| `ayuda` | esta lista |
+
+No hay verbo `unirse`: la entrada a aventuras es diegética (hook + prólogo o NPC), test-enforced.
+
+### 16.2 El grafo de interacción (una primitiva, cuatro usos)
+
+Creación de personaje, tutorial, prólogos de entrada y diálogo de NPC son **la misma máquina**: pasos con prompt + opciones numeradas, caminada por DM. Cada opción puede declarar:
+
+- `conditions` — gate de visibilidad (DSL de condiciones, ver 16.3; AND).
+- `effects` — deltas de stats con gramática de dados (`"+2"`, `"+1d4"`, `"-5"`) sobre cualquiera de los 7 stats (`max_hp`, `gold`, `attack`, `hit_chance`, `stealth`, `perception`, `initiative`). Regla de solvencia: si el oro rodado dejaría al personaje en negativo, la opción entera falla con mensaje y se puede reintentar.
+- `set_flags` / `clear_flags` — girar/limpiar flags del personaje (así se limpia un `rep.*`).
+- `set_world_flags` — marcar el mundo compartido.
+- `give_items` — objetos al inventario.
+- `give_quest` — arrancar una sidequest.
+- `give_channel` — entregar por DM el nombre+clave de un canal secreto.
+- `rotate_channel` — rotar la clave de un canal; solo los holders que pasan su `keep` reciben la nueva (el silencio ES el mensaje).
+- `found_settlement` — activar un settlement template (el premio; ver 16.8).
+- `join_faction` / `leave_faction` — alta/baja de facción (los gates son contenido).
+- `announce` — una línea pública en el canal de la sala (para lo que la sala debe presenciar).
+- `lore` + `next` — texto y transición; sin `next` termina; `enter`/`at` admiten a una aventura POR SU HOOK (el contenido no puede saltarse el gate) eligiendo la sala/canal de entrada; `prologue` delega en el prólogo de una aventura.
+
+### 16.3 Condiciones (un solo evaluador)
+
+`WorldState.condition_met` — el mismo DSL en opciones, hooks de entrada, objetivos de quest, `start_when`, `found_when` y `keep`:
+
+- `flag.<nombre>` — flag del personaje · `has.<item>` — inventario · `world.<nombre>` — flag del mundo · `quest.<id>` — quest terminada · `faction.<id>` — afiliación (`faction.none` = sin facción) · `settlement.<id>` — settlement fundado.
+- Verbo desconocido = falso (contenido aspiracional no rompe). **No hay negación** (gap conocido: diálogos farmeables; ver 14).
+
+### 16.4 Flags como funciones-evento (la arquitectura de extensión)
+
+El motor **gira** flags con nombres que elige el contenido; el contenido los **lee** por el DSL. Catálogo de eventos que el motor reporta hoy:
+
+| Evento | Quién lo gira |
+|---|---|
+| `on_death` de un encounter | muerte de esa criatura (flag de instancia → edges del capítulo) |
+| `set_world_flags` de un capítulo | entrar al capítulo (el desenlace marca el mundo persistente) |
+| `on_all_down` de la aventura | todos los miembros presentes caídos (party wipe) |
+| `visto_por.<npc_id>` (personaje) | un NPC pasó percepción contra tu `colarse` — silencioso; que te enteres es asunto del contenido |
+| `[complete]` de una quest | terminarla (flags, world flags, items, efectos, announce, settlement) |
+| `set_flags`/`set_world_flags` de opciones | elegir la opción (creación, NPC, prólogo) |
+
+Convención de contenido: `rep.*` para marcas de reputación (el motor no las trata especial; se giran con `announce` público una vez y viven internas; se limpian por `clear_flags` o quest de redención).
+
+### 16.5 Combate
+
+- Por turnos y público (anuncios por canal de la sala). `atacar` a una criatura viva abre la pelea; **todos los presentes visibles quedan dentro** (presencia = pelea), ordenados por **iniciativa: d20 sembrado + INI** por combatiente (empates estables). El golpe inicial del que abre resuelve fuera de orden.
+- Turno con deadline (`turn_limit` del campaign, default 120 s): recordatorios a 1/3 y 2/3, expiración = turno perdido. Turnos de monstruo resuelven solos.
+- Blancos de monstruo por afiliación: `factions` del encounter con `targeting = "prefer"/"avoid"` y `hit_mod` por facción — la pertenencia importa mecánicamente.
+- Quien entra caminando a una sala en pelea, entra a la pelea (al final de la ronda). Muerte de criatura → loot de oro + `on_death`. Derrota/victoria → `terminal`/`return_to` del capítulo.
+- Determinista: stream `combat_roll` sembrado y persistido.
+
+### 16.6 Sigilo (hito 15)
+
+- `colarse <lugar>`: la llegada no se difunde. Cada presente tira percepción (percentil: notado si `roll ≤ 50 + PCP − SIG`, sin clamp; stream propio persistido). Jugadores que pasan → DM privado; NPCs que pasan → `visto_por.<npc>` silencioso; **un monstruo que pasa te descubre públicamente en el acto** (broadcast) — nota a ratificar en 14.2.
+- Oculto: invisible en `mirar` para quien no te notó, fuera de todo orden de combate, los raids te roban igual. Te revela: atacar (aunque sea a un blanco inexistente — el grito fue público), `ir` normal, o ser descubierto. Colarse encadenado no difunde ni la salida. Toda reubicación del motor (transición, fin de aventura, admisión) limpia el sigilo.
+- Emboscada: tu ataque desde oculto recluta SOLO a tu víctima; las demás criaturas entran cuando alguien las ataca.
+
+### 16.7 Quests
+
+- TOML en `content/quests/`: `objectives` ordenados (`done_when`, AND), avance automático al girar flags. Progreso por personaje **por id de objetivo** (insertar objetivos no corrompe saves). Quest grupal = objetivos que leen `world.*`.
+- Dos entradas (ambas válidas a la vez): `start_when` automático o `give_quest` de una opción. `[complete]` otorga en el vocabulario de opciones (16.2), incluida `complete_found_settlement` (la culminación de una cadena) y `complete_announce` público.
+
+### 16.8 Facciones, settlements y canales secretos
+
+- **Facciones** (`content/factions/`): identidad mínima (el costo/beneficio de pertenecer es contenido). El motor lee membresía en: condiciones `faction.*`, stances de encounters (16.5) y stances de raids. Alta/baja/cambio solo por opciones de contenido; exclusiva (un slot de settlement por radio la fuerza, §6).
+- **Canales secretos** (`[secret_channels.*]` en campaign.toml): clave real minteada en runtime (`secrets.token_bytes` — la única excepción documentada al determinismo), entregada por DM (`give_channel`), rotada por `rotate_channel` contra `keep`. `canales` te lista las tuyas.
+- **Settlements** (`[settlements.*]`): EL PREMIO. Template con `found_when` (la cadena dura), `faction`, `region`. Al fundarse, de una vez: sala nueva caminable en el mundo, announce en la región, clave minteada y entregada a los miembros vivos de la facción, slot de radio del DM aprovisionado en runtime (con backoff y reintentos). Fundación idempotente; orden de fundación = asignación de slots, persistido.
+- **Raids** (`[[raids]]`): banda que pasa cada ~`every` s (jitter sembrado) por sus `locations`; a cada presente le roba con `chance`% un `amount` (dados), modificado por facción (`chance_mod`; −100 = ni te tocan). Announce por canal + DM a cada víctima. Respeta la solvencia (nunca deja oro negativo).
+
+### 16.9 Mundo, aventuras y canales
+
+- **Mundo abierto** (`[world]`): salas planas persistentes, cada una un canal fijo (slots 1–3); `spawn` de nacimiento. **Aventuras** (`content/adventures/`): instanciadas, grafo de capítulos (`paths` con condiciones sobre flags de instancia, `terminal`, `return_to`), salas propias sobre slots reciclados (4–5), `entry` (hook) + `prologue` opcional, roster con `home`/`door`. Slot 6 = settlements; slot 7 = wildcard reservado (secretos presentes en el juego). Canal 0/LongFast jamás lleva tráfico del juego.
+- **Bestiario** (`content/bestiary/`): definición separada de placement (reskin sin tocar historias); overrides inline por aventura. Monstruos: hp/damage/hit_chance/loot_gold/perception/initiative.
+- **NPCs** (`content/npcs/`): definición (+ `perception`) separada del placement (mundo o capítulo). Diálogo = el grafo de 16.2; la presencia se rechequea (reubicarte cancela el diálogo).
+- **Tienda** (`[shop]`): atada a una sala, ítems con precio y stock opcional persistido. Los props de ítems (daño/curación) aún no tienen efecto mecánico (gap conocido).
+- **PSKs legibles**: `key_phrase` → clave AES128 canónica que se lee como palabras (publicable en un tablón). Claves de aventura propias para que reciclar slots no deje escuchar a jugadores viejos.
+
+### 16.10 Infraestructura visible para el diseñador
+
+- **Persistencia**: snapshot JSON atómico (`SAVE_FORMAT` 3, migración automática desde 2), restore estricto con nombres de referencia en los errores. El reloj de pared nunca se persiste (deadlines re-arman al arrancar).
+- **Loader con higiene**: valida referencias cruzadas (flags que nadie gira, condiciones sobre quests inexistentes, salas fantasma, nombres de canal >11 bytes, mensajes >180 bytes de presupuesto…) y avisa por consola (`content_warnings`).
+- **Blocklist**: archivo de nodos bloqueados, recargable en caliente en el host.
+- **Telemetría**: CSV opcional (una fila por rx/tx/ack con hops/SNR) para calibración.
+- **Herramientas**: `tools/dialogue_graph.py` (grafo Mermaid de un diálogo, para diseñar), `scripts/rf_playtest.py` (campaña completa sobre radios reales, con paso sigiloso), `scripts/setup_channels.py` (aprovisionar radios), `scripts/calibrate.py` (calibración de campo: proximidad/RSSI con `--apply` opcional, barrido de `send_gap`, techo de jugadores concurrentes).
+- **Determinismo**: todos los streams de RNG (creación, combate, diálogo, raids, sigilo) sembrados y persistidos; una partida es reproducible desde el seed. Única excepción: las PSK secretas.
 
 ---
 

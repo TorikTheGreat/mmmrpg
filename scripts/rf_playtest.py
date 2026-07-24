@@ -4,7 +4,8 @@
 The same engine as the simulator, over two serial radios (a DM node and a
 scripted player): create a character, buy, talk to Borin, take the errand,
 walk the prologue, fight through both chapters of the adventure, free Tolo,
-and come home a hero — the full diegetic loop, over the air. Every
+come home a hero, and slip into the tavern unseen (`colarse`) — the full
+diegetic loop, stealth included, over the air. Every
 transmission is throttled (`send_gap`); each step is confirmed against the
 DM's world state and only resent after a patient interval (shorter for combat,
 where re-sending *is* taking your turn). The DM side reuses the production
@@ -175,8 +176,11 @@ def main() -> int:
         ("#guarida", "!atacar cuervo", lambda w: monster_dead("cuervo")),
     ]
 
-    try:
-        for step in plan:
+    def run_plan(steps) -> bool:
+        """(text, ok) DM steps; ("#room", text, ok) channel steps with the
+        combat resend cadence. Resends are safe: every step's ok-condition
+        is state the command converges to, so repeating it is idempotent."""
+        for step in steps:
             if step[0].startswith("#"):
                 room, text, ok = step[0][1:], step[1], step[2]
                 send_ch(room, text)
@@ -189,12 +193,29 @@ def main() -> int:
                 good = wait_until(f"after {text!r}", ok, lambda t=text: send_dm(t))
             if not good:
                 log("aborting: a step never confirmed")
-                return 1
+                return False
+        return True
+
+    # The stealth beat (hito 15/16), after the homecoming: sneak into the
+    # tavern — the DM's state must show the move with NO arrival broadcast —
+    # then walk out openly, which reveals.
+    epilogue = [
+        ("colarse taberna", lambda w: char() and char().location == "taberna"
+                            and char().sneaking),
+        ("ir plaza",        lambda w: char() and char().location == "plaza"
+                            and not char().sneaking),
+    ]
+
+    try:
+        if not run_plan(plan):
+            return 1
 
         if not wait_until("homecoming: victory, back in the plaza, quest done",
                           lambda w: char() and char().location == "plaza"
                           and quest("el_hierro_de_borin") and quest("el_hierro_de_borin").done,
                           lambda: None, timeout=300):
+            return 1
+        if not run_plan(epilogue):
             return 1
         c = char()
         log(f"*** OUTCOME: {c.name} at {c.location}, {c.gold}g, flags={sorted(c.flags)}, "

@@ -10,6 +10,7 @@ Documento de entrada para quien (persona o modelo) tome la implementación de la
 1. **`design_docs/DESIGN.md` §15** — el plan de ejecución de la Fase 1 (Hitos 9–18). Es la especificación: cada hito trae objetivo, entregables y un **"listo cuando"** verificable.
 2. **`design_docs/DESIGN.md` §14** — el porqué de cada cosa del plan, ordenado por estado (implementado / comprometido a Fase 1 / después / horizonte largo). §15 dice *qué y cuándo*; §14 dice *por qué*.
 3. **`design_docs/DESIGN.md` §5, §6, §8, §12, §13** — arquitectura de interacción, estructura de canales, stack y frontera motor/contenido, modelo de datos, creación de personaje. Son los invariantes sobre los que se construye todo lo demás.
+4. **`design_docs/DESIGN.md` §16** — el catálogo de mecánicas implementadas: comandos, el grafo de interacción con todos sus efectos, el DSL de condiciones, los flags-evento, y cada sistema (combate, sigilo, quests, facciones, settlements, raids…). Es el inventario de herramientas del diseñador y SE MANTIENE AL DÍA EN CADA HITO: mecánica nueva = entrada nueva en §16, en el mismo commit.
 4. **El código** — `engine/` (lógica pura), `transport/` (radio), `content/` (TOML), `tests/`.
 
 El resto de DESIGN.md es historia del PoC: útil como contexto, no como instrucción.
