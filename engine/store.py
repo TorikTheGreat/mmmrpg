@@ -27,7 +27,7 @@ import random
 from pathlib import Path
 
 from .errors import SaveError
-from .model import STATS, Adventure, Campaign, Monster, Npc, Origin, Quest
+from .model import STATS, Adventure, Campaign, Faction, Monster, Npc, Origin, Quest
 from .state import (
     AdventureInstance, Character, CombatState, MonsterInstance, PendingCreation,
     PendingDialogue, QuestProgress, RosterEntry, WorldState, roll_effect,
@@ -57,6 +57,7 @@ def snapshot(world: WorldState) -> dict:
         "seed_counter": world.seed_counter,
         "combat_counter": world.combat_counter,
         "dialogue_counter": world.dialogue_counter,
+        "raid_counter": world.raid_counter,
         "max_running": world.max_running,
         "characters": {node: _character_data(c, world) for node, c in world.characters.items()},
         "pending": {node: _pending_data(p) for node, p in world.pending.items()},
@@ -75,6 +76,7 @@ def _character_data(c: Character, world: WorldState) -> dict:
         "location": c.location, "inventory": list(c.inventory),
         "creation_seed": c.creation_seed, "adventure": c.adventure,
         "flags": sorted(c.flags),
+        "faction": c.faction,
         # Progress names the objective by ID, not index: inserting an
         # objective into a quest between sessions must not silently shift
         # every mid-quest character onto a different goal.
@@ -132,7 +134,8 @@ def _combat_data(c: CombatState) -> dict:
 def restore(data: dict, campaign: Campaign, origins: dict[str, Origin],
             adventures: dict[str, Adventure], bestiary: dict[str, Monster],
             npcs: dict[str, Npc] | None = None,
-            quests: dict[str, Quest] | None = None) -> WorldState:
+            quests: dict[str, Quest] | None = None,
+            factions: dict[str, Faction] | None = None) -> WorldState:
     """Rebuild a `WorldState` from a snapshot, validating it against content.
 
     The content given here is the freshly (re)loaded bundle — the save only
@@ -142,7 +145,8 @@ def restore(data: dict, campaign: Campaign, origins: dict[str, Origin],
     SaveError the host renders as "fix or remove", never a raw traceback.
     """
     try:
-        return _restore(data, campaign, origins, adventures, bestiary, npcs, quests)
+        return _restore(data, campaign, origins, adventures, bestiary, npcs, quests,
+                        factions)
     except SaveError:
         raise
     except (TypeError, AttributeError, ValueError, KeyError) as e:
@@ -154,7 +158,8 @@ def restore(data: dict, campaign: Campaign, origins: dict[str, Origin],
 def _restore(data: dict, campaign: Campaign, origins: dict[str, Origin],
              adventures: dict[str, Adventure], bestiary: dict[str, Monster],
              npcs: dict[str, Npc] | None = None,
-             quests: dict[str, Quest] | None = None) -> WorldState:
+             quests: dict[str, Quest] | None = None,
+             factions: dict[str, Faction] | None = None) -> WorldState:
     fmt = data.get("save_format")
     if fmt != SAVE_FORMAT:
         raise SaveError(f"save format {fmt!r} not supported (expected {SAVE_FORMAT})")
@@ -165,12 +170,13 @@ def _restore(data: dict, campaign: Campaign, origins: dict[str, Origin],
 
     world = WorldState(
         campaign=campaign, origins=origins, adventures=adventures, bestiary=bestiary,
-        npcs=npcs or {}, quests=quests or {},
+        npcs=npcs or {}, quests=quests or {}, factions=factions or {},
         flags=set(_str_items(data, "world_flags", "save")),
         world_seed=_int(data, "world_seed", "save"),
         seed_counter=_int(data, "seed_counter", "save"),
         combat_counter=_int(data, "combat_counter", "save"),
         dialogue_counter=_int(data, "dialogue_counter", "save"),
+        raid_counter=_as_int(data.get("raid_counter", 0), "save field 'raid_counter'"),
         max_running=_int(data, "max_running", "save"),
         shop_stock={k: _as_int(v, f"shop_stock['{k}']") for k, v in data.get("shop_stock", {}).items()},
     )
@@ -204,7 +210,10 @@ def _restore_character(node: str, raw: dict, world: WorldState) -> Character:
         location=_str(raw, "location", ctx), inventory=_str_items(raw, "inventory", ctx),
         creation_seed=_int(raw, "creation_seed", ctx), adventure=raw.get("adventure", ""),
         flags=set(_str_items(raw, "flags", ctx)),
+        faction=str(raw.get("faction", "")),
     )
+    if char.faction and char.faction not in world.factions:
+        raise SaveError(f"{ctx}: faction '{char.faction}' is not in the loaded content")
     if char.origin and char.origin not in world.origins:
         raise SaveError(f"{ctx}: origin '{char.origin}' is not in the loaded content")
     if char.adventure:

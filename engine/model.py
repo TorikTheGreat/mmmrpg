@@ -37,6 +37,19 @@ class Edge:
 
 
 @dataclass
+class FactionStance:
+    """How a creature treats members of one faction — the per-encounter,
+    content-defined reading of affiliation (the whole point of factions
+    having mechanical weight).
+
+    `hit_mod` shifts the creature's hit chance against those members;
+    `targeting` shifts who it goes for: "avoid" (attacked only when nobody
+    else stands) or "prefer" (attacked first). Empty = normal order."""
+    hit_mod: int = 0
+    targeting: str = ""          # "" | "avoid" | "prefer"
+
+
+@dataclass
 class Encounter:
     """A monster *placed* somewhere in a chapter. Definition and placement are
     separate concerns: what a goblin **is** lives in the bestiary (reusable
@@ -44,10 +57,13 @@ class Encounter:
 
     `on_death` is the instance flag the engine raises when this creature dies.
     The engine reports the mechanical event; the content decides what it *means*
-    — which is what lets an adventure end in something other than a battle."""
+    — which is what lets an adventure end in something other than a battle.
+    `factions` gives this placement its stance toward each faction — the same
+    goblin can fear the militia in one adventure and serve it in another."""
     monster: str
     location: str
     on_death: str = ""
+    factions: dict[str, FactionStance] = field(default_factory=dict)
 
 
 @dataclass
@@ -174,6 +190,7 @@ class Campaign:
     shop: Shop | None
     adventures: dict[str, Adventure] = field(default_factory=dict)
     npcs: list["NpcPlacement"] = field(default_factory=list)   # who stands where in the world
+    raids: list["Raid"] = field(default_factory=list)          # bands that pass through
     turn_limit: int = 120     # seconds a combat turn lasts before it expires
 
     def item_ids(self) -> set[str]:
@@ -237,10 +254,10 @@ class Quest:
 class InteractionOption:
     """A choice at an interaction step.
 
-    `conditions` gate whether the option is *shown* (AND; the DSL is the story
-    graph's: `flag.<name>` reads the character's flags, `has.<item>` their
-    inventory; an unknown condition is false, so content may carry aspirational
-    gates — e.g. `faction.<id>` before factions exist — without breaking).
+    `conditions` gate whether the option is *shown* (AND, the shared DSL:
+    `flag.*`, `has.*`, `world.*`, `quest.*`, `faction.*`; an unknown condition
+    is false, so content may carry aspirational gates — e.g. `settlement.*`
+    before settlements exist — without breaking).
 
     Picking it applies `effects` (stat deltas), raises `set_flags` on the
     character, adds `give_items` to their inventory, shows `lore`, and moves to
@@ -259,6 +276,11 @@ class InteractionOption:
     set_world_flags: list[str] = field(default_factory=list)
     give_items: list[str] = field(default_factory=list)
     give_quest: str = ""   # start this sidequest for the character
+    join_faction: str = ""     # enroll the character in this faction (overwrites)
+    leave_faction: bool = False   # drop out of whatever faction they are in
+    #  Recruitment, defection and desertion are all content: the option's
+    #  `conditions` are the gate (a betrayal quest's flag, a bribe, faction.none),
+    #  the engine only flips the membership.
     announce: str = ""
     #  A line broadcast on the character's current channel when the option is
     #  picked — for the consequences the whole room should witness ("X rompió
@@ -293,6 +315,42 @@ class Origin:
     name: str
     intro: str
     graph: Interaction
+
+
+@dataclass
+class Faction:
+    """A faction's identity. Deliberately minimal: the engine reads membership
+    (`faction.<id>` conditions, encounter stances, raid odds) but never decides
+    what belonging costs or grants — rivalries, tributes and recruitment gates
+    are incentive design, and incentive design is content (14.2)."""
+    id: str
+    name: str
+    description: str = ""
+
+
+@dataclass
+class Raid:
+    """A band that periodically passes through the world — the PBM's "raiders
+    come by and your faction changes the odds of being robbed" (14.2).
+
+    Every roughly `every` seconds (seeded jitter) the band crosses one of its
+    `locations`; each character present is robbed with `chance`% probability
+    of `amount` gold (dice grammar), both shifted per faction by `factions`.
+    The pass is announced on the room's channel; each victim is told by DM."""
+    id: str
+    description: str
+    locations: list[str] = field(default_factory=list)
+    every: int = 3600            # mean seconds between passes
+    chance: int = 50             # % per present character
+    amount: str = "1d6"          # gold taken (effect-roll grammar)
+    factions: dict[str, "RaidStance"] = field(default_factory=dict)
+
+
+@dataclass
+class RaidStance:
+    """A raid's attitude toward one faction: `chance_mod` shifts the robbery
+    probability for its members (-100 = left alone entirely)."""
+    chance_mod: int = 0
 
 
 @dataclass

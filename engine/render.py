@@ -9,11 +9,15 @@ from .model import Shop
 from .state import Character, WorldState
 
 
-def status_line(char: Character) -> str:
-    """One-line character sheet (name, hp, stats, gold)."""
-    return vocab.STATUS.format(
+def status_line(world: WorldState, char: Character) -> str:
+    """One-line character sheet (name, hp, stats, gold, faction if any)."""
+    line = vocab.STATUS.format(
         name=char.name, hp=char.hp, max_hp=char.max_hp,
         attack=char.attack, hit_chance=char.hit_chance, gold=char.gold)
+    faction = world.factions.get(char.faction)
+    if faction:
+        line += vocab.STATUS_FACTION.format(faction=faction.name)
+    return line
 
 
 def loc_name(world: WorldState, location: str) -> str:

@@ -14,8 +14,8 @@ import re
 from dataclasses import dataclass, field
 
 from .model import (
-    STATS, Adventure, Campaign, Chapter, CharacterStart, Location, Monster, Npc,
-    NpcPlacement, Origin, Quest,
+    STATS, Adventure, Campaign, Chapter, CharacterStart, Faction, Location, Monster,
+    Npc, NpcPlacement, Origin, Quest,
 )
 
 # An effect is "<sign><value>", value being an integer or NdM dice.
@@ -56,6 +56,11 @@ class Character:
     quests: dict[str, "QuestProgress"] = field(default_factory=dict)
     #  Sidequest tracking, by quest id. Progress is per character; a group
     #  quest reads `world.*` flags, whose state everyone shares.
+    faction: str = ""
+    #  The one faction this character belongs to ("" = none). Exclusive by
+    #  design (§6: one settlement slot forces choosing); joined, left and
+    #  switched only through content (`join_faction`/`leave_faction` options,
+    #  gated by whatever conditions the designer wrote).
 
     @property
     def alive(self) -> bool:
@@ -303,6 +308,7 @@ class WorldState:
     bestiary: dict[str, Monster] = field(default_factory=dict)       # creature definitions
     npcs: dict[str, Npc] = field(default_factory=dict)               # people definitions
     quests: dict[str, Quest] = field(default_factory=dict)           # sidequest definitions
+    factions: dict[str, Faction] = field(default_factory=dict)       # faction registry
     running: dict[str, AdventureInstance] = field(default_factory=dict)   # live instances by id
     pending: dict[str, "PendingCreation | PendingDialogue"] = field(default_factory=dict)
     shop_stock: dict[str, int] = field(default_factory=dict)      # live count of finite-stock items
@@ -317,6 +323,11 @@ class WorldState:
     seed_counter: int = 0
     combat_counter: int = 0
     dialogue_counter: int = 0
+    raid_counter: int = 0
+    raid_next: dict[str, float] = field(default_factory=dict)
+    #  When each raid next passes (host clock). NOT persisted — like turn
+    #  deadlines, wall-clock schedules are re-armed by the new process after
+    #  a restart; only `raid_counter` (the seeded stream position) survives.
     max_running: int = 1
     #  How many adventures may run at once. It is a plain number, not a channel
     #  import, so the engine stays transport-agnostic — the host sets it from its
@@ -343,6 +354,7 @@ class WorldState:
             bestiary: dict[str, Monster] | None = None,
             npcs: dict[str, Npc] | None = None,
             quests: dict[str, Quest] | None = None,
+            factions: dict[str, Faction] | None = None,
             world_seed: int = 0) -> "WorldState":
         """Start a fresh game: the world is live, no adventure is running yet."""
         stock: dict[str, int] = {}
@@ -350,7 +362,7 @@ class WorldState:
             stock = {it.id: it.stock for it in campaign.shop.items if it.stock is not None}
         return cls(campaign=campaign, origins=origins or {}, adventures=adventures or {},
                    bestiary=bestiary or {}, npcs=npcs or {}, quests=quests or {},
-                   shop_stock=stock, world_seed=world_seed)
+                   factions=factions or {}, shop_stock=stock, world_seed=world_seed)
 
     # --- adventures ----------------------------------------------------
     def start_adventure(self, adventure_id: str) -> AdventureInstance | None:
@@ -375,9 +387,10 @@ class WorldState:
 
         The DSL: `flag.<name>` reads the character's flags, `has.<item>` their
         inventory, `world.<name>` the world's shared flags, `quest.<id>` whether
-        they finished that sidequest. An unknown verb is false, so content may
-        carry aspirational conditions (`faction.*` before factions exist) that
-        simply never fire."""
+        they finished that sidequest, `faction.<id>` their affiliation
+        (`faction.none` = unaffiliated). An unknown verb is false, so content
+        may carry aspirational conditions (`settlement.*` before settlements
+        exist) that simply never fire."""
         verb, _, arg = cond.partition(".")
         if verb == "world":
             return arg in self.flags
@@ -390,6 +403,11 @@ class WorldState:
         if verb == "quest":
             progress = char.quests.get(arg)
             return progress is not None and progress.done
+        if verb == "faction":
+            # `faction.none` reads "belongs to no faction" — the DSL has no
+            # negation, and recruitment options need a way to show themselves
+            # only to the unaffiliated.
+            return char.faction == ("" if arg == "none" else arg)
         return False
 
     def may_enter(self, node: str, adventure_id: str) -> bool:

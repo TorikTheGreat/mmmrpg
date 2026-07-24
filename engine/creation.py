@@ -119,7 +119,7 @@ def _finalize(world: WorldState, node: str, pending: PendingCreation) -> list[Re
     if char.location:                       # let others in the room see the newcomer
         replies.append(Reply("channel", char.location, vocab.BORN_PUBLIC.format(name=char.name)))
     born = vocab.BORN_SUFFIX.format(location=render.loc_ref(world, char.location))
-    replies.append(Reply("dm", node, f"{render.status_line(char)}\n{born}"))
+    replies.append(Reply("dm", node, f"{render.status_line(world, char)}\n{born}"))
     for quest_id in pending.quest_ids:      # a starter quest arrives with the birth notice
         replies += quests.grant(world, node, char, quest_id)
     return replies

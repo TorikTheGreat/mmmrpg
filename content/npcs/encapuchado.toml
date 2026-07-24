@@ -1,0 +1,67 @@
+# =====================================================================
+#  El reclutador de la facción rival. Ejercita todo el ciclo de
+#  membresía, gateado SOLO por condiciones de contenido:
+#    - faction.none  -> la oferta solo se muestra a los sueltos
+#    - faction.milicia -> la deserción (traición pagada) solo a milicianos
+#    - faction.cuervos -> la salida (leave_faction) solo a miembros
+#  El announce hace pública la deserción: la sala ve el gesto, no el trato.
+# =====================================================================
+
+[npc]
+id = "encapuchado"
+name = "Un encapuchado"
+description = "Bebe solo, de espaldas a la pared. Te estaba mirando primero."
+start = "sombra"
+
+[steps.sombra]
+prompt = "«¿Buscas trabajo, o buscas problemas?»"
+
+  [[steps.sombra.options]]
+  text = "Escuchar su propuesta."
+  conditions = ["faction.none"]
+  lore = "«Los Cuervos cuidan a los suyos. Pregunta por ahí quién come mejor.»"
+  next = "oferta"
+
+  [[steps.sombra.options]]
+  text = "«La Milicia no paga. ¿Y ustedes?»"
+  conditions = ["faction.milicia"]
+  lore = "El encapuchado sonríe por primera vez. «Un desertor con criterio.»"
+  next = "desercion"
+
+  [[steps.sombra.options]]
+  text = "«Quiero salirme. De todo esto.»"
+  conditions = ["faction.cuervos"]
+  lore = "«Nadie sale limpio. Pero nadie te retiene.»"
+  leave_faction = true
+
+  [[steps.sombra.options]]
+  text = "Problemas no, gracias."
+  lore = "Vuelve a su jarra como si no existieras."
+
+[steps.oferta]
+prompt = "«Marca del Cuervo, bolsillo lleno. ¿Entras?»"
+
+  [[steps.oferta.options]]
+  text = "Aceptar la marca."
+  lore = "Te aprietan el antebrazo. Ya está: eres cuervo."
+  join_faction = "cuervos"
+  effects = { gold = "+10" }
+
+  [[steps.oferta.options]]
+  text = "Pensarlo mejor."
+  lore = "«Piénsalo con hambre, se piensa distinto.»"
+
+[steps.desercion]
+prompt = "«Deserta y te pago el doble de bienvenida. La Milicia ni se entera... hoy.»"
+
+  [[steps.desercion.options]]
+  text = "Desertar a los Cuervos."
+  lore = "El oro pesa. La mirada de tus vecinos va a pesar más."
+  join_faction = "cuervos"
+  effects = { gold = "+20" }
+  set_flags = ["rep.desertor"]
+  announce = "Alguien sella un trato con el encapuchado. Un apretón, una bolsa, silencio."
+
+  [[steps.desercion.options]]
+  text = "Mantenerse fiel."
+  lore = "«Lealtad. Qué antigüedad.»"

@@ -44,6 +44,7 @@ NOT_IMPLEMENTED = "«{verb}» todavía no está disponible."
 USE_ON_CHANNEL = "«{verb}» se hace en el canal del lugar (con !)."
 USE_BY_DM = "«{verb}» se hace por privado (DM al motor)."
 STATUS = "{name} — PV {hp}/{max_hp} · ATQ {attack} · PREC {hit_chance}% · Oro {gold}"
+STATUS_FACTION = " · {faction}"    # appended when the character belongs to one
 LOOK_HERE = "Contigo aquí: {who}."
 LOOK_ALONE = "Estás solo aquí."
 HELP_LIST_HEADER = "Comandos"
@@ -107,6 +108,12 @@ DIALOGUE_LEFT = "Dejas la conversación atrás."
 DIALOGUE_OVER = "No hay más que decir."
 RECEIVED = "Recibes: {items}."
 ENTRY_LOCKED = "Todavía no ves cómo entrar ahí."
+
+# --- Factions and raids ---
+JOINED_FACTION = "Ahora perteneces a {name}."
+LEFT_FACTION = "Dejas atrás a {name}. Nadie te lo va a olvidar solo."
+RAID_ROBBED_PUBLIC = "Le vacían los bolsillos a {name}."
+RAID_ROBBED = "Te quitan {gold}o."
 
 # --- Sidequests ---
 QUEST_STARTED = "Nueva misión — {name}: {description}\nAhora: {objective}"

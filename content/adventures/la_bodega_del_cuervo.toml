@@ -60,6 +60,14 @@ locations = ["patio", "bodega"]
   monster = "bandido"
   location = "patio"
   on_death = "guardia_caido"
+    # Stances: los Cuervos no golpean a los suyos (y los evitan al elegir
+    # blanco); a la Milicia la buscan primero y con ganas.
+    [chapters.el_patio.encounters.factions.cuervos]
+    hit_mod = -100
+    targeting = "avoid"
+    [chapters.el_patio.encounters.factions.milicia]
+    hit_mod = 30
+    targeting = "prefer"
 
   [[chapters.el_patio.paths]]
   to = "la_guarida"
@@ -80,6 +88,12 @@ set_world_flags = ["la_banda_sabe_de_ti"]   # llegar hasta aquí ya deja huella
   monster = "cuervo"
   location = "guarida"
   on_death = "cuervo_caido"
+    [chapters.la_guarida.encounters.factions.cuervos]
+    hit_mod = -100
+    targeting = "avoid"
+    [chapters.la_guarida.encounters.factions.milicia]
+    hit_mod = 30
+    targeting = "prefer"
 
   [[chapters.la_guarida.npcs]]
   npc = "prisionero"

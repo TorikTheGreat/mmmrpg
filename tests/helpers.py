@@ -7,8 +7,8 @@ adventures), so a change to the layout touches one file instead of ten.
 from pathlib import Path
 
 from engine.loader import (
-    load_adventures, load_bestiary, load_campaign, load_npcs, load_origins,
-    load_quests, validate_content,
+    load_adventures, load_bestiary, load_campaign, load_factions, load_npcs,
+    load_origins, load_quests, validate_content,
 )
 from engine.state import WorldState, new_character
 
@@ -26,15 +26,17 @@ def load_all():
     adventures = load_adventures(CONTENT / "adventures", bestiary)
     npcs = load_npcs(CONTENT / "npcs")
     quests = load_quests(CONTENT / "quests")
-    validate_content(campaign, adventures, npcs, load_origins(CONTENT / "origins"), quests)
-    return campaign, adventures, bestiary, npcs, quests
+    factions = load_factions(CONTENT / "factions")
+    validate_content(campaign, adventures, npcs, load_origins(CONTENT / "origins"),
+                     quests, factions)
+    return campaign, adventures, bestiary, npcs, quests, factions
 
 
 def new_world(*, with_origins: bool = False, **kw) -> WorldState:
-    campaign, adventures, bestiary, npcs, quests = load_all()
+    campaign, adventures, bestiary, npcs, quests, factions = load_all()
     origins = load_origins(CONTENT / "origins") if with_origins else {}
     return WorldState.new(campaign, origins, adventures=adventures, bestiary=bestiary,
-                          npcs=npcs, quests=quests, **kw)
+                          npcs=npcs, quests=quests, factions=factions, **kw)
 
 
 def with_char(world: WorldState, node: str = "J1", *, name: str = "Grognak",

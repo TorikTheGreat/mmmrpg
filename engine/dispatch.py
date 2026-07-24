@@ -171,7 +171,7 @@ def _handle_help(world: WorldState, msg: Message, cmd: Command, char) -> list[Re
 # --- command handlers --------------------------------------------------
 
 def _handle_status(world: WorldState, node: str, char: Character, cmd: Command) -> list[Reply]:
-    return [Reply("dm", node, render.status_line(char))]
+    return [Reply("dm", node, render.status_line(world, char))]
 
 
 def _handle_look(world: WorldState, node: str, char: Character, cmd: Command) -> list[Reply]:

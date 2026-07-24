@@ -182,7 +182,7 @@ def test_a_return_to_that_is_not_a_world_room_is_rejected():
     from engine.loader import validate_content
     from helpers import load_all
 
-    campaign, adventures, _, npcs, quests = load_all()
+    campaign, adventures, _, npcs, quests, factions = load_all()
     adventures[ADVENTURE].chapters["victoria"].return_to = "ninguna_parte"
     with pytest.raises(ContentError, match="return_to"):
-        validate_content(campaign, adventures, npcs, quests=quests)
+        validate_content(campaign, adventures, npcs, quests=quests, factions=factions)

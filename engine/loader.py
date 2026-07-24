@@ -14,9 +14,10 @@ from pathlib import Path
 
 from .errors import ContentError
 from .model import (
-    STATS, Adventure, Campaign, Chapter, CharacterStart, Edge, Encounter, Interaction,
-    InteractionOption, InteractionStep, Location, Monster, Npc, NpcPlacement, Origin,
-    Quest, QuestObjective, Shop, ShopItem, World,
+    STATS, Adventure, Campaign, Chapter, CharacterStart, Edge, Encounter, Faction,
+    FactionStance, Interaction, InteractionOption, InteractionStep, Location, Monster,
+    Npc, NpcPlacement, Origin, Quest, QuestObjective, Raid, RaidStance, Shop, ShopItem,
+    World,
 )
 
 # Effect grammar: "<sign><value>", value is an integer or an NdM die.
@@ -154,6 +155,8 @@ def _interaction_from(steps_raw: dict, start: str, ctx: str) -> Interaction:
                 set_world_flags=_str_list(opt, "set_world_flags", f"{ctx} [steps.{sid}]"),
                 give_items=_str_list(opt, "give_items", f"{ctx} [steps.{sid}]"),
                 give_quest=opt.get("give_quest", ""),
+                join_faction=opt.get("join_faction", ""),
+                leave_faction=bool(opt.get("leave_faction", False)),
                 announce=opt.get("announce", ""),
                 next=opt.get("next"),
                 enter=opt.get("enter", ""), at=opt.get("at", ""),
@@ -280,7 +283,8 @@ def load_campaign(path) -> Campaign:
     campaign = Campaign(
         id=cid, name=name, description=camp.get("description", ""), key_phrase=key_phrase,
         world=world, locations=locations, character_start=character_start,
-        shop=shop, npcs=_placements_from(raw, ctx), turn_limit=turn_limit,
+        shop=shop, npcs=_placements_from(raw, ctx), raids=_raids_from(raw, ctx),
+        turn_limit=turn_limit,
     )
     _validate_campaign(campaign, ctx)
     return campaign
@@ -306,6 +310,14 @@ def _validate_campaign(c: Campaign, ctx: str) -> None:
             raise ContentError(
                 f"{ctx} [[npcs]]: '{p.npc}' placed in '{p.location}', which is not one "
                 f"of the world's locations")
+    for r in c.raids:
+        for loc in r.locations:
+            if loc not in c.world.locations:
+                raise ContentError(
+                    f"{ctx} raid '{r.id}': passes through '{loc}', which is not one "
+                    f"of the world's locations")
+        if not r.locations:
+            raise ContentError(f"{ctx} raid '{r.id}': needs at least one location")
 
 
 # --- Bestiary: what exists in the setting ------------------------------
@@ -346,7 +358,8 @@ def load_adventure(path, bestiary: dict[str, Monster] | None = None) -> Adventur
         encounters = [
             Encounter(monster=_require(e, "monster", f"{cctx} encounter"),
                       location=_require(e, "location", f"{cctx} encounter"),
-                      on_death=e.get("on_death", ""))
+                      on_death=e.get("on_death", ""),
+                      factions=_stances_from(e, f"{cctx} encounter"))
             for e in c.get("encounters", [])
         ]
         chapters[cid] = Chapter(
@@ -439,7 +452,8 @@ def _validate_adventure(a: Adventure, ctx: str, bestiary: dict[str, Monster]) ->
 def validate_content(campaign: Campaign, adventures: dict[str, Adventure],
                      npcs: dict[str, Npc] | None = None,
                      origins: dict[str, Origin] | None = None,
-                     quests: dict[str, Quest] | None = None) -> None:
+                     quests: dict[str, Quest] | None = None,
+                     factions: dict[str, Faction] | None = None) -> None:
     """Cross-bundle checks that need several halves of the content at once.
 
     An adventure is loaded on its own (it is a portable bundle), so it cannot
@@ -451,6 +465,7 @@ def validate_content(campaign: Campaign, adventures: dict[str, Adventure],
     """
     npcs = npcs or {}
     quests = quests or {}
+    factions = factions or {}
     for aid, a in adventures.items():
         for cid, ch in a.chapters.items():
             if ch.return_to and ch.return_to not in campaign.world.locations:
@@ -461,9 +476,20 @@ def validate_content(campaign: Campaign, adventures: dict[str, Adventure],
                 if p.npc not in npcs:
                     raise ContentError(
                         f"adventure '{aid}' [chapters.{cid}]: places unknown npc '{p.npc}'")
+            for e in ch.encounters:
+                for fid in e.factions:
+                    if fid not in factions:
+                        raise ContentError(
+                            f"adventure '{aid}' [chapters.{cid}]: encounter "
+                            f"'{e.monster}' has a stance for unknown faction '{fid}'")
     for p in campaign.npcs:
         if p.npc not in npcs:
             raise ContentError(f"campaign [[npcs]]: unknown npc '{p.npc}'")
+    for r in campaign.raids:
+        for fid in r.factions:
+            if fid not in factions:
+                raise ContentError(f"raid '{r.id}': has a stance for unknown "
+                                   f"faction '{fid}'")
 
     interactions = [(f"npc '{nid}'", n.dialogue) for nid, n in npcs.items()]
     interactions += [(f"origin '{oid}'", o.graph) for oid, o in (origins or {}).items()]
@@ -477,6 +503,10 @@ def validate_content(campaign: Campaign, adventures: dict[str, Adventure],
                     raise ContentError(
                         f"{what} [steps.{sid}]: gives unknown quest '{opt.give_quest}' "
                         f"(available: {sorted(quests)})")
+                if opt.join_faction and opt.join_faction not in factions:
+                    raise ContentError(
+                        f"{what} [steps.{sid}]: joins unknown faction "
+                        f"'{opt.join_faction}' (available: {sorted(factions)})")
 
     for qid, quest in quests.items():
         for item in quest.complete_give_items:
@@ -525,12 +555,78 @@ def _validate_endings(what: str, inter: Interaction, campaign: Campaign,
                         f"the door would silently fall back to the first room")
 
 
+# --- Factions and raids ------------------------------------------------
+
+def _stances_from(raw: dict, ctx: str) -> dict[str, FactionStance]:
+    """Parse a `[<parent>.factions.<id>]` stance table."""
+    out: dict[str, FactionStance] = {}
+    for fid, st in raw.get("factions", {}).items():
+        targeting = st.get("targeting", "")
+        if targeting not in ("", "avoid", "prefer"):
+            raise ContentError(f"{ctx} [factions.{fid}]: targeting must be "
+                               f"'avoid' or 'prefer', got {targeting!r}")
+        out[fid] = FactionStance(hit_mod=_as_int(st.get("hit_mod", 0), "hit_mod",
+                                                 f"{ctx} [factions.{fid}]"),
+                                 targeting=targeting)
+    return out
+
+
+def load_factions(directory) -> dict[str, Faction]:
+    """Load every `*.toml` in a factions directory."""
+    return _load_dir(directory, lambda f: _keyed(load_faction(f)), "faction")
+
+
+def load_faction(path) -> Faction:
+    raw = _read_toml(path)
+    ctx = str(path)
+    fa = _require(raw, "faction", ctx)
+    fid = _require(fa, "id", f"{ctx} [faction]")
+    if fid == "none":
+        raise ContentError(f"{ctx}: 'none' is reserved — `faction.none` is the "
+                           f"condition for belonging to NO faction")
+    return Faction(id=fid, name=fa.get("name", fid), description=fa.get("description", ""))
+
+
+def _raids_from(raw: dict, ctx: str) -> list[Raid]:
+    """Parse the campaign's `[[raids]]` — bands that pass through the world."""
+    out: list[Raid] = []
+    seen: set[str] = set()
+    for r in raw.get("raids", []):
+        rid = _require(r, "id", f"{ctx} [[raids]]")
+        rctx = f"{ctx} raid '{rid}'"
+        if rid in seen:
+            # The runtime schedule is keyed by id: a duplicate would silently
+            # never fire (the twins fight over one next-pass slot).
+            raise ContentError(f"{ctx}: duplicate raid id '{rid}'")
+        seen.add(rid)
+        amount = str(r.get("amount", "1d6"))
+        if not _EFFECT_RE.match(amount):
+            raise ContentError(f"{rctx}: malformed amount '{amount}' (use 3, 1d6, 2d4)")
+        stances = {fid: RaidStance(chance_mod=_as_int(st.get("chance_mod", 0),
+                                                     "chance_mod", f"{rctx} [factions.{fid}]"))
+                   for fid, st in r.get("factions", {}).items()}
+        every = _require_int(r, "every", rctx)
+        if every <= 0:
+            # `every = 0` would fire on every poll tick: an airtime flood and
+            # a total gold drain from one typo.
+            raise ContentError(f"{rctx}: 'every' must be positive seconds, got {every}")
+        out.append(Raid(
+            id=rid, description=_require(r, "description", rctx),
+            locations=_str_list(r, "locations", rctx),
+            every=every,
+            chance=_as_int(r.get("chance", 50), "chance", rctx),
+            amount=amount, factions=stances,
+        ))
+    return out
+
+
 # --- Flag hygiene ------------------------------------------------------
 
 def content_warnings(campaign: Campaign, adventures: dict[str, Adventure],
                      npcs: dict[str, Npc] | None = None,
                      origins: dict[str, Origin] | None = None,
-                     quests: dict[str, Quest] | None = None) -> list[str]:
+                     quests: dict[str, Quest] | None = None,
+                     factions: dict[str, Faction] | None = None) -> list[str]:
     """Suspicious-but-legal content: conditions that can never fire.
 
     The condition DSL treats an unknown condition as false BY DESIGN (so
@@ -542,6 +638,7 @@ def content_warnings(campaign: Campaign, adventures: dict[str, Adventure],
     silent — those are the aspirational mechanism working as intended.
     """
     npcs, origins, quests = npcs or {}, origins or {}, quests or {}
+    factions = factions or {}
     interactions = [(f"npc '{nid}'", n.dialogue) for nid, n in npcs.items()]
     interactions += [(f"origin '{oid}'", o.graph) for oid, o in origins.items()]
     interactions += [(f"adventure '{aid}' prologue", a.prologue)
@@ -574,6 +671,9 @@ def content_warnings(campaign: Campaign, adventures: dict[str, Adventure],
         elif verb == "has" and arg not in campaign.item_ids():
             warnings.append(f"{where}: reads '{cond}' but no such item exists "
                             f"— it can never fire")
+        elif verb == "faction" and arg != "none" and arg not in factions:
+            warnings.append(f"{where}: reads '{cond}' but no such faction is "
+                            f"registered — it can never fire (typo?)")
 
     for what, inter in interactions:
         for sid, st in inter.steps.items():
@@ -763,6 +863,11 @@ def load_origin(path) -> Origin:
                 raise ContentError(
                     f"{ctx} [steps.{sid}]: an origin option cannot announce — "
                     f"during creation the character stands in no room yet")
+            if opt.join_faction or opt.leave_faction:
+                raise ContentError(
+                    f"{ctx} [steps.{sid}]: an origin option cannot change factions — "
+                    f"recruitment is diegetic (an NPC, a quest), not a birthright; "
+                    f"revisit when the tutorial exists")
     return Origin(id=oid, name=og.get("name", oid), intro=og.get("intro", ""), graph=graph)
 
 

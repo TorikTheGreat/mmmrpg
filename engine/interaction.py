@@ -151,18 +151,26 @@ def advance_dialogue(world: WorldState, node: str, text: str) -> list[Reply]:
     option = step.options[pending.shown[idx]]
 
     target = option.enter or option.prologue
+    gate_lines = None
     if target:
         # A placing ending grants nothing until the door is known to open —
         # otherwise a failed entry (slot taken meanwhile) would hand out the
-        # option's items/effects and let a retry collect them again. Flags DO
-        # apply first: the very option may raise the flag that is its own key.
+        # option's items/effects and let a retry collect them again. Flags and
+        # membership DO apply first: the very option may raise the flag — or
+        # join the faction — that is its own key ("enroll and enter").
         world.pending.pop(node, None)
-        char.flags.update(option.set_flags)
+        gate_lines = _gate_effects(world, char, option)
         refusal = _door_refusal(world, node, char, target)
         if refusal:
+            # The door stayed shut but the gate effects stand (entry deferred,
+            # membership kept) — and anything that changed must be SAID: on
+            # LoRa, a player silently enrolled would first learn it from
+            # `estado`, which reads as a bug, not a story.
+            if gate_lines:
+                refusal.insert(0, Reply("dm", node, "  ".join(gate_lines)))
             return refusal
 
-    replies = _apply_option(world, node, char, option, flags_done=bool(target))
+    replies = _apply_option(world, node, char, option, gate_lines=gate_lines)
     if not char.alive:                    # a lethal effect ends the talk — and a
         world.pending.pop(node, None)     # corpse is never walked on or admitted
         return replies + [Reply("dm", node, vocab.YOU_ARE_DEAD)]
@@ -198,18 +206,39 @@ def _graph_of(world: WorldState, pending: PendingDialogue) -> Interaction | None
     return adventure.prologue if adventure else None
 
 
+def _gate_effects(world: WorldState, char: Character,
+                  option: InteractionOption) -> list[str]:
+    """Flags and faction membership — the consequences a placing ending must
+    apply BEFORE its door check, because either may be the door's own key
+    (an entry hook can read `flag.*` or `faction.*`). Returns the
+    player-facing confirmation lines for the membership changes."""
+    char.flags.update(option.set_flags)
+    lines: list[str] = []
+    if option.leave_faction and char.faction:
+        old = world.factions.get(char.faction)
+        lines.append(vocab.LEFT_FACTION.format(name=old.name if old else char.faction))
+        char.faction = ""
+    if option.join_faction:
+        char.faction = option.join_faction
+        joined = world.factions.get(option.join_faction)
+        lines.append(vocab.JOINED_FACTION.format(
+            name=joined.name if joined else option.join_faction))
+    return lines
+
+
 def _apply_option(world: WorldState, node: str, char: Character,
-                  option: InteractionOption, *, flags_done: bool = False) -> list[Reply]:
+                  option: InteractionOption, *,
+                  gate_lines: list[str] | None = None) -> list[Reply]:
     """One choice's immediate consequences: flags, items, quest, stat effects,
     lore — and, when the content asked for witnesses, a public announcement.
 
     Unlike creation (which defers its rolls to finalize and replays them from
     the character seed), a live character's effects apply now, each choice
-    drawing from its own seeded stream (`dialogue_rng`). `flags_done` skips
-    the flags when a placing ending already raised them before its door
-    check."""
-    if not flags_done:
-        char.flags.update(option.set_flags)
+    drawing from its own seeded stream (`dialogue_rng`). `gate_lines` is set
+    when a placing ending already ran `_gate_effects` before its door check —
+    the lines are kept, the effects are not re-applied."""
+    faction_lines = gate_lines if gate_lines is not None \
+        else _gate_effects(world, char, option)
     char.flags.difference_update(option.clear_flags)
     world.flags.update(option.set_world_flags)
     char.inventory.extend(option.give_items)
@@ -224,6 +253,7 @@ def _apply_option(world: WorldState, node: str, char: Character,
     if option.give_items:
         names = ", ".join(render.item_names(world, option.give_items))
         parts.append(vocab.RECEIVED.format(items=names))
+    parts += faction_lines
     replies = [Reply("dm", node, "  ".join(parts))] if parts else []
     if option.announce and char.location:
         # The one crack of publicity in an otherwise private dialogue: the

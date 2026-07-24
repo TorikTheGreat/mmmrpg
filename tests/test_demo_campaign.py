@@ -131,6 +131,32 @@ def test_the_demo_campaign_end_to_end():
     assert "rep.desalmado" not in bruno.flags             # clean again
     assert "vuelven a mirarte" in _texts(replies)
 
+    # --- factions: the town splits, and the world treats them apart ---
+    _dm(w, "J1", "hablar borin")                          # Ana joins the militia
+    _answer(w, "J1", "borin", "mostrador", "Preguntar por la Milicia")
+    _answer(w, "J1", "borin", "milicia", "Unirse")
+    _dm(w, "J2", "hablar encapuchado")                    # Bruno takes the mark
+    _answer(w, "J2", "encapuchado", "sombra", "Escuchar")
+    _answer(w, "J2", "encapuchado", "oferta", "Aceptar la marca")
+    assert ana.faction == "milicia" and bruno.faction == "cuervos"
+
+    from engine import raids
+    _dm(w, "J1", "ir plaza")
+    _dm(w, "J2", "ir plaza")
+    ana_gold, bruno_gold = ana.gold, bruno.gold
+    raids.rearm(w, now=10_000.0)
+    replies = raids.tick(w, now=w.raid_next["patrulla_de_cuervos"] + 1)
+    assert ana.gold < ana_gold                            # the militia pays the toll
+    assert bruno.gold == bruno_gold                       # nobody robs a cuervo
+    assert any(r.kind == "channel" and r.target == "plaza" for r in replies)
+
+
+def _answer(w, node, npc, step_id, prefix):
+    """Answer a pending dialogue with the option whose text starts with `prefix`."""
+    step = w.npcs[npc].dialogue.steps[step_id]
+    target = next(i for i, o in enumerate(step.options) if o.text.startswith(prefix))
+    return _dm(w, node, str(w.pending[node].shown.index(target) + 1))
+
 
 def test_defeat_also_marks_the_world():
     """Both endings leave a trace — the emergent overarching story."""

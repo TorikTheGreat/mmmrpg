@@ -695,12 +695,15 @@ Tres carriles que avanzan en paralelo después del Hito 10:
 
 **La arquitectura de los objetivos (decisión de Marco, 2026-07-23):** todo habla en **flags true/false** puestos por *funciones-evento* modulares. Catálogo actual: opción de interacción elegida (`set_flags`/`set_world_flags`), muerte de criatura (`on_death`), grupo caído (`on_all_down`), capítulo alcanzado (`set_world_flags`), objeto en inventario (`has.`), quest completada (`quest.`). Un tipo nuevo de sidequest no toca el sistema de quests: se escribe una función-evento nueva que gire un flag. El evaluador es **único** (`WorldState.condition_met`: `flag.` / `has.` / `world.` / `quest.`; desconocida = falsa) — una condición significa lo mismo en opciones, ganchos de entrada, objetivos y (para `world.*`/`flag.` de instancia) aristas del grafo.
 
-#### Hito 12 — Facciones
+#### Hito 12 — Facciones ✅
 **Objetivo:** que la afiliación tenga efecto mecánico, con el diseño de incentivos en contenido.
-- [ ] Registro de facciones (contenido) + `character.faction` (runtime, persistido).
-- [ ] **Leer la afiliación en la tirada de encuentro** — el gancho mecánico mínimo que hace que afiliarse importe.
-- [ ] Reclutamiento por NPC (Hito 10), no por comando.
-- **Listo cuando:** dos personajes de facciones distintas obtienen resultados distintos en el mismo encuentro, con la diferencia definida **solo en contenido**.
+- [x] Registro de facciones (contenido: `content/factions/<id>.toml`) + `character.faction` (runtime, persistido; validado contra el registro al restaurar). Condición `faction.<id>` en el DSL (+ `faction.none` = sin facción — sin negación en el DSL, el contenido necesita poder mostrar «únete» solo a los sueltos). `estado` muestra la facción; la higiene avisa de condiciones `faction.*` sin facción registrada.
+- [x] **La afiliación se lee en TRES mecánicas** (decisión de Marco, 2026-07-23: «las tres»):
+  1. **Modificadores en combate:** un encuentro declara, por facción del objetivo, un delta a la precisión del monstruo contra sus miembros.
+  2. **Targeting:** el mismo bloque puede declarar prioridad — el monstruo *evita* a miembros de una facción (solo los ataca si no queda otro) o los *prefiere* (los ataca primero).
+  3. **Bandas que pasan (encuentros del mundo):** eventos periódicos sembrados en salas del mundo — una banda cruza y tira por robar a cada presente; la facción modifica la probabilidad. Sin combate en v1: es el «te roben» del PBM (14.2); el «te ataquen» como spawn de monstruo en el mundo queda para cuando el playtest lo pida.
+- [x] **Reclutamiento y cambio por interacción, gateado por contenido** (decisión de Marco): efectos `join_faction`/`leave_faction` en opciones; qué condiciones habilitan unirse, abandonar, o cambiar (traición por quest, persuasión por oro) lo declara el diseñador con el sistema de condiciones existente. El motor no impone costo ni lealtad — solo recuerda. En la demo: Borin recluta a la Milicia (`faction.none`), el encapuchado marca Cuervos, compra deserciones a milicianos (con `rep.desertor` + anuncio público) y deja salir (`leave_faction`).
+- **Listo cuando:** ✅ dos personajes de facciones distintas obtienen resultados distintos en el mismo encuentro, con la diferencia definida **solo en contenido** (`tests/test_factions.py`: el bandido nunca toca al cuervo y siempre castiga al miliciano — stances del TOML; la patrulla roba al miliciano y respeta al cuervo). Detalles de implementación: las stances viven en el *placement* (`Encounter.factions`), no en la definición del monstruo — el mismo goblin puede temer a la Milicia en una aventura y servirla en otra; los raids se re-arman al bootear como los deadlines de turno (reloj de pared no se persiste; el stream sembrado `raid_counter` sí); un raid por sala vacía no emite nada (airtime, §3).
 - **Nota de diseño:** el motor no puede evitar el colapso mono-facción; eso se gana o se pierde en los trade-offs que escriba la campaña (14.2).
 
 #### Hito 13 — Canales como recurso: secretos, entrega y rotación

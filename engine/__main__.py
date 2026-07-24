@@ -12,8 +12,8 @@ from pathlib import Path
 
 from .errors import ContentError
 from .loader import (
-    content_warnings, load_adventures, load_bestiary, load_campaign, load_npcs,
-    load_origins, load_quests, validate_content,
+    content_warnings, load_adventures, load_bestiary, load_campaign, load_factions,
+    load_npcs, load_origins, load_quests, validate_content,
 )
 from .model import Adventure, Campaign, Monster, Npc, Origin
 
@@ -35,13 +35,14 @@ def main(argv: list[str] | None = None) -> int:
         adventures = load_adventures(content / "adventures", bestiary)
         npcs = load_npcs(content / "npcs")
         quests = load_quests(content / "quests")
-        validate_content(campaign, adventures, npcs, origins, quests)
+        factions = load_factions(content / "factions")
+        validate_content(campaign, adventures, npcs, origins, quests, factions)
     except ContentError as e:
         print(f"content error: {e}")
         return 1
 
-    _print_summary(campaign, origins, bestiary, adventures, npcs, quests)
-    for w in content_warnings(campaign, adventures, npcs, origins, quests):
+    _print_summary(campaign, origins, bestiary, adventures, npcs, quests, factions)
+    for w in content_warnings(campaign, adventures, npcs, origins, quests, factions):
         print(f"\nWARNING: {w}", end="")
     print()
     return 0
@@ -49,7 +50,7 @@ def main(argv: list[str] | None = None) -> int:
 
 def _print_summary(c: Campaign, origins: dict[str, Origin], bestiary: dict[str, Monster],
                    adventures: dict[str, Adventure], npcs: dict[str, Npc],
-                   quests: dict) -> None:
+                   quests: dict, factions: dict) -> None:
     """Print a human-readable overview of the loaded content."""
     print(f"Campaign: {c.name}")
     if c.description:
@@ -96,6 +97,16 @@ def _print_summary(c: Campaign, origins: dict[str, Origin], bestiary: dict[str, 
     for nid, n in npcs.items():
         where = ", ".join(p.location for p in placements if p.npc == nid) or "unplaced"
         print(f"  - {n.name} ({nid}) — {len(n.dialogue.steps)} steps  · stands in: {where}")
+
+    print(f"\nFactions ({len(factions)}):")
+    for fid, fa in factions.items():
+        print(f"  - {fa.name} ({fid})")
+    if c.raids:
+        print(f"\nRaids ({len(c.raids)}):")
+        for r in c.raids:
+            mods = ", ".join(f"{fid} {st.chance_mod:+d}%" for fid, st in r.factions.items())
+            print(f"  - {r.id}: every ~{r.every}s through {r.locations}  "
+                  f"({r.chance}% for {r.amount} gold{'; ' + mods if mods else ''})")
 
     print(f"\nQuests ({len(quests)}):")
     for qid, q in quests.items():

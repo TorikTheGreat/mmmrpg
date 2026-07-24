@@ -40,12 +40,15 @@ def _mid_game_world():
     handle_message(w, Message("J4", "dm", None, "DM", "hablar tabernero"))
     handle_message(w, Message("J4", "dm", None, "DM", "2"))     # buy a round: rolls, ends
     handle_message(w, Message("J4", "dm", None, "DM", "hablar tabernero"))   # talk again, mid-flow
+    w.characters["J2"].faction = "milicia"                      # an affiliated character
+    w.raid_counter = 3                                          # a spent raid stream
     return w
 
 
 def _restore(w, data):
     """Restore against the same content the world was built from."""
-    return restore(data, w.campaign, w.origins, w.adventures, w.bestiary, w.npcs)
+    return restore(data, w.campaign, w.origins, w.adventures, w.bestiary, w.npcs,
+                   w.quests, w.factions)
 
 
 def _roundtrip(w):
@@ -75,6 +78,8 @@ def test_roundtrip_keeps_the_mid_game_facts():
     assert "marca_de_prueba" in w2.running["cripta_del_goblin"].flags
     assert w2.pending["J4"].kind == "npc" and w2.pending["J4"].step == "saludo"
     assert w2.dialogue_counter == 1     # the round Eva bought keeps its place in the stream
+    assert w2.characters["J2"].faction == "milicia"
+    assert w2.raid_counter == 3         # the raid stream keeps its place too
 
 
 def test_restored_world_plays_on_identically():

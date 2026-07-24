@@ -47,6 +47,29 @@ location = "taberna"
 npc = "borin"
 location = "tienda"
 
+[[npcs]]
+npc = "encapuchado"
+location = "taberna"
+
+# ---------------------------------------------------------------------
+#  Bandas que pasan (encuentros del mundo): tu facción cambia la
+#  probabilidad de que te roben. Cuervos: intocables. Milicia: objetivo.
+# ---------------------------------------------------------------------
+
+[[raids]]
+id = "patrulla_de_cuervos"
+description = "Una patrulla de los Cuervos cruza sacudiendo bolsillos."
+locations = ["plaza", "taberna"]
+every = 3600
+chance = 60
+amount = "2d4"
+
+  [raids.factions.cuervos]
+  chance_mod = -100
+
+  [raids.factions.milicia]
+  chance_mod = 40
+
 # ---------------------------------------------------------------------
 #  Valores de arranque del personaje (knobs de balance)
 # ---------------------------------------------------------------------

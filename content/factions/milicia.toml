@@ -1,0 +1,7 @@
+# Registro de facción: identidad solamente. Los incentivos (quién te recluta,
+# qué te cuesta, cómo te tratan los encuentros) son contenido en NPCs,
+# stances y raids — el motor solo recuerda la membresía.
+[faction]
+id = "milicia"
+name = "La Milicia del Pueblo"
+description = "Vecinos armados que juraron que lo del hierro no se repite."

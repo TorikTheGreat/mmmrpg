@@ -222,12 +222,46 @@ def _player_hits_monster(world: WorldState, char: Character, monster: MonsterIns
     return replies
 
 
+def _stance_of(world: WorldState, combat: CombatState, monster_id: str, faction: str):
+    """The placed encounter's stance toward one faction (None = no opinion)."""
+    if not faction:
+        return None
+    inst = world.running.get(combat.adventure)
+    if inst is None:
+        return None
+    for e in inst.chapter().encounters:
+        if e.monster == monster_id:
+            return e.factions.get(faction)
+    return None
+
+
+def _pick_target(world: WorldState, combat: CombatState,
+                 monster: MonsterInstance) -> Character | None:
+    """Who the creature goes for: affiliation shapes the order.
+
+    "prefer"-faction members are struck first, "avoid"-faction members only
+    when nobody else stands — the mechanical reading of rivalry and complicity
+    that makes belonging matter (the content declares which is which)."""
+    live = [world.characters[cid] for cid in combat.order if _can_act(world, cid)]
+    if not live:
+        return None
+
+    def rank(char: Character) -> int:
+        stance = _stance_of(world, combat, monster.id, char.faction)
+        if stance is None or not stance.targeting:
+            return 1
+        return 0 if stance.targeting == "prefer" else 2
+    return min(live, key=rank)      # stable: order position breaks ties, as before
+
+
 def _monster_turn(world: WorldState, combat: CombatState, monster: MonsterInstance) -> list[Reply]:
-    target = _first_live_player(world, combat)
+    target = _pick_target(world, combat, monster)
     if target is None:
         return []
     loc = combat.location
-    if world.combat_roll(100) > monster.hit_chance:
+    stance = _stance_of(world, combat, monster.id, target.faction)
+    hit_chance = monster.hit_chance + (stance.hit_mod if stance else 0)
+    if world.combat_roll(100) > hit_chance:
         return [Reply("channel", loc, vocab.ATTACK_MISS.format(attacker=monster.name, target=target.name))]
     target.hp = max(0, target.hp - monster.damage)
     replies = [Reply("channel", loc, vocab.ATTACK_HIT.format(
@@ -263,8 +297,3 @@ def _live_players(world: WorldState, combat: CombatState) -> bool:
     return any(_can_act(world, cid) for cid in combat.order)
 
 
-def _first_live_player(world: WorldState, combat: CombatState) -> Character | None:
-    for cid in combat.order:
-        if _can_act(world, cid):
-            return world.characters[cid]
-    return None

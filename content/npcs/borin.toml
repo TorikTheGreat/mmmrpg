@@ -21,14 +21,32 @@ prompt = "«¿Vienes a comprar o a mirar? Con el robo, poco me queda.»"
   next = "encargo"
 
   [[steps.mostrador.options]]
-  text = "«¿Y tu aprendiz? No lo veo por aquí.»"
+  text = "«¿Y tu aprendiz?»"
   conditions = ["world.la_banda_sabe_de_ti"]
   lore = "«¿Tolo? Fue tras el hierro él solo, el muy bruto. No volvió.»"
   next = "encargo"
 
   [[steps.mostrador.options]]
+  text = "Preguntar por la Milicia."
+  conditions = ["faction.none"]
+  lore = "«Vecinos con palos y turnos de guardia. Poca paga, pero duermes tranquilo.»"
+  next = "milicia"
+
+  [[steps.mostrador.options]]
   text = "Nada, solo miraba."
   lore = "Borin gruñe algo sobre la juventud."
+
+[steps.milicia]
+prompt = "«¿Te apuntas? Turno de noche los martes y el respeto del pueblo.»"
+
+  [[steps.milicia.options]]
+  text = "Unirse a la Milicia."
+  lore = "Borin te aprieta la mano como si probara un mango de hacha."
+  join_faction = "milicia"
+
+  [[steps.milicia.options]]
+  text = "Todavía no."
+  lore = "«Ya. Cuando los Cuervos te vacíen los bolsillos, hablamos.»"
 
 [steps.encargo]
 prompt = "«¿Irías tú? Pago bien. El que traiga mi hierro de vuelta no vuelve a pagar herramientas.»"

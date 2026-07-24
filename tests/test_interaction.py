@@ -285,10 +285,10 @@ def test_an_at_outside_the_start_chapter_is_rejected():
 
     import pytest
 
-    campaign, adventures, _, npcs, quests = load_all()
+    campaign, adventures, _, npcs, quests, factions = load_all()
     adventures["cripta_del_goblin"].chapters["descenso"].locations.remove("tunel")
     with pytest.raises(ContentError, match="tunel"):
-        validate_content(campaign, adventures, npcs, quests=quests)
+        validate_content(campaign, adventures, npcs, quests=quests, factions=factions)
 
 
 def test_an_origin_option_cannot_have_conditions():
