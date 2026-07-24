@@ -86,7 +86,7 @@ def test_an_adventures_own_rooms_still_render_their_name():
     w = new_world()
     char = with_char(w, "J1", location="plaza")
     enter_adventure(w, "J1")                         # relocated into the crypt
-    assert "La cripta del goblin" in look_text(w, char)
+    assert "La cripta del goblin" in look_text(w, "n1", char)
 
 
 # --- one adventure at a time (the slot budget is real) ------------------

@@ -105,6 +105,11 @@ max_hp = 20
 gold = 15
 attack = 3
 hit_chance = 70
+#  Los tres del sigilo (hito 15). 0 es legítimo: sin entrenar. Los orígenes
+#  y el equipo pueden moverlos, como cualquier otro stat.
+stealth = 20
+perception = 30
+initiative = 5
 default_description = "No se dignó a describirse. Un misterio — o pereza."
 
 # ---------------------------------------------------------------------

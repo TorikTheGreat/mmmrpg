@@ -17,6 +17,9 @@
 id = "tabernero"
 name = "Roque, el tabernero"
 description = "Seca jarras con un trapo que ya vio mejores décadas."
+#  Un tabernero ve todo lo que pasa en su taberna (hito 15): quien se cuele
+#  aquí casi seguro queda marcado con el flag visto_por.tabernero.
+perception = 80
 start = "saludo"
 
 [steps.saludo]

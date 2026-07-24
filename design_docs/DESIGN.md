@@ -557,11 +557,12 @@ Una variante de `ir` en la que la llegada **no se difunde** al canal del lugar. 
 - **Coste de aire:** llegada sigilosa = hasta N unicasts (DMs) en vez de 1 broadcast. Cambia secrecía por tiempo de aire; aceptable porque es ocasional y hay pocos presentes.
 - **Interacción con la máquina de turnos:** un monstruo que falla la percepción queda inconsciente del intruso → ronda de sorpresa / ventaja, y no actúa hasta que note (al ser atacado, o re-tirada posterior).
 - ¿Re-percepción por turno mientras el sigiloso permanece?
+- **Nota de implementación (Hito 15, a ratificar por Marco):** un monstruo que SÍ pasa la percepción **te descubre en el acto, públicamente** (broadcast al canal), en vez de "saberlo en privado". Es una consecuencia forzada por el medio: el combate es por turnos y público (anuncios de turno por canal), así que "oculto para los jugadores pero dentro del orden de turnos" filtraría tu presencia igual. La invariante queda simple: oculto ⇔ fuera del orden de combate. La emboscada sí respeta lo fijado: el oculto que ataca recluta SOLO a su víctima; las demás criaturas entran cuando alguien las ataca a ellas.
 
 #### Iniciativa de verdad en combate — *Fase 1, Hito 15 (la decisión; la implementación puede diferirse)*
 Hoy **no hay iniciativa**: el orden de turnos es la *presencia* (los presentes + los monstruos, con quien inició la pelea primero). Alternativa: una **tirada de iniciativa con semilla** por combatiente que ordene la ronda, aplicada también a quien entra a media batalla.
 - **A decidir:** de qué depende — ¿un atributo del personaje, un d20 puro, una mezcla? Hoy no existe un stat de destreza/iniciativa, así que introducirla es también una decisión de balance.
-- **Por qué se decide junto con el sigilo:** el sigilo ya obliga a abrir el modelo de personaje (`stealth`/`perception`) y a que la máquina de turnos entienda la *inconsciencia* (ronda de sorpresa). Decidir la iniciativa aparte significaría **tocar el modelo de personaje dos veces** y reconciliar después dos nociones de orden de turno. Se decide el stat ahora aunque la mecánica completa llegue después.
+- **Por qué se decide junto con el sigilo:** el sigilo ya obliga a abrir el modelo de personaje (`stealth`/`perception`) y a que la máquina de turnos entienda la *inconsciencia* (ronda de sorpresa). Decidir la iniciativa aparte significaría **tocar el modelo de personaje dos veces** y reconciliar después dos nociones de orden de turno. Se decide el stat ahora aunque la mecánica completa llegue después. **Actualización (Hito 15): la mecánica completa llegó con el hito** — al abrir combate cada combatiente (jugadores y criaturas) tira d20 + `initiative` sembrado y la ronda se ordena por el resultado (empates: orden de tirada, estable); quien entra a media batalla sigue insertándose al final.
 - **Mientras tanto:** quien entra a una locación con combate activo **se inserta al final de la ronda en curso** — ya es objetivo y ya tiene turno, sin colarse delante de quien llevaba rato esperando. Entrar a la sala te mete en la pelea; ya no hace falta atacar para existir en ella. *(Implementado.)*
 
 #### Calibración de timing por ambiente — *Fase 1, Hito 16*
@@ -731,15 +732,23 @@ Tres carriles que avanzan en paralelo después del Hito 10:
 - **Listo cuando:** un grupo funda un settlement completando la cadena definida solo en contenido, la sala existe y rutea en su canal propio, los miembros reciben la clave, todo sin intervención manual del admin — y todo sigue ahí tras reiniciar el nodo.
 - **Recordatorio de presupuesto:** el slot de settlement es **por jugador**, no por settlement; por eso N settlements caben del lado jugador (§6). El límite del lado DM lo administra el pool + multi-radio.
 
-#### Hito 15 — Modelo de personaje: sigilo (y la decisión de iniciativa)
-**Objetivo:** abrir el modelo de personaje **una sola vez**.
-- [ ] Stats `stealth` y `perception` (valor en contenido para monstruos/NPCs); tirada opuesta con RNG sembrado.
-- [ ] **`ir` sigiloso**: sin broadcast; DMs selectivos a quienes pasan la percepción.
-- [ ] **Inconsciencia en la máquina de turnos**: el monstruo que falla no actúa hasta notar (al ser atacado o en una re-tirada) → ronda de sorpresa.
-- [ ] Revelarse al actuar (atacar es público).
-- [ ] **Decidir el stat de iniciativa** en este mismo hito, aunque la mecánica completa se implemente después (14.2).
-- **Listo cuando:** un personaje entra a una sala ocupada sin que el canal lo anuncie, y solo quienes pasaron la percepción lo saben.
+#### Hito 15 — ✅ Modelo de personaje: sigilo (y la decisión de iniciativa)
+**Objetivo:** abrir el modelo de personaje **una sola vez**. **Completado (2026-07-24).**
+
+**Decisiones de Marco (2026-07-24):**
+- **Iniciativa = stat propio `initiative` + d20 sembrado.** El stat se abre AHORA (character_start, orígenes, bestiario). *(La mecánica de orden por iniciativa terminó entrando en el mismo hito — ver 14.2.)*
+- **Verbo propio: `colarse <lugar>`** — intención explícita, gramática limpia.
+- **Sin re-tirada por turno en v1**: una tirada al entrar; te revelás al actuar o al ser golpeado. La re-tirada periódica queda como extensión si el playtest la pide.
+- **Los NPCs SÍ tiran percepción**, y notar deja huella: el motor gira el flag `visto_por.<npc_id>` en el personaje sorprendido — otra función-evento del catálogo, legible por diálogos («el tabernero te vio colarte») desde el día uno.
+
+**Detalles de implementación fijados:**
+- Tirada opuesta percentil, estilo de la casa: prob. de ser notado = 50 + percepción − sigilo, sin clamp (extremos deterministas: sigilo 100 vs percepción 0 = invisible); un roll sembrado por observador (stream `stealth_counter` persistido).
+- Estado: `sneaking` + `noticed_by` (ids de entidades que notaron), persistidos. El oculto no aparece en `mirar` de quien no lo notó, no se anuncia su llegada, y no entra automáticamente a combates; los monstruos que no lo notaron no pueden elegirlo como blanco y —si el combate lo inicia él— entran a la pelea recién al ser atacados (la sorpresa). Moverse con `ir` normal revela; la salida de la sala de origen sí se difunde (el diseño suprime la *llegada*).
+- Los raids roban también a los ocultos (no se inventa un perk de evasión sin decidirlo).
+- Stats `stealth`/`perception`/`initiative` opcionales en contenido (default 0); entran a `STATS`, así los orígenes/opciones/quests pueden tradearlos sin código nuevo.
 - **A vigilar:** el coste de aire (N unicasts en vez de 1 broadcast) alimenta directo el riesgo del Hito 16.
+- **Ajustes al implementar (2026-07-24):** (1) monstruo que pasa percepción = descubrimiento público inmediato, no conocimiento privado — forzado por el combate público por turnos; ver la nota "a ratificar" en 14.2. (2) `colarse` es comando por DM (anunciarlo por canal sería contradictorio). (3) Colarse encadenado (ya oculto → colarse a otra sala) no difunde ni la salida: la sala que dejás nunca te vio llegar. (4) `visto_por.<npc>` es silencioso al girarse: que te enteres de que te vieron es asunto del contenido. (5) `estado` muestra los tres stats nuevos (SIG/PCP/INI). (6) `SAVE_FORMAT` 2→3 (sneaking/noticed_by/stats/stealth_counter persistidos, percepción/iniciativa copiadas al MonsterInstance al spawnear), **con migración automática 2→3**: un save previo carga con todo en 0 (personajes «sin entrenar»), no se rechaza. (7) Pase de revisión del hito: 10 hallazgos confirmados y corregidos + 1 en la re-revisión (los gordos: reubicaciones de historia no limpiaban el sigilo; el save viejo quedaba ilegible; colarse consultaba la aventura equivocada por colisión de ids de sala).
+- **Listo cuando:** un personaje entra a una sala ocupada sin que el canal lo anuncie, y solo quienes pasaron la percepción lo saben. ✅ *(test_stealth.py, 15 tests + beat en el harness de la demo.)*
 
 #### Hito 16 — Campo: calibración, airtime y aventuras sobre RF
 **Objetivo:** que el despliegue aguante gente de verdad. Esto **habilita** el playtest abierto; no es pulido.

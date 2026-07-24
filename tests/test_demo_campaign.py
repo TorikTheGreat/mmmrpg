@@ -12,6 +12,7 @@ it gets a beat here.
 import json
 
 from engine.dispatch import handle_message
+from engine.render import look_text
 from engine.store import restore, snapshot
 from helpers import new_world, with_char
 from transport.base import Message
@@ -167,6 +168,15 @@ def test_the_demo_campaign_end_to_end():
     assert "J2" not in w.secrets["el_faro"].holders       # the crow does not
     _dm(w, "J1", "ir el_faro")
     assert ana.location == "el_faro"                      # and the town is walkable
+
+    # --- stealth: the crow slips into the militia's town, unseen ---
+    bruno.stealth = 200                                   # a professional, tonight
+    replies = _dm(w, "J2", "colarse el_faro")
+    assert bruno.location == "el_faro"
+    assert not any(r.kind == "channel" and r.target == "el_faro" for r in replies)
+    assert "Bruno" not in look_text(w, "J1", ana)         # Ana never saw him come in
+    replies = _dm(w, "J2", "ir plaza")                    # walking out openly blows it
+    assert any("oculto" in r.text for r in replies if r.kind == "channel")
 
 
 def _answer(w, node, npc, step_id, prefix):

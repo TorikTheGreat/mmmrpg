@@ -18,6 +18,7 @@ KEYWORDS = {
     "inventario": "inventory",
     "inv": "inventory",
     "ir": "move",
+    "colarse": "sneak",
     "comprar": "buy",
     "atacar": "attack",
     "hablar": "talk",
@@ -40,6 +41,7 @@ EMPTY_AFTER_PREFIX = "comando vacío tras «!»."
 USAGE = {
     "create": "uso: crear <nombre>",
     "move": "uso: ir <ubicación>",
+    "sneak": "uso: colarse <ubicación>",
     "buy": "uso: comprar <objeto>",
     "attack": "uso: !atacar <objetivo>",
     "talk": "uso: hablar <alguien>",
@@ -50,7 +52,8 @@ NO_CHARACTER = "aún no tienes personaje. Escribe «crear <nombre>» para empeza
 NOT_IMPLEMENTED = "«{verb}» todavía no está disponible."
 USE_ON_CHANNEL = "«{verb}» se hace en el canal del lugar (con !)."
 USE_BY_DM = "«{verb}» se hace por privado (DM al motor)."
-STATUS = "{name} — PV {hp}/{max_hp} · ATQ {attack} · PREC {hit_chance}% · Oro {gold}"
+STATUS = ("{name} — PV {hp}/{max_hp} · ATQ {attack} · PREC {hit_chance}% "
+          "· SIG {stealth} · PCP {perception} · INI {initiative} · Oro {gold}")
 STATUS_FACTION = " · {faction}"    # appended when the character belongs to one
 LOOK_HERE = "Contigo aquí: {who}."
 LOOK_ALONE = "Estás solo aquí."
@@ -68,9 +71,10 @@ MEDIUM = {
 COMMAND_HELP = {
     "create":    ("crear <nombre>", "crea tu personaje"),
     "look":      ("mirar", "dónde estás y quién hay"),
-    "status":    ("estado", "tus stats: PV, ataque, precisión y oro"),
+    "status":    ("estado", "tus stats: PV, ataque, precisión, sigilo, percepción, iniciativa y oro"),
     "inventory": ("inventario", "lo que llevas encima"),
     "move":      ("ir <lugar>", "moverte a otra ubicación activa"),
+    "sneak":     ("colarse <lugar>", "entrar sin anunciarte; te nota quien te percibe"),
     "buy":       ("comprar <objeto>", "comprar en la tienda"),
     "attack":    ("atacar <objetivo>", "atacar en combate"),
     "talk":      ("hablar <alguien>", "conversar con quien esté aquí"),
@@ -80,7 +84,8 @@ COMMAND_HELP = {
 }
 
 # --- Character creation ---
-STAT_LABELS = {"max_hp": "PV máx", "gold": "Oro", "attack": "ATQ", "hit_chance": "PREC"}
+STAT_LABELS = {"max_hp": "PV máx", "gold": "Oro", "attack": "ATQ", "hit_chance": "PREC",
+               "stealth": "SIG", "perception": "PCP", "initiative": "INI"}
 ALREADY_HAS_CHARACTER = "ya tienes un personaje: {name}."
 CREATING = "Creando a {name}."
 ASK_DESCRIPTION = "Por último, describe a {name} en una línea — qué lo mueve, qué ama, qué odia. O «-» para omitir."
@@ -100,6 +105,10 @@ ALREADY_HERE = "Ya estás en {place}."
 LEAVES = "{name} se marcha."
 ARRIVES = "{name} llega."
 JOINS_FIGHT = "{name} entra en la pelea."
+SNEAK_NOTICED = "Notas que {name} se cuela en la sala."
+SNEAK_REVEALED = "{name} estaba aquí, oculto."
+SNEAK_SPOTTED = "¡{watcher} descubre a {name} colándose!"
+SNEAK_OK = "Te cuelas en {location}."
 
 # --- Shop ---
 SHOP_HEADER = "En venta:"

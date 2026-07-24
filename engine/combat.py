@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from math import ceil
 
+from . import stealth
 from . import vocab_es as vocab
 from .reply import Reply
 from .state import Character, CombatState, MonsterInstance, WorldState
@@ -36,21 +37,45 @@ def player_attack(world: WorldState, node: str, char: Character, cmd, now: float
     The caller guarantees `char` is alive (dead characters are gated out in the
     dispatcher), so no hp check is needed here."""
     loc = char.location
+    # Attacking is public — even a whiff at a wrong name was shouted on the
+    # room's channel — so the hidden step out BEFORE anything resolves.
+    was_hidden = char.sneaking
+    revealed = stealth.reveal(world, node, char)
+
     inst = _instance_of(world, char)
     monster = _monsters_in(inst, loc).get(cmd.args[0])
     if monster is None or not monster.alive:
-        return [Reply("channel", loc, vocab.ATTACK_NO_TARGET.format(target=cmd.args[0]))]
+        # Now visible, they stand in the fight like anyone else who is — a
+        # whiffed reveal must not leave an untargetable bystander.
+        return revealed + join_if_fighting(world, node, char) + \
+            [Reply("channel", loc, vocab.ATTACK_NO_TARGET.format(target=cmd.args[0]))]
 
     combat = world.combats.get(loc)
     if combat is None:
-        combat = _start_combat(world, loc, node, char.adventure)
+        # An ambush drafts only the victim: creatures that never noticed the
+        # attacker join the fight when someone attacks THEM (the surprise).
+        # The free opening strike is structural: initiator acts first, and
+        # the victim never got a turn against someone it couldn't see.
+        only = monster.id if was_hidden else None
+        combat = _start_combat(world, loc, node, char.adventure, only_monster=only)
     elif node not in combat.order:
-        combat.order.append(node)                 # joined mid-fight; wait for your turn
-        return [Reply("dm", node, vocab.NOT_YOUR_TURN)]
+        combat.order.append(node)
+        if was_hidden:
+            # The ambush edge survives joining a running fight: the opening
+            # strike resolves now, out of order; the round then goes on from
+            # whoever was already up (their pending turn is not stolen).
+            if monster.id not in combat.order:
+                combat.order.append(monster.id)
+            replies = revealed + _player_hits_monster(world, char, monster, loc, inst)
+            if not _live_monsters(world, combat):
+                replies += _end_combat(world, combat, victory=True)
+            return replies
+        return revealed + [Reply("dm", node, vocab.NOT_YOUR_TURN)]
     elif combat.order[combat.current] != node:
-        return [Reply("dm", node, vocab.NOT_YOUR_TURN)]
-
-    replies = _player_hits_monster(world, char, monster, loc, inst)
+        return revealed + [Reply("dm", node, vocab.NOT_YOUR_TURN)]
+    if monster.id not in combat.order:
+        combat.order.append(monster.id)           # a bystander creature, now in it
+    replies = revealed + _player_hits_monster(world, char, monster, loc, inst)
     replies += _advance(world, combat, now)
     return replies
 
@@ -64,8 +89,8 @@ def join_if_fighting(world: WorldState, node: str, char: Character) -> list[Repl
     was already waiting their turn.
     """
     combat = world.combats.get(char.location)
-    if combat is None or node in combat.order:
-        return []
+    if combat is None or node in combat.order or char.sneaking:
+        return []                      # the unnoticed slip past a running fight
     combat.order.append(node)
     return [Reply("channel", char.location, vocab.JOINS_FIGHT.format(name=char.name))]
 
@@ -136,16 +161,33 @@ def _raise_death_flag(inst, monster_id: str) -> None:
             inst.flags.add(e.on_death)
 
 
-def _start_combat(world: WorldState, loc: str, initiator: str, adventure: str) -> CombatState:
-    """Open a fight: everyone present is in it, the one who struck acts first.
+def _start_combat(world: WorldState, loc: str, initiator: str, adventure: str,
+                  only_monster: str | None = None) -> CombatState:
+    """Open a fight: everyone present is in it, ordered by initiative.
 
     Bystanders are drafted on purpose — standing in the room means standing in
-    the fight (they are targetable, so they must also get turns)."""
+    the fight (they are targetable, so they must also get turns). Each
+    combatant rolls d20 + initiative once, at the start; the opening strike
+    already happened outside any order (that is the attacker's edge), so the
+    round proceeds from the initiator's slot onward. `only_monster` narrows
+    the creature side to the ambushed victim — a hidden attacker's opening
+    does not wake the whole room."""
+    inst = world.running.get(adventure)
     players = [initiator] + [n for n, c in world.characters.items()
-                             if c.location == loc and c.hp > 0 and n != initiator]
-    monsters = [m.id for m in _monsters_in(world.running.get(adventure), loc).values() if m.alive]
-    combat = CombatState(location=loc, order=players + monsters, current=0,
-                         adventure=adventure)                    # initiator acts first
+                             if c.location == loc and c.hp > 0 and n != initiator
+                             and not c.sneaking]   # the unseen are not drafted
+    monsters = [m.id for m in _monsters_in(inst, loc).values() if m.alive
+                and (only_monster is None or m.id == only_monster)]
+
+    def rolled(cid: str) -> int:
+        char = world.characters.get(cid)
+        stat = char.initiative if char is not None else inst.monsters[cid].initiative
+        return world.combat_roll(20) + stat
+
+    scores = {cid: rolled(cid) for cid in players + monsters}   # one roll each, in a fixed order
+    order = sorted(scores, key=lambda cid: -scores[cid])        # stable: ties keep roll order
+    combat = CombatState(location=loc, order=order, current=order.index(initiator),
+                         adventure=adventure)
     world.combats[loc] = combat
     return combat
 
@@ -251,6 +293,8 @@ def _pick_target(world: WorldState, combat: CombatState,
     "prefer"-faction members are struck first, "avoid"-faction members only
     when nobody else stands — the mechanical reading of rivalry and complicity
     that makes belonging matter (the content declares which is which)."""
+    # No sneaking check needed: hidden characters are never in the order
+    # (a monster noticing one reveals it on the spot — see engine/stealth.py).
     live = [world.characters[cid] for cid in combat.order if _can_act(world, cid)]
     if not live:
         return None

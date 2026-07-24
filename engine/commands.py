@@ -27,6 +27,7 @@ LOOK = "look"
 STATUS = "status"
 INVENTORY = "inventory"
 MOVE = "move"
+SNEAK = "sneak"
 BUY = "buy"
 ATTACK = "attack"
 TALK = "talk"
@@ -56,6 +57,8 @@ VERBS: dict[str, VerbSpec] = {
     STATUS:    VerbSpec(DM),
     INVENTORY: VerbSpec(DM),
     MOVE:      VerbSpec(ANY, min_args=1),
+    SNEAK:     VerbSpec(DM, min_args=1),
+    #  Sneaking announced on a channel would be a contradiction in terms.
     BUY:       VerbSpec(DM, min_args=1),
     ATTACK:    VerbSpec(CHANNEL, min_args=1),
     TALK:      VerbSpec(DM, min_args=1),

@@ -12,8 +12,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 # Numeric character stats — the single source of truth shared by the schema,
-# the loader's validation, and the runtime effect system.
-STATS = ("max_hp", "gold", "attack", "hit_chance")
+# the loader's validation, and the runtime effect system. stealth/perception/
+# initiative joined in Hito 15 (the one planned opening of the character
+# model); being here makes them tradeable by origins/options/quests for free.
+STATS = ("max_hp", "gold", "attack", "hit_chance", "stealth", "perception",
+         "initiative")
 
 
 # --- Campaign ----------------------------------------------------------
@@ -123,6 +126,8 @@ class Monster:
     damage: int
     hit_chance: int
     loot_gold: int = 0
+    perception: int = 0     # noticing a sneaking character
+    initiative: int = 0     # reserved for the initiative mechanic
     description: str = ""
 
 
@@ -136,6 +141,10 @@ class CharacterStart:
     gold: int
     attack: int
     hit_chance: int
+    stealth: int = 0        # slipping in unseen (opposed by perception)
+    perception: int = 0     # noticing who slips in
+    initiative: int = 0     # decided now, mechanically used when turn order
+    #                         moves from presence to initiative (see DESIGN)
     default_description: str = ""
 
 
@@ -407,6 +416,8 @@ class Npc:
     id: str
     name: str
     description: str = ""
+    perception: int = 0     # an NPC who notices a sneaker leaves a mark:
+    #                         the engine raises `visto_por.<npc_id>` on them
     dialogue: Interaction = field(default_factory=lambda: Interaction(start=""))
 
 

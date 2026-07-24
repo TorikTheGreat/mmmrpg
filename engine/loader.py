@@ -139,6 +139,8 @@ def _monsters_from(raw: dict, ctx: str) -> dict[str, Monster]:
             hp=_require_int(m, "hp", mctx), damage=_require_int(m, "damage", mctx),
             hit_chance=_require_int(m, "hit_chance", mctx),
             loot_gold=_as_int(m.get("loot_gold", 0), "loot_gold", mctx),
+            perception=_as_int(m.get("perception", 0), "perception", mctx),
+            initiative=_as_int(m.get("initiative", 0), "initiative", mctx),
             description=m.get("description", ""),
         )
     return out
@@ -268,6 +270,9 @@ def load_campaign(path) -> Campaign:
         gold=_require_int(cs, "gold", csctx),
         attack=_require_int(cs, "attack", csctx),
         hit_chance=_require_int(cs, "hit_chance", csctx),
+        stealth=_as_int(cs.get("stealth", 0), "stealth", csctx),
+        perception=_as_int(cs.get("perception", 0), "perception", csctx),
+        initiative=_as_int(cs.get("initiative", 0), "initiative", csctx),
         default_description=cs.get("default_description", ""),
     )
 
@@ -1047,4 +1052,5 @@ def load_npc(path) -> Npc:
                                  _require(np, "start", f"{ctx} [npc]"), ctx)
     _validate_interaction(dialogue, ctx)
     return Npc(id=nid, name=np.get("name", nid), description=np.get("description", ""),
+               perception=_as_int(np.get("perception", 0), "perception", f"{ctx} [npc]"),
                dialogue=dialogue)

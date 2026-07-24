@@ -15,6 +15,9 @@ hp = 10
 damage = 3
 hit_chance = 75
 loot_gold = 7
+#  percepción/iniciativa (hito 15): opcionales, 0 si faltan.
+perception = 40
+initiative = 8
 description = "Una pequeña y fea criatura. Acostumbra hacer trampa en juegos de cartas."
 
 [[monsters]]
@@ -24,6 +27,8 @@ hp = 8
 damage = 2
 hit_chance = 70
 loot_gold = 4
+perception = 35
+initiative = 6
 description = "Pañuelo negro, cuchillo corto, pocas pulgas."
 
 [[monsters]]
@@ -33,4 +38,7 @@ hp = 16
 damage = 4
 hit_chance = 80
 loot_gold = 15
+#  El Cuervo es difícil de sorprender: percepción alta a propósito.
+perception = 70
+initiative = 12
 description = "El jefe de la banda. Colecciona cosas que no son suyas."

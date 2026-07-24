@@ -34,10 +34,15 @@ from .state import (
     roll_effect,
 )
 
-SAVE_FORMAT = 2     # bump on breaking layout changes, so old saves can be migrated
+SAVE_FORMAT = 3     # bump on breaking layout changes, so old saves can be migrated
 # 1 -> 2: pending entries carry a `kind` discriminator, roster entries became
 # {home, door} objects, `dialogue_counter` joined the counters, and the world
 # gained `world_flags` plus per-character `quests` (objective named by id).
+# 2 -> 3 (hito 15): characters carry stealth/perception/initiative plus
+# sneaking/noticed_by, monsters carry perception/initiative, and the world
+# gained `stealth_counter`. Migrated in place (`_migrate`): everything
+# defaults to 0/hidden-nothing — a pre-stealth character is untrained, and a
+# mid-save monster only picks up its content stats when it respawns.
 
 
 # --- snapshot: WorldState -> plain dict --------------------------------
@@ -60,6 +65,7 @@ def snapshot(world: WorldState) -> dict:
         "combat_counter": world.combat_counter,
         "dialogue_counter": world.dialogue_counter,
         "raid_counter": world.raid_counter,
+        "stealth_counter": world.stealth_counter,
         "max_running": world.max_running,
         "characters": {node: _character_data(c, world) for node, c in world.characters.items()},
         "pending": {node: _pending_data(p) for node, p in world.pending.items()},
@@ -77,7 +83,9 @@ def _character_data(c: Character, world: WorldState) -> dict:
         "backstory": list(c.backstory),
         "max_hp": c.max_hp, "hp": c.hp, "gold": c.gold,
         "attack": c.attack, "hit_chance": c.hit_chance,
+        "stealth": c.stealth, "perception": c.perception, "initiative": c.initiative,
         "location": c.location, "inventory": list(c.inventory),
+        "sneaking": c.sneaking, "noticed_by": sorted(c.noticed_by),
         "creation_seed": c.creation_seed, "adventure": c.adventure,
         "flags": sorted(c.flags),
         "faction": c.faction,
@@ -124,7 +132,8 @@ def _instance_data(inst: AdventureInstance) -> dict:
 
 def _monster_data(m: MonsterInstance) -> dict:
     return {"id": m.id, "name": m.name, "hp": m.hp, "location": m.location,
-            "damage": m.damage, "hit_chance": m.hit_chance, "loot_gold": m.loot_gold}
+            "damage": m.damage, "hit_chance": m.hit_chance, "loot_gold": m.loot_gold,
+            "perception": m.perception, "initiative": m.initiative}
 
 
 def _combat_data(c: CombatState) -> dict:
@@ -169,7 +178,7 @@ def _restore(data: dict, campaign: Campaign, origins: dict[str, Origin],
     first (characters validate their rooms and roster against them), then
     characters, then pending flows and combats (both reference characters).
     """
-    fmt = data.get("save_format")
+    fmt = _migrate(data)
     if fmt != SAVE_FORMAT:
         raise SaveError(f"save format {fmt!r} not supported (expected {SAVE_FORMAT})")
     saved_campaign = data.get("campaign")
@@ -187,6 +196,7 @@ def _restore(data: dict, campaign: Campaign, origins: dict[str, Origin],
         combat_counter=_int(data, "combat_counter", "save"),
         dialogue_counter=_int(data, "dialogue_counter", "save"),
         raid_counter=_as_int(data.get("raid_counter", 0), "save field 'raid_counter'"),
+        stealth_counter=_as_int(data.get("stealth_counter", 0), "save field 'stealth_counter'"),
         max_running=_int(data, "max_running", "save"),
         shop_stock={k: _as_int(v, f"shop_stock['{k}']") for k, v in data.get("shop_stock", {}).items()},
     )
@@ -226,6 +236,27 @@ def _restore(data: dict, campaign: Campaign, origins: dict[str, Origin],
     return world
 
 
+def _migrate(data: dict) -> object:
+    """Upgrade an older save dict in place, one format step at a time.
+
+    Returns the resulting format tag (whatever it is — the caller still
+    rejects anything that isn't current, so an unknown or future format
+    fails with the same clear error as before)."""
+    if data.get("save_format") == 2:                       # 2 -> 3: stealth (hito 15)
+        data.setdefault("stealth_counter", 0)
+        for c in data.get("characters", {}).values():
+            for stat in ("stealth", "perception", "initiative"):
+                c.setdefault(stat, 0)
+            c.setdefault("sneaking", False)
+            c.setdefault("noticed_by", [])
+        for inst in data.get("running", {}).values():
+            for m in inst.get("monsters", {}).values():
+                m.setdefault("perception", 0)
+                m.setdefault("initiative", 0)
+        data["save_format"] = 3
+    return data.get("save_format")
+
+
 def _restore_character(node: str, raw: dict, world: WorldState) -> Character:
     """One character back from the save, every reference resolved: their room
     (current chapter if alive inside an adventure; any of its rooms if dead —
@@ -237,11 +268,21 @@ def _restore_character(node: str, raw: dict, world: WorldState) -> Character:
         max_hp=_int(raw, "max_hp", ctx), hp=_int(raw, "hp", ctx),
         gold=_int(raw, "gold", ctx), attack=_int(raw, "attack", ctx),
         hit_chance=_int(raw, "hit_chance", ctx),
+        stealth=_int(raw, "stealth", ctx), perception=_int(raw, "perception", ctx),
+        initiative=_int(raw, "initiative", ctx),
         location=_str(raw, "location", ctx), inventory=_str_items(raw, "inventory", ctx),
         creation_seed=_int(raw, "creation_seed", ctx), adventure=raw.get("adventure", ""),
         flags=set(_str_items(raw, "flags", ctx)),
         faction=str(raw.get("faction", "")),
     )
+    sneaking = raw.get("sneaking", False)
+    if not isinstance(sneaking, bool):
+        raise SaveError(f"{ctx}: field 'sneaking' must be true/false, got {sneaking!r}")
+    char.sneaking = sneaking
+    char.noticed_by = set(_str_items(raw, "noticed_by", ctx))
+    if char.noticed_by and not char.sneaking:
+        # reveal() always clears both together; a save that disagrees is corrupt.
+        raise SaveError(f"{ctx}: has noticed_by but is not sneaking")
     if char.faction and char.faction not in world.factions:
         raise SaveError(f"{ctx}: faction '{char.faction}' is not in the loaded content")
     if char.origin and char.origin not in world.origins:
@@ -422,7 +463,8 @@ def _restore_instance(aid: str, raw: dict, world: WorldState) -> AdventureInstan
         monster = MonsterInstance(
             id=mid, name=_str(m, "name", mctx), hp=_int(m, "hp", mctx),
             location=_str(m, "location", mctx), damage=_int(m, "damage", mctx),
-            hit_chance=_int(m, "hit_chance", mctx), loot_gold=_int(m, "loot_gold", mctx))
+            hit_chance=_int(m, "hit_chance", mctx), loot_gold=_int(m, "loot_gold", mctx),
+            perception=_int(m, "perception", mctx), initiative=_int(m, "initiative", mctx))
         if monster.location not in rooms:
             raise SaveError(f"{mctx}: stands in '{monster.location}', not a room of "
                             f"chapter '{chapter}' ({sorted(rooms)})")
@@ -461,6 +503,12 @@ def _restore_combat(loc: str, raw: dict, world: WorldState) -> CombatState:
         if cid not in world.characters and cid not in inst.monsters:
             raise SaveError(f"{ctx}: combatant '{cid}' is neither a character "
                             f"nor one of the adventure's creatures")
+        char = world.characters.get(cid)
+        if char is not None and char.sneaking:
+            # Hidden <=> out of every order (engine/stealth.py): a sneaking
+            # combatant would be publicly named by the next turn announcement.
+            raise SaveError(f"{ctx}: combatant '{cid}' is sneaking — a hidden "
+                            f"character cannot be in a turn order")
     return combat
 
 

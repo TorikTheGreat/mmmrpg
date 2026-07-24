@@ -107,7 +107,7 @@ def _enter_chapter(world: WorldState, inst: AdventureInstance, target: str) -> l
         for node in members:
             char = world.characters.get(node)
             if char is not None:
-                replies.append(Reply("dm", node, render.look_text(world, char)))
+                replies.append(Reply("dm", node, render.look_text(world, node, char)))
         return replies
 
     # Relocate the living members first, so each player's "who's here" is
@@ -116,10 +116,11 @@ def _enter_chapter(world: WorldState, inst: AdventureInstance, target: str) -> l
         char = world.characters.get(node)
         if char is not None and char.alive:
             char.location = dest
+            char.drop_stealth()         # relocated by the story: openly
 
     replies = [Reply("channel", dest, banner)]          # scene-set on the new channel
     for node in inst.roster:
         char = world.characters.get(node)
         if char is not None and char.alive:
-            replies.append(Reply("dm", node, render.look_text(world, char)))
+            replies.append(Reply("dm", node, render.look_text(world, node, char)))
     return replies

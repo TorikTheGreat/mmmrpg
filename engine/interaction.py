@@ -317,7 +317,7 @@ def _admit(world: WorldState, node: str, char: Character, option: InteractionOpt
     replies.append(Reply("channel", char.location, vocab.ARRIVES.format(name=char.name)))
     replies += combat.join_if_fighting(world, node, char)
     banner = f"{chapter.title}: {chapter.description}"
-    replies.append(Reply("dm", node, f"{banner}\n{render.look_text(world, char)}"))
+    replies.append(Reply("dm", node, f"{banner}\n{render.look_text(world, node, char)}"))
     return replies
 
 

@@ -4,6 +4,7 @@ the guided flows so a given piece of text is formatted in exactly one place.
 
 from __future__ import annotations
 
+from . import stealth
 from . import vocab_es as vocab
 from .model import Shop
 from .state import Character, WorldState
@@ -13,7 +14,8 @@ def status_line(world: WorldState, char: Character) -> str:
     """One-line character sheet (name, hp, stats, gold, faction if any)."""
     line = vocab.STATUS.format(
         name=char.name, hp=char.hp, max_hp=char.max_hp,
-        attack=char.attack, hit_chance=char.hit_chance, gold=char.gold)
+        attack=char.attack, hit_chance=char.hit_chance, gold=char.gold,
+        stealth=char.stealth, perception=char.perception, initiative=char.initiative)
     faction = world.factions.get(char.faction)
     if faction:
         line += vocab.STATUS_FACTION.format(faction=faction.name)
@@ -68,14 +70,17 @@ def help_list() -> str:
     return f"{vocab.HELP_LIST_HEADER}: {names}. {vocab.HELP_DETAIL_HINT}"
 
 
-def look_text(world: WorldState, char: Character) -> str:
+def look_text(world: WorldState, node: str, char: Character) -> str:
     """Describe a character's location, who else is present, and — if there's
-    a shop here — what's for sale."""
+    a shop here — what's for sale. `node` is the viewer: hidden occupants show
+    up only for whoever noticed them (mirar tells you what YOU know)."""
     parts: list[str] = []
     loc = world.location(char.location)
     if loc:
         parts.append(f"{loc_ref(world, char.location)}: {loc.description}")
-    others = [c.name for c in world.occupants(char.location) if c is not char]
+    others = [c.name for n, c in sorted(world.characters.items())
+              if c.location == char.location and c is not char
+              and stealth.visible_to(node, c, n)]
     parts.append(vocab.LOOK_HERE.format(who=", ".join(others)) if others else vocab.LOOK_ALONE)
     npcs = world.npcs_for(char)
     if npcs:

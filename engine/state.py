@@ -44,6 +44,9 @@ class Character:
     gold: int = 0
     attack: int = 0
     hit_chance: int = 0
+    stealth: int = 0
+    perception: int = 0
+    initiative: int = 0
     location: str = ""
     inventory: list[str] = field(default_factory=list)
     creation_seed: int = 0
@@ -63,10 +66,25 @@ class Character:
     #  design (§6: one settlement slot forces choosing); joined, left and
     #  switched only through content (`join_faction`/`leave_faction` options,
     #  gated by whatever conditions the designer wrote).
+    sneaking: bool = False
+    noticed_by: set[str] = field(default_factory=set)
+    #  The awareness layer, soft by design: sneaking hides you from broadcasts,
+    #  `mirar` and monster targeting — never from authorization (you ARE in the
+    #  room and may act). `noticed_by` holds the entity ids (player nodes and
+    #  npc ids; a monster that notices discovers you outright instead) whose
+    #  perception beat your stealth at entry. Acting in public, or being hit,
+    #  reveals you.
 
     @property
     def alive(self) -> bool:
         return self.hp > 0
+
+    def drop_stealth(self) -> None:
+        """Silently stop hiding. For engine relocations (chapter transitions,
+        being sent home, admission) where hiding can't meaningfully carry
+        over; the announced path is `stealth.reveal`, which broadcasts."""
+        self.sneaking = False
+        self.noticed_by = set()
 
 
 def new_character(name: str, start: CharacterStart, *, seed: int) -> Character:
@@ -80,6 +98,8 @@ def new_character(name: str, start: CharacterStart, *, seed: int) -> Character:
         description=start.default_description,
         max_hp=start.max_hp, hp=start.max_hp,
         gold=start.gold, attack=start.attack, hit_chance=start.hit_chance,
+        stealth=start.stealth, perception=start.perception,
+        initiative=start.initiative,
         creation_seed=seed,
     )
 
@@ -235,6 +255,8 @@ class MonsterInstance:
     damage: int
     hit_chance: int
     loot_gold: int
+    perception: int = 0
+    initiative: int = 0
 
     @property
     def alive(self) -> bool:
@@ -276,7 +298,8 @@ def monsters_for_chapter(adventure: Adventure, chapter_id: str,
             continue                      # the loader validates this; be defensive at runtime
         out[e.monster] = MonsterInstance(
             id=e.monster, name=defn.name, hp=defn.hp, location=e.location,
-            damage=defn.damage, hit_chance=defn.hit_chance, loot_gold=defn.loot_gold)
+            damage=defn.damage, hit_chance=defn.hit_chance, loot_gold=defn.loot_gold,
+            perception=defn.perception, initiative=defn.initiative)
     return out
 
 
@@ -373,6 +396,7 @@ class WorldState:
     combat_counter: int = 0
     dialogue_counter: int = 0
     raid_counter: int = 0
+    stealth_counter: int = 0
     raid_next: dict[str, float] = field(default_factory=dict)
     #  When each raid next passes (host clock). NOT persisted — like turn
     #  deadlines, wall-clock schedules are re-armed by the new process after
@@ -504,6 +528,7 @@ class WorldState:
         char.adventure = adventure_id
         rooms = inst.locations()
         char.location = at if at in rooms else (rooms[0] if rooms else char.location)
+        char.drop_stealth()             # you walk in through a door, seen
         inst.roster[node] = RosterEntry(home=home, door=char.location)
         return inst
 
@@ -521,6 +546,7 @@ class WorldState:
             if char is not None:
                 char.adventure = ""
                 char.location = dest or entry.home
+                char.drop_stealth()     # the ending stages everyone openly
         self.running.pop(inst.id, None)
 
     def instance_of(self, node: str) -> AdventureInstance | None:
@@ -546,6 +572,13 @@ class WorldState:
         """A deterministic combat die roll (1..sides), advancing the combat stream."""
         r = random.Random(f"{self.world_seed}:combat:{self.combat_counter}").randint(1, sides)
         self.combat_counter += 1
+        return r
+
+    def stealth_roll(self, sides: int) -> int:
+        """A deterministic perception-contest die (1..sides), advancing the
+        stealth stream — one draw per observer, reproducible from the seed."""
+        r = random.Random(f"{self.world_seed}:stealth:{self.stealth_counter}").randint(1, sides)
+        self.stealth_counter += 1
         return r
 
     def dialogue_rng(self) -> random.Random:
@@ -610,6 +643,8 @@ class WorldState:
         """
         for inst in self.running.values():
             inst.roster.pop(node, None)
+        for char in self.characters.values():
+            char.noticed_by.discard(node)   # the successor never rolled perception
         for combat in self.combats.values():
             if node not in combat.order:
                 continue

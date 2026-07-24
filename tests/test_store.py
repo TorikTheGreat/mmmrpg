@@ -336,3 +336,44 @@ def test_pending_dialogue_with_nothing_shown_is_refused():
     data["pending"]["J4"]["shown"] = []
     with pytest.raises(SaveError, match="shown"):
         _restore(w, data)
+
+
+# --- format 2 -> 3 migration (hito 15) ---------------------------------
+
+def _as_format_2(data):
+    """Strip a fresh snapshot back to what a format-2 save looked like."""
+    data = json.loads(json.dumps(data))
+    data["save_format"] = 2
+    data.pop("stealth_counter")
+    for c in data["characters"].values():
+        for k in ("stealth", "perception", "initiative", "sneaking", "noticed_by"):
+            c.pop(k)
+    for inst in data["running"].values():
+        for m in inst["monsters"].values():
+            m.pop("perception")
+            m.pop("initiative")
+    return data
+
+
+def test_a_format_2_save_is_migrated_not_rejected():
+    """The alpha world must survive the stealth upgrade: pre-stealth
+    characters come back untrained (0s), not unloadable."""
+    w = _mid_game_world()
+    w2 = _restore(w, _as_format_2(snapshot(w)))
+    char = next(iter(w2.characters.values()))
+    assert (char.stealth, char.perception, char.initiative) == (0, 0, 0)
+    assert char.sneaking is False and char.noticed_by == set()
+    assert w2.stealth_counter == 0
+    assert snapshot(w2)["save_format"] == 3    # saved back in the new format
+
+
+def test_restore_rejects_a_sneaking_combatant():
+    """Hidden <=> out of every turn order; a save that disagrees would make
+    the next turn announcement name the hidden character publicly."""
+    w = _mid_game_world()
+    data = snapshot(w)
+    combat = next(iter(data["combats"].values()))
+    cid = next(c for c in combat["order"] if c in data["characters"])
+    data["characters"][cid]["sneaking"] = True
+    with pytest.raises(SaveError, match="sneaking"):
+        _restore(w, data)
