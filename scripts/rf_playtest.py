@@ -42,8 +42,10 @@ from transport.channels import (                                               #
 )
 from transport.meshtastic_transport import MeshtasticTransport                 # noqa: E402
 
-DM_PORT = "/dev/ttyUSB0"
-PLAYER_PORT = "/dev/ttyUSB1"
+import os
+
+DM_PORT = os.environ.get("MESH_DM_PORT", "/dev/ttyUSB0")
+PLAYER_PORT = os.environ.get("MESH_PLAYER_PORT", "/dev/ttyACM0")
 TURN_LIMIT = 900                 # 15 min turns so RF latency never expires them
 RESEND_AFTER = 240               # patient: resend a stalled command only after this long
 COMBAT_RESEND = 45               # ...but re-attacking IS the combat loop: keep it moving

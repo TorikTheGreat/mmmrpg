@@ -35,6 +35,42 @@ from .base import Message, Transport
 PRIMARY_CHANNEL = 0        # LongFast / default — NEVER used for game broadcasts
 BROADCAST_NUM = 0xFFFFFFFF  # Meshtastic broadcast address (a packet "to" everyone)
 
+MAX_TEXT_BYTES = 180
+# Conservative single-packet budget: the firmware's raw payload cap is ~237
+# bytes, but PKC-encrypted DMs and protocol overhead eat into it, and the
+# library raises "Data payload too big" past the line. Content is designed for
+# brevity (DESIGN §3) and the loader warns when a composed message exceeds the
+# budget — this split is the safety net that keeps a long text from crashing
+# the node, never the excuse to write long texts.
+
+
+def split_payload(text: str, limit: int = MAX_TEXT_BYTES) -> list[str]:
+    """Split text into chunks that each fit one LoRa packet.
+
+    Prefers breaking at the last newline before the limit, then the last
+    space; splits mid-word only when a single word exceeds the whole budget.
+    Boundaries are computed on the UTF-8 encoding (accented Spanish is 2
+    bytes/char) and never land inside a multi-byte sequence."""
+    raw = text.encode("utf-8")
+    if len(raw) <= limit:
+        return [text]
+    chunks: list[str] = []
+    while len(raw) > limit:
+        cut = limit
+        while cut > 0 and (raw[cut] & 0xC0) == 0x80:   # back off a continuation byte
+            cut -= 1
+        window = raw[:cut]
+        newline = window.rfind(b"\n")
+        space = window.rfind(b" ")
+        best = newline if newline > 0 else space
+        if best > 0:
+            cut = best
+        chunks.append(raw[:cut].decode("utf-8").rstrip())
+        raw = raw[cut:].lstrip()
+    if raw:
+        chunks.append(raw.decode("utf-8"))
+    return [c for c in chunks if c]
+
 
 def node_id(num: int) -> str:
     """Meshtastic node number -> the engine's opaque string node id."""
@@ -110,10 +146,12 @@ class MeshtasticTransport(Transport):
         idx = self.location_channels.get(location)
         if idx is None:
             return                     # location has no channel now — drop, never fall back to 0
-        self._throttle()
-        if self.telemetry:
-            self.telemetry.log("tx_chan", direction="out", channel=f"{idx}:{location}", text=text)
-        self._iface.sendText(text, channelIndex=idx)
+        for chunk in split_payload(text):
+            self._throttle()
+            if self.telemetry:
+                self.telemetry.log("tx_chan", direction="out", channel=f"{idx}:{location}",
+                                   text=chunk)
+            self._iface.sendText(chunk, channelIndex=idx)
 
     def send_dm(self, node: str, text: str) -> None:
         # Addressed and PKC-encrypted to the recipient (symmetric with how nodes
@@ -123,7 +161,8 @@ class MeshtasticTransport(Transport):
         # tried and gave up. We act on that verdict, not on a clock: resend ONLY
         # on an explicit failure. A slow-but-successful ACK (seen up to ~30s)
         # thus never triggers a duplicate, while a genuine loss is recovered.
-        self._send_dm(node, text, attempt=1)
+        for chunk in split_payload(text):
+            self._send_dm(node, chunk, attempt=1)
 
     def _send_dm(self, node: str, text: str, attempt: int) -> None:
         if attempt == 1:

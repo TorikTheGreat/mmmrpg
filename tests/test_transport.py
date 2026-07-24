@@ -105,3 +105,31 @@ def test_telemetry_rotates_a_csv_with_an_old_header(tmp_path):
     Telemetry(path).close()
     assert path.read_text(encoding="utf-8").startswith(",".join(FIELDS))
     assert "2026-01-01" in (tmp_path / "t.csv.old").read_text(encoding="utf-8")
+
+
+# --- payload splitting: long text must never crash the node -------------
+
+def test_split_payload_passes_short_text_through():
+    from transport.meshtastic_transport import split_payload
+    assert split_payload("hola") == ["hola"]
+
+
+def test_split_payload_prefers_line_and_word_breaks():
+    from transport.meshtastic_transport import split_payload
+    text = "línea uno con acentos áéíóú\n" * 12          # well over one packet
+    chunks = split_payload(text)
+    assert len(chunks) > 1
+    assert all(len(c.encode("utf-8")) <= 180 for c in chunks)
+    for c in chunks:                                     # broke at whitespace,
+        assert not c.startswith(" ")                     # never mid-word
+        assert "acentos" not in c or "áéíóú" in c or c.endswith("acentos")
+    assert " ".join(chunks).split() == text.split()    # nothing lost (separators
+    #                                                     are consumed at cut points)
+
+
+def test_split_payload_never_cuts_inside_a_utf8_character():
+    from transport.meshtastic_transport import split_payload
+    text = "ñ" * 400                                     # one giant word, 2 bytes each
+    chunks = split_payload(text)
+    assert all(len(c.encode("utf-8")) <= 180 for c in chunks)
+    assert "".join(chunks) == text                       # decodable and complete

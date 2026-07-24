@@ -20,7 +20,7 @@ description = "Seca jarras con un trapo que ya vio mejores décadas."
 start = "saludo"
 
 [steps.saludo]
-prompt = "«¿Qué va a ser?» — Roque te mira de arriba abajo."
+prompt = "«¿Qué va a ser?»"
 
   [[steps.saludo.options]]
   text = "Preguntar por los rumores."
@@ -29,7 +29,7 @@ prompt = "«¿Qué va a ser?» — Roque te mira de arriba abajo."
   next = "rumores"
 
   [[steps.saludo.options]]
-  text = "Apoyar la espada en la barra."
+  text = "Presumir de tu espada."
   conditions = ["has.espada_corta"]
   lore = "Roque asiente, respetuoso. «Con eso hasta podrías bajar a la cripta.»"
   next = "rumores"
@@ -45,7 +45,7 @@ prompt = "«¿Qué va a ser?» — Roque te mira de arriba abajo."
   lore = "«Al héroe no se le cobra.» La jarra llega sola."
 
   [[steps.saludo.options]]
-  text = "Pagar una ronda para todo el pueblo, en son de paz."
+  text = "Pagar una ronda al pueblo entero."
   conditions = ["flag.rep.desalmado"]
   lore = "Roque acepta el oro sin sonreír. «Con esto no compras memoria. Pero ayuda.»"
   effects = { gold = "-10" }

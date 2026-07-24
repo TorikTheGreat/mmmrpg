@@ -39,10 +39,10 @@ description = "Una grieta que huele a tierra mojada. Se oye al goblin al otro la
 start = "ladera"
 
 [prologue.steps.ladera]
-prompt = "La huella del ladrón sube la ladera y se parte: la boca abierta de la cripta, o una grieta angosta entre las rocas."
+prompt = "La huella sube la ladera y se parte: la boca de la cripta, o una grieta angosta."
 
   [[prologue.steps.ladera.options]]
-  text = "Entrar de frente por la boca de la cripta."
+  text = "Entrar de frente por la boca."
   lore = "Bajas con paso firme. Que te oiga."
   enter = "cripta_del_goblin"
   at = "cripta"

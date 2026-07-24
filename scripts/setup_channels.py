@@ -51,15 +51,22 @@ def _warn_dropped(what: str, rooms: list[str], pool: list[int]) -> None:
               f"{rooms[len(pool):]} will have no channel")
 
 
+# Channel names OUR earlier provisioning wrote to these radios (PoC era and
+# bench tests). Recognized as ours so re-provisioning can recycle them; a name
+# not in content and not here is somebody else's channel and stays refused.
+# Marco authorized recycling test_comms on 2026-07-23.
+LEGACY_NAMES = {"test_comms", "mmm-a", "mmm-b", "mmm-c", "mmm-d"}
+
+
 def our_room_names() -> set[str]:
-    """Every room name this content could legitimately put in a game slot.
+    """Every channel name this project could legitimately have put in a slot.
 
     Slots 4-5 are *designed* to be recycled between adventures, so a slot holding
     the previous adventure's room is ours to overwrite — only a name we do not
     recognise at all is someone else's channel worth refusing.
     """
     campaign = load_campaign(CONTENT / "campaign.toml")
-    names = set(campaign.world.locations)
+    names = set(campaign.world.locations) | set(LEGACY_NAMES)
     bestiary = load_bestiary(CONTENT / "bestiary")
     for adventure in load_adventures(CONTENT / "adventures", bestiary).values():
         names |= set(adventure.locations)

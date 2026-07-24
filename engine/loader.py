@@ -546,6 +546,7 @@ def content_warnings(campaign: Campaign, adventures: dict[str, Adventure],
     interactions += [(f"origin '{oid}'", o.graph) for oid, o in origins.items()]
     interactions += [(f"adventure '{aid}' prologue", a.prologue)
                      for aid, a in adventures.items() if a.prologue]
+    warnings = _length_warnings(campaign, interactions, quests)
 
     # Every flag content can raise, by scope.
     char_flags: set[str] = set()
@@ -561,8 +562,6 @@ def content_warnings(campaign: Campaign, adventures: dict[str, Adventure],
     for a in adventures.values():
         for ch in a.chapters.values():
             world_flags.update(ch.set_world_flags)
-
-    warnings: list[str] = []
 
     def check(where: str, cond: str) -> None:
         verb, _, arg = cond.partition(".")
@@ -615,6 +614,46 @@ def content_warnings(campaign: Campaign, adventures: dict[str, Adventure],
             if f not in char_flags:
                 warnings.append(f"quest '{qid}' [complete]: clears flag '{f}' "
                                 f"but nothing ever sets it")
+    return warnings
+
+
+# What fits in one LoRa packet, roughly (DESIGN §3: design for brevity, don't
+# depend on fragmentation). The transport chunks longer texts rather than
+# crash, but every extra packet is airtime and a fresh chance to be lost —
+# a message the medium has to split is a message worth rewriting shorter.
+MESSAGE_BYTES_BUDGET = 180
+
+
+def _length_warnings(campaign: Campaign, interactions, quests: dict[str, Quest]) -> list[str]:
+    """Composed player-facing messages that exceed a single packet."""
+    def over(text: str) -> bool:
+        return len(text.encode("utf-8")) > MESSAGE_BYTES_BUDGET
+
+    warnings = []
+    for what, inter in interactions:
+        for sid, st in inter.steps.items():
+            composed = "\n".join([st.prompt] + [f"{i}) {o.text}"
+                                                for i, o in enumerate(st.options, 1)])
+            if over(composed):
+                warnings.append(f"{what} [steps.{sid}]: prompt+options compose to "
+                                f"{len(composed.encode('utf-8'))} bytes — over the "
+                                f"~{MESSAGE_BYTES_BUDGET}-byte packet; the radio will "
+                                f"split it (worth shortening)")
+            for o in st.options:
+                if over(o.lore):
+                    warnings.append(f"{what} [steps.{sid}]: a lore line is "
+                                    f"{len(o.lore.encode('utf-8'))} bytes — over the "
+                                    f"packet budget")
+    for lid, loc in campaign.locations.items():
+        if over(f"{loc.name}: {loc.description}"):
+            warnings.append(f"[locations.{lid}]: name+description exceed the "
+                            f"packet budget")
+    for qid, q in quests.items():
+        first = q.objectives[0].description if q.objectives else ""
+        composed = f"{q.name}: {q.description}\n{first}"
+        if over(composed):
+            warnings.append(f"quest '{qid}': the start message (name+description+"
+                            f"first objective) exceeds the packet budget")
     return warnings
 
 
