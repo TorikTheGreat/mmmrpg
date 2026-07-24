@@ -525,6 +525,99 @@ def _validate_endings(what: str, inter: Interaction, campaign: Campaign,
                         f"the door would silently fall back to the first room")
 
 
+# --- Flag hygiene ------------------------------------------------------
+
+def content_warnings(campaign: Campaign, adventures: dict[str, Adventure],
+                     npcs: dict[str, Npc] | None = None,
+                     origins: dict[str, Origin] | None = None,
+                     quests: dict[str, Quest] | None = None) -> list[str]:
+    """Suspicious-but-legal content: conditions that can never fire.
+
+    The condition DSL treats an unknown condition as false BY DESIGN (so
+    content may aspire to mechanics the engine lacks) — which makes a typo'd
+    flag indistinguishable from an aspirational one: it never fires, silently.
+    This is the countermeasure: WARN (never fail) about every `flag.*` /
+    `world.*` read that no content can raise, every `has.*` no item satisfies,
+    and every clear of a flag nothing sets. Unknown verbs (`faction.*`) stay
+    silent — those are the aspirational mechanism working as intended.
+    """
+    npcs, origins, quests = npcs or {}, origins or {}, quests or {}
+    interactions = [(f"npc '{nid}'", n.dialogue) for nid, n in npcs.items()]
+    interactions += [(f"origin '{oid}'", o.graph) for oid, o in origins.items()]
+    interactions += [(f"adventure '{aid}' prologue", a.prologue)
+                     for aid, a in adventures.items() if a.prologue]
+
+    # Every flag content can raise, by scope.
+    char_flags: set[str] = set()
+    world_flags: set[str] = set()
+    for _, inter in interactions:
+        for st in inter.steps.values():
+            for opt in st.options:
+                char_flags.update(opt.set_flags)
+                world_flags.update(opt.set_world_flags)
+    for q in quests.values():
+        char_flags.update(q.complete_set_flags)
+        world_flags.update(q.complete_set_world_flags)
+    for a in adventures.values():
+        for ch in a.chapters.values():
+            world_flags.update(ch.set_world_flags)
+
+    warnings: list[str] = []
+
+    def check(where: str, cond: str) -> None:
+        verb, _, arg = cond.partition(".")
+        if verb == "flag" and arg not in char_flags:
+            warnings.append(f"{where}: reads '{cond}' but nothing sets that "
+                            f"character flag — it can never fire (typo?)")
+        elif verb == "world" and arg not in world_flags:
+            warnings.append(f"{where}: reads '{cond}' but nothing sets that "
+                            f"world flag — it can never fire (typo?)")
+        elif verb == "has" and arg not in campaign.item_ids():
+            warnings.append(f"{where}: reads '{cond}' but no such item exists "
+                            f"— it can never fire")
+
+    for what, inter in interactions:
+        for sid, st in inter.steps.items():
+            for opt in st.options:
+                for c in opt.conditions:
+                    check(f"{what} [steps.{sid}]", c)
+                for f in opt.clear_flags:
+                    if f not in char_flags:
+                        warnings.append(f"{what} [steps.{sid}]: clears flag '{f}' "
+                                        f"but nothing ever sets it")
+    for aid, a in adventures.items():
+        for c in a.entry:
+            check(f"adventure '{aid}' entry", c)
+        # Edge `flag.*` conditions read the INSTANCE, whose only setters are
+        # this same adventure's engine events (on_death / on_all_down).
+        instance_flags = {a.on_all_down} if a.on_all_down else set()
+        for ch in a.chapters.values():
+            instance_flags.update(e.on_death for e in ch.encounters if e.on_death)
+        for cid, ch in a.chapters.items():
+            for edge in ch.paths:
+                for c in edge.conditions:
+                    verb, _, arg = c.partition(".")
+                    if verb == "flag" and arg not in instance_flags:
+                        warnings.append(
+                            f"adventure '{aid}' [chapters.{cid}]: edge reads '{c}' but "
+                            f"no encounter/on_all_down of this adventure raises it")
+                    elif verb == "world" and arg not in world_flags:
+                        warnings.append(
+                            f"adventure '{aid}' [chapters.{cid}]: edge reads '{c}' but "
+                            f"nothing sets that world flag")
+    for qid, q in quests.items():
+        for c in q.start_when:
+            check(f"quest '{qid}' start_when", c)
+        for o in q.objectives:
+            for c in o.done_when:
+                check(f"quest '{qid}' objective '{o.id}'", c)
+        for f in q.complete_clear_flags:
+            if f not in char_flags:
+                warnings.append(f"quest '{qid}' [complete]: clears flag '{f}' "
+                                f"but nothing ever sets it")
+    return warnings
+
+
 # --- Sidequests --------------------------------------------------------
 
 def load_quests(directory) -> dict[str, Quest]:

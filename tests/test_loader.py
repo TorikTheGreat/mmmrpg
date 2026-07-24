@@ -83,3 +83,64 @@ def test_directory_path_raises():
 def test_duplicate_origin_id_raises():
     with pytest.raises(ContentError, match="duplicate origin id"):
         load_origins(FIX / "dup_origins")
+
+
+# --- flag hygiene: the typo countermeasure ------------------------------
+
+def test_the_demo_content_has_no_orphan_flags():
+    """The shipped content must stay clean — if this fails, someone typo'd a
+    flag or removed its setter."""
+    from engine.loader import content_warnings, load_npcs, load_quests, validate_content
+
+    campaign = load_campaign(CONTENT / "campaign.toml")
+    bestiary = load_bestiary(CONTENT / "bestiary")
+    adventures = load_adventures(CONTENT / "adventures", bestiary)
+    npcs = load_npcs(CONTENT / "npcs")
+    origins = load_origins(CONTENT / "origins")
+    quests = load_quests(CONTENT / "quests")
+    validate_content(campaign, adventures, npcs, origins, quests)
+    assert content_warnings(campaign, adventures, npcs, origins, quests) == []
+
+
+def test_orphan_flag_reads_are_warned_not_failed():
+    """A typo'd flag is legal (aspirational conditions are a feature) but must
+    be SEEN: unknown-condition-is-false makes it silent at runtime."""
+    from engine.loader import content_warnings, load_npcs, load_quests
+    from engine.model import Quest, QuestObjective
+
+    campaign = load_campaign(CONTENT / "campaign.toml")
+    bestiary = load_bestiary(CONTENT / "bestiary")
+    adventures = load_adventures(CONTENT / "adventures", bestiary)
+    npcs = load_npcs(CONTENT / "npcs")
+    quests = load_quests(CONTENT / "quests")
+
+    quests["typo"] = Quest(id="typo", name="Typo", objectives=[QuestObjective(
+        id="x", description="y", done_when=["world.cripta_limpia"])])   # ...da
+    warnings = content_warnings(campaign, adventures, npcs, {}, quests)
+    assert any("cripta_limpia" in w and "world flag" in w for w in warnings)
+
+    # unknown verbs stay silent: that's the aspirational mechanism, not a typo
+    quests["typo"].objectives[0].done_when = ["faction.bandidos"]
+    assert content_warnings(campaign, adventures, npcs, {}, quests) == []
+
+
+def test_unraisable_edge_and_unobtainable_item_are_warned():
+    from engine.loader import content_warnings, load_npcs, load_quests
+    from engine.model import Edge
+
+    campaign = load_campaign(CONTENT / "campaign.toml")
+    bestiary = load_bestiary(CONTENT / "bestiary")
+    adventures = load_adventures(CONTENT / "adventures", bestiary)
+    npcs = load_npcs(CONTENT / "npcs")
+    quests = load_quests(CONTENT / "quests")
+
+    crypt = adventures["cripta_del_goblin"]
+    crypt.chapters["descenso"].paths.append(Edge(to="victoria",
+                                                 conditions=["flag.dragon_muerto"]))
+    warnings = content_warnings(campaign, adventures, npcs, {}, quests)
+    assert any("dragon_muerto" in w and "encounter" in w for w in warnings)
+
+    opt = npcs["tabernero"].dialogue.steps["saludo"].options[1]
+    opt.conditions = ["has.espada_legendaria"]      # no such item anywhere
+    warnings = content_warnings(campaign, adventures, npcs, {}, quests)
+    assert any("espada_legendaria" in w and "item" in w for w in warnings)

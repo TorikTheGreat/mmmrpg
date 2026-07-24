@@ -28,8 +28,8 @@ from transport.telemetry import Telemetry
 from . import combat, dispatch, story
 from .errors import ContentError, SaveError
 from .loader import (
-    load_adventures, load_bestiary, load_campaign, load_npcs, load_origins,
-    load_quests, validate_content,
+    content_warnings, load_adventures, load_bestiary, load_campaign, load_npcs,
+    load_origins, load_quests, validate_content,
 )
 from .state import WorldState
 from .store import JsonStore, restore, snapshot
@@ -169,6 +169,8 @@ def main(argv: list[str] | None = None) -> int:
     except ContentError as e:
         print(f"content error: {e}")
         return 1
+    for warning in content_warnings(campaign, adventures, npcs, origins, quests):
+        print(f"WARNING: {warning}", file=sys.stderr)
 
     store = JsonStore(SAVES_DIR / f"{campaign.id}.json")
     saved = store.load()

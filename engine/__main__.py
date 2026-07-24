@@ -12,8 +12,8 @@ from pathlib import Path
 
 from .errors import ContentError
 from .loader import (
-    load_adventures, load_bestiary, load_campaign, load_npcs, load_origins,
-    load_quests, validate_content,
+    content_warnings, load_adventures, load_bestiary, load_campaign, load_npcs,
+    load_origins, load_quests, validate_content,
 )
 from .model import Adventure, Campaign, Monster, Npc, Origin
 
@@ -41,6 +41,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     _print_summary(campaign, origins, bestiary, adventures, npcs, quests)
+    for w in content_warnings(campaign, adventures, npcs, origins, quests):
+        print(f"\nWARNING: {w}", end="")
+    print()
     return 0
 
 
