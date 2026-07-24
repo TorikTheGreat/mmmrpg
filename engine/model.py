@@ -192,6 +192,7 @@ class Campaign:
     npcs: list["NpcPlacement"] = field(default_factory=list)   # who stands where in the world
     raids: list["Raid"] = field(default_factory=list)          # bands that pass through
     secret_channels: dict[str, "SecretChannel"] = field(default_factory=dict)
+    settlements: dict[str, "Settlement"] = field(default_factory=dict)
     turn_limit: int = 120     # seconds a combat turn lasts before it expires
 
     def item_ids(self) -> set[str]:
@@ -248,6 +249,7 @@ class Quest:
     #  rep.* mark it existed to clean.
     complete_set_world_flags: list[str] = field(default_factory=list)
     complete_give_items: list[str] = field(default_factory=list)
+    complete_found_settlement: str = ""   # a chain's natural culmination
     complete_announce: str = ""    # optional public line on the character's channel
 
 
@@ -279,6 +281,7 @@ class InteractionOption:
     give_quest: str = ""   # start this sidequest for the character
     give_channel: str = ""     # hand this secret channel's name+key over, by DM
     rotate_channel: str = ""   # mint a new key; only holders passing `keep` get it
+    found_settlement: str = "" # the prize: activate this settlement template
     join_faction: str = ""     # enroll the character in this faction (overwrites)
     leave_faction: bool = False   # drop out of whatever faction they are in
     #  Recruitment, defection and desertion are all content: the option's
@@ -318,6 +321,27 @@ class Origin:
     name: str
     intro: str
     graph: Interaction
+
+
+@dataclass
+class Settlement:
+    """A settlement as *declared* by content: a possible town, activated
+    entirely by play (Marco's decision: templates, never freeform — content
+    must be able to reference it, and its id doubles as a radio channel name).
+
+    The settlement is THE PRIZE: when a character of `faction` satisfies
+    `found_when` (the hard chain), founding happens whole and at once — the
+    room joins the world's topology, a key is minted, the DM's radio slot is
+    provisioned, and the faction receives the channel. `region` is the world
+    room where the founding is announced (where the town rises). `keep` is
+    the rotation loyalty test, as for any secret channel."""
+    id: str
+    name: str
+    description: str = ""
+    region: str = ""
+    faction: str = ""
+    found_when: list[str] = field(default_factory=list)
+    keep: list[str] = field(default_factory=list)
 
 
 @dataclass

@@ -16,7 +16,7 @@ from transport.channels import allocate, readable_psk
 
 def test_the_seven_secondary_slots_are_spent_exactly_once():
     slots = (channels.WORLD_CHANNELS + channels.ADVENTURE_CHANNELS
-             + [channels.SETTLEMENT_CHANNEL, channels.WILDCARD_CHANNEL])
+             + channels.SETTLEMENT_SLOTS + [channels.WILDCARD_CHANNEL])
     assert sorted(slots) == [1, 2, 3, 4, 5, 6, 7]      # no gaps, no overlap, no slack
     assert 0 not in slots                              # slot 0 is LongFast: never game traffic
 

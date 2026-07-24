@@ -20,7 +20,8 @@ import time
 from pathlib import Path
 
 from transport.channels import (
-    ADVENTURE_CHANNELS, DM_CHANNEL, SEND_GAP, WORLD_CHANNELS, allocate,
+    ADVENTURE_CHANNELS, DM_CHANNEL, SEND_GAP, SETTLEMENT_SLOTS, WORLD_CHANNELS,
+    allocate,
 )
 from transport.meshtastic_transport import MeshtasticTransport
 from transport.telemetry import Telemetry
@@ -60,8 +61,13 @@ def channel_map(world: WorldState) -> dict[str, int]:
     pool are left unmapped — `broadcast` would drop their traffic silently, so
     we say so loudly instead.
     """
-    mapping = allocate(world.world_locations, WORLD_CHANNELS)
-    _warn_overflow("the world", world.world_locations, WORLD_CHANNELS)
+    static_rooms = list(world.campaign.world.locations)
+    mapping = allocate(static_rooms, WORLD_CHANNELS)
+    _warn_overflow("the world", static_rooms, WORLD_CHANNELS)
+    # Founded settlements ride their own slot pool, in founding order — never
+    # the world pool (they would silently displace static rooms).
+    mapping.update(allocate(list(world.founded), SETTLEMENT_SLOTS))
+    _warn_overflow("founded settlements", list(world.founded), SETTLEMENT_SLOTS)
     for inst in world.running.values():
         mapping.update(allocate(inst.locations(), ADVENTURE_CHANNELS))
         _warn_overflow(f"adventure '{inst.id}'", inst.locations(), ADVENTURE_CHANNELS)
@@ -89,13 +95,106 @@ def refresh_labels(world: WorldState, channels: dict[str, int]) -> None:
     what a player needs to know to type `!atacar` in the right place.
     """
     provisioned = {slot: room
-                   for room, slot in allocate(world.world_locations, WORLD_CHANNELS).items()}
+                   for room, slot in allocate(list(world.campaign.world.locations),
+                                              WORLD_CHANNELS).items()}
+    provisioned.update({slot: room
+                        for room, slot in allocate(list(world.founded),
+                                                   SETTLEMENT_SLOTS).items()})
     for inst in world.running.values():
         start_rooms = inst.adventure.chapters[inst.adventure.start_chapter].locations
         provisioned.update(
             {slot: room for room, slot in allocate(start_rooms, ADVENTURE_CHANNELS).items()})
     world.location_labels = {room: provisioned[slot]
                              for room, slot in channels.items() if slot in provisioned}
+
+
+def settlement_channel_plan(world: WorldState) -> list[tuple[int, str, str]]:
+    """(slot, channel-name, psk-base64) the DM radio must hold so founded
+    settlements' rooms actually route.
+
+    Channel name = settlement id (rooms are provisioned by id everywhere) and
+    the key is the settlement's minted secret — so the room's traffic is only
+    hearable by keyholders, which is the entire point of earning it. Pure and
+    testable; the serial writing lives in transport.provision."""
+    plan = []
+    slots = allocate(list(world.founded), SETTLEMENT_SLOTS)
+    for sid, slot in slots.items():
+        state = world.secrets.get(sid)
+        if state and state.psk:
+            plan.append((slot, sid, state.psk))
+    return plan
+
+
+def provision_settlements(world: WorldState, transport, port: str,
+                          provisioned: dict) -> object:
+    """Bring the DM radio up to date with the founded settlements.
+
+    `provisioned` maps settlement id -> the psk we last wrote (mutated here);
+    a founding or a rotation makes it stale. Channel writes can reboot the
+    radio, so the live transport is closed, the slots are written on a fresh
+    connection, and a new transport is returned (the caller swaps it in). The
+    game pauses a few seconds exactly at the founding — narratable, and rare.
+    """
+    import base64
+
+    from transport.provision import provision
+
+    plan = settlement_channel_plan(world)
+    stale = [(slot, name, psk) for slot, name, psk in plan
+             if provisioned.get(name) != psk]
+    now = time.monotonic()
+    if not stale or now < provisioned.get("__next_try__", 0.0):
+        return transport
+    print(f"provisioning settlement channels: {[name for _, name, _ in stale]}")
+    # Undrained messages must survive the swap: the reader thread kept
+    # accepting while we slept and sent, and a founding is exactly when
+    # players are typing.
+    pending_msgs = list(transport.receive())
+    transport.close()
+    try:
+        raw_plan = [(slot, name, base64.b64decode(psk)) for slot, name, psk in stale]
+        ours = set(world.campaign.settlements) | {name for _, name, _ in raw_plan}
+        if provision(port, raw_plan, ours):
+            for _, name, psk in stale:
+                provisioned[name] = psk
+            provisioned.pop("__failures__", None)
+            provisioned.pop("__next_try__", None)
+        else:
+            _provision_backoff(provisioned, now)
+    except Exception as e:                      # noqa: BLE001 — a radio mid-reboot
+        # throws serial errors; the game must outlive its own provisioning.
+        print(f"WARNING: settlement provisioning error: {e}", file=sys.stderr)
+        _provision_backoff(provisioned, now)
+    # The reopen sits in the same danger window (the radio may still be
+    # rebooting from the writes) — retry briefly rather than die holding
+    # everyone's undelivered messages.
+    fresh = None
+    for attempt in range(5):
+        try:
+            fresh = MeshtasticTransport(port, channel_map(world), dm_channel=DM_CHANNEL,
+                                        send_gap=SEND_GAP, debug=DEBUG,
+                                        telemetry=transport.telemetry)
+            break
+        except Exception as e:                  # noqa: BLE001
+            print(f"WARNING: radio not back yet ({e}); retrying", file=sys.stderr)
+            time.sleep(3)
+    if fresh is None:
+        raise RuntimeError(f"the radio on {port} did not come back after "
+                           f"provisioning — check the hardware and relaunch")
+    for msg in pending_msgs:
+        fresh.inject(msg)
+    return fresh
+
+
+def _provision_backoff(provisioned: dict[str, str], now: float) -> None:
+    """Exponential backoff for a failing provision — a foreign channel in the
+    slot (which `provision` rightly refuses to clobber) would otherwise turn
+    the main loop into a serial close/reopen storm."""
+    failures = int(provisioned.get("__failures__", 0)) + 1
+    provisioned["__failures__"] = failures
+    provisioned["__next_try__"] = now + min(600.0, 30.0 * (2 ** failures))  # float, not a psk
+    print(f"WARNING: settlement provisioning failed ({failures}x); next try in "
+          f"{min(600, 30 * 2 ** failures)}s", file=sys.stderr)
 
 
 def load_blocklist(path: Path, previous: set[str]) -> set[str]:
@@ -224,6 +323,10 @@ def main(argv: list[str] | None = None) -> int:
     # must never cost a player their turn (see combat.rearm).
     send_and_track(combat.rearm(world, time.monotonic()))
     raids.rearm(world, time.monotonic())
+    provisioned: dict = {}
+    # Settlement slots last written to the radio (id -> psk). Empty at boot on
+    # purpose: the first pass re-verifies idempotently, which also covers the
+    # save having moved to a different radio.
 
     try:
         while True:
@@ -255,6 +358,13 @@ def main(argv: list[str] | None = None) -> int:
             if timed:
                 store.save(snapshot(world))
             send_and_track(timed)
+            # A founding (or a key rotation) makes the radio stale: write the
+            # settlement slots and swap in the reopened transport.
+            new_transport = provision_settlements(world, transport, port, provisioned)
+            if new_transport is not transport:
+                transport = new_transport
+                channels = channel_map(world)
+                refresh_labels(world, channels)
             time.sleep(POLL_SECONDS)
     except KeyboardInterrupt:
         print("\nbye")

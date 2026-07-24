@@ -17,7 +17,7 @@ as dialogue: private by default, public only where content says so
 
 from __future__ import annotations
 
-from . import render
+from . import render, settlements
 from . import vocab_es as vocab
 from .reply import Reply
 from .state import Character, QuestProgress, WorldState, apply_effects
@@ -99,6 +99,8 @@ def _complete(world: WorldState, node: str, char: Character, quest) -> list[Repl
     replies = [Reply("dm", node, "  ".join(parts))]
     if quest.complete_announce and char.location:
         replies.append(Reply("channel", char.location, quest.complete_announce))
+    if quest.complete_found_settlement:
+        replies += settlements.found(world, node, char, quest.complete_found_settlement)
     return replies
 
 

@@ -153,6 +153,21 @@ def test_the_demo_campaign_end_to_end():
     assert bruno.gold == bruno_gold                       # nobody robs a cuervo
     assert any(r.kind == "channel" and r.target == "plaza" for r in replies)
 
+    # --- the prize: Ana walks the founding chain and El Faro rises ---
+    ana.gold = 60
+    _dm(w, "J1", "ir tienda")
+    _dm(w, "J1", "hablar borin")
+    _answer(w, "J1", "borin", "mostrador", "Hablar de El Faro")
+    _answer(w, "J1", "borin", "faro", "Tomar la empresa")
+    _dm(w, "J1", "hablar borin")
+    _answer(w, "J1", "borin", "mostrador", "Hablar de El Faro")
+    replies = _answer(w, "J1", "borin", "faro", "Aportar materiales")
+    assert "el_faro" in w.founded                         # the world grew
+    assert "J1" in w.secrets["el_faro"].holders           # the militia holds the key
+    assert "J2" not in w.secrets["el_faro"].holders       # the crow does not
+    _dm(w, "J1", "ir el_faro")
+    assert ana.location == "el_faro"                      # and the town is walkable
+
 
 def _answer(w, node, npc, step_id, prefix):
     """Answer a pending dialogue with the option whose text starts with `prefix`."""
@@ -185,7 +200,8 @@ def test_every_chapter_fits_the_channel_budget():
     from transport.channels import ADVENTURE_CHANNELS, WORLD_CHANNELS
 
     w = new_world()
-    assert len(w.world_locations) <= len(WORLD_CHANNELS)
+    # static rooms only: founded settlements ride their own slot pool
+    assert len(w.campaign.world.locations) <= len(WORLD_CHANNELS)
     for aid, adventure in w.adventures.items():
         for cid, chapter in adventure.chapters.items():
             assert len(chapter.locations) <= len(ADVENTURE_CHANNELS), \

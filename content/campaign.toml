@@ -82,6 +82,21 @@ description = "El canal trasero de los Cuervos. Quien lo oye, es de la casa."
 keep = ["faction.cuervos"]
 
 # ---------------------------------------------------------------------
+#  Settlements: plantillas que el JUEGO activa. El settlement es el
+#  premio: al cumplirse found_when nace entero — sala en la topología,
+#  clave acuñada, slot del DM aprovisionado, llaves a la facción.
+#  El id es a la vez id de sala y nombre de canal (≤11 bytes).
+# ---------------------------------------------------------------------
+
+[settlements.el_faro]
+name = "El Faro"
+description = "Muros nuevos sobre la loma. Huele a madera fresca y a empezar de nuevo."
+region = "plaza"
+faction = "milicia"
+found_when = ["quest.la_fundacion_del_faro"]
+keep = ["faction.milicia"]
+
+# ---------------------------------------------------------------------
 #  Valores de arranque del personaje (knobs de balance)
 # ---------------------------------------------------------------------
 

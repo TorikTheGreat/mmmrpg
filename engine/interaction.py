@@ -23,7 +23,7 @@ you are.
 
 from __future__ import annotations
 
-from . import combat, quests, render, secret_channels
+from . import combat, quests, render, secret_channels, settlements
 from . import vocab_es as vocab
 from .model import Interaction, InteractionOption, InteractionStep
 from .render import format_effects
@@ -160,18 +160,22 @@ def advance_dialogue(world: WorldState, node: str, text: str) -> list[Reply]:
         # membership DO apply first: the very option may raise the flag — or
         # join the faction — that is its own key ("enroll and enter").
         world.pending.pop(node, None)
-        gate_lines = _gate_effects(world, char, option)
+        gate_lines, gate_replies = _gate_effects(world, node, char, option)
         refusal = _door_refusal(world, node, char, target)
         if refusal:
             # The door stayed shut but the gate effects stand (entry deferred,
             # membership kept) — and anything that changed must be SAID: on
             # LoRa, a player silently enrolled would first learn it from
-            # `estado`, which reads as a bug, not a story.
+            # `estado`, which reads as a bug, not a story. Their new faction's
+            # settlement keys travel with the membership, door or no door.
             if gate_lines:
                 refusal.insert(0, Reply("dm", node, "  ".join(gate_lines)))
-            return refusal
+            return gate_replies + refusal
+    else:
+        gate_lines, gate_replies = None, []
 
     replies = _apply_option(world, node, char, option, gate_lines=gate_lines)
+    replies = gate_replies + replies
     if not char.alive:                    # a lethal effect ends the talk — and a
         world.pending.pop(node, None)     # corpse is never walked on or admitted
         return replies + [Reply("dm", node, vocab.YOU_ARE_DEAD)]
@@ -208,14 +212,16 @@ def _graph_of(world: WorldState, pending: PendingDialogue) -> Interaction | None
     return adventure.prologue if adventure else None
 
 
-def _gate_effects(world: WorldState, char: Character,
-                  option: InteractionOption) -> list[str]:
+def _gate_effects(world: WorldState, node: str, char: Character,
+                  option: InteractionOption) -> tuple[list[str], list[Reply]]:
     """Flags and faction membership — the consequences a placing ending must
     apply BEFORE its door check, because either may be the door's own key
-    (an entry hook can read `flag.*` or `faction.*`). Returns the
-    player-facing confirmation lines for the membership changes."""
+    (an entry hook can read `flag.*` or `faction.*`). Returns the confirmation
+    lines AND the replies membership itself owes (a new member's settlement
+    keys travel with the join, on every path — including a refused door)."""
     char.flags.update(option.set_flags)
     lines: list[str] = []
+    replies: list[Reply] = []
     if option.leave_faction and char.faction:
         old = world.factions.get(char.faction)
         lines.append(vocab.LEFT_FACTION.format(name=old.name if old else char.faction))
@@ -225,7 +231,8 @@ def _gate_effects(world: WorldState, char: Character,
         joined = world.factions.get(option.join_faction)
         lines.append(vocab.JOINED_FACTION.format(
             name=joined.name if joined else option.join_faction))
-    return lines
+        replies += settlements.keys_for_faction(world, node, char)
+    return lines, replies
 
 
 def _apply_option(world: WorldState, node: str, char: Character,
@@ -239,8 +246,11 @@ def _apply_option(world: WorldState, node: str, char: Character,
     drawing from its own seeded stream (`dialogue_rng`). `gate_lines` is set
     when a placing ending already ran `_gate_effects` before its door check —
     the lines are kept, the effects are not re-applied."""
-    faction_lines = gate_lines if gate_lines is not None \
-        else _gate_effects(world, char, option)
+    if gate_lines is not None:
+        faction_lines, joined_replies = gate_lines, []
+        # (a placing ending already ran the gate: keys traveled with it)
+    else:
+        faction_lines, joined_replies = _gate_effects(world, node, char, option)
     char.flags.difference_update(option.clear_flags)
     world.flags.update(option.set_world_flags)
     char.inventory.extend(option.give_items)
@@ -263,6 +273,9 @@ def _apply_option(world: WorldState, node: str, char: Character,
         replies += secret_channels.grant(world, node, char, option.give_channel)
     if option.rotate_channel:
         replies += secret_channels.rotate(world, option.rotate_channel)
+    if option.found_settlement:
+        replies += settlements.found(world, node, char, option.found_settlement)
+    replies += joined_replies      # a new member's settlement keys, if any
     if option.announce and char.location:
         # The one crack of publicity in an otherwise private dialogue: the
         # room witnesses exactly the line the content chose, nothing more.

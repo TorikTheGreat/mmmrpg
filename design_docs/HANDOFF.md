@@ -65,6 +65,7 @@ La guía de diseño de campañas es la más importante de las tres: la tesis del
 
 ## 5. Cómo trabajar
 
+- **Las decisiones de diseño son de Marco; las de implementación, tuyas.** Ante ambigüedad sobre cuál es cuál, preguntar ANTES. Ya pasó (Hito 13) que un recorte de implementación se disfrazó de decisión de diseño y contaminó razonamientos posteriores.
 - **Un hito a la vez, en el orden de §15.** Las dependencias son reales: la persistencia va primero porque todo lo que viene después añade estado que debe sobrevivir a un reinicio, y retrofitear serialización sobre un modelo ya crecido cuesta mucho más.
 - **⛳ Parar en el checkpoint del Hito 10.** Ese hito congela el schema de interacción, y Marco escribe la campaña contra ese schema. Si cambia después, su trabajo se rompe. Presentar el schema y esperar su revisión antes de seguir.
 - **Pasada de code review al cerrar cada hito** — y **revisar también los arreglos**, no solo el código original. En este proyecto ya pasó dos veces seguidas que un fix introdujo un defecto nuevo que solo cazó la ronda siguiente. Arreglar y volver a revisar es el ciclo normal.

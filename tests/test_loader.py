@@ -124,7 +124,8 @@ def test_orphan_flag_reads_are_warned_not_failed():
     assert any("cripta_limpia" in w and "world flag" in w for w in warnings)
 
     # unknown verbs stay silent: that's the aspirational mechanism, not a typo
-    quests["typo"].objectives[0].done_when = ["settlement.el_faro"]
+    # (settlement.* graduated to a real verb; the weather has not)
+    quests["typo"].objectives[0].done_when = ["clima.lluvia"]
     assert content_warnings(campaign, adventures, npcs, {}, quests, factions) == []
 
 

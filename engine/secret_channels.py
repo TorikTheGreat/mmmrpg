@@ -19,13 +19,23 @@ from .reply import Reply
 from .state import Character, SecretChannelState, WorldState, mint_psk
 
 
+def declaration(world: WorldState, channel_id: str):
+    """The content declaring a keyed channel — a secret channel, or a founded
+    settlement (whose channel state lives under its settlement id). One
+    resolver so grant/rotate/`canales` treat both alike."""
+    declared = world.campaign.secret_channels.get(channel_id)
+    if declared is not None:
+        return declared
+    return world.campaign.settlements.get(channel_id)
+
+
 def grant(world: WorldState, node: str, char: Character, channel_id: str) -> list[Reply]:
     """Hand a secret channel to a character: mint the key on first use, record
     them as a holder, and DM them name + key.
 
     Re-granting re-sends the current key on purpose — LoRa loses messages,
     and the DM (ARQ-backed) is the reliable way to recover a lost delivery."""
-    declared = world.campaign.secret_channels.get(channel_id)
+    declared = declaration(world, channel_id)
     if declared is None:
         return []                     # loader-validated; defensive at runtime
     state = world.secrets.setdefault(channel_id, SecretChannelState())
@@ -43,7 +53,7 @@ def rotate(world: WorldState, channel_id: str) -> list[Reply]:
     learns the group noticed, and any notice would only confirm what leaked.
     Holders whose characters died or vanished drop too (the key belonged to
     someone who no longer exists to trust)."""
-    declared = world.campaign.secret_channels.get(channel_id)
+    declared = declaration(world, channel_id)
     state = world.secrets.get(channel_id)
     if declared is None or state is None or not state.psk:
         return []                     # never granted: nothing to rotate
@@ -64,13 +74,23 @@ def held_lines(world: WorldState, node: str) -> str:
     """The `canales` view: every secret channel this node holds, key included —
     recovery for lost deliveries, and the player's record of what they own."""
     lines = []
-    for cid, declared in world.campaign.secret_channels.items():
-        state = world.secrets.get(cid)
-        if state and node in state.holders:
-            lines.append(vocab.CHANNEL_LINE.format(name=declared.name, psk=state.psk))
+    for cid, state in world.secrets.items():
+        declared = declaration(world, cid)
+        if declared is not None and state and node in state.holders:
+            lines.append(vocab.CHANNEL_LINE.format(name=radio_name(declared),
+                                                   psk=state.psk))
     return "\n".join(lines) if lines else vocab.NO_CHANNELS
+
+
+def radio_name(declared) -> str:
+    """What the player must TYPE into the app. Secret channels are configured
+    by their display name; a settlement's radio name is its id — the same
+    convention every room follows (rooms are provisioned by id), and what the
+    DM's own slot is written with."""
+    from .model import SecretChannel
+    return declared.name if isinstance(declared, SecretChannel) else declared.id
 
 
 def _delivery(node: str, declared, state: SecretChannelState) -> Reply:
     return Reply("dm", node, vocab.CHANNEL_DELIVERED.format(
-        name=declared.name, psk=state.psk))
+        name=radio_name(declared), psk=state.psk))

@@ -47,6 +47,9 @@ def _mid_game_world():
     handle_message(w, Message("J5", "dm", None, "DM", "hablar encapuchado"))
     handle_message(w, Message("J5", "dm", None, "DM", "1"))     # hear the offer
     handle_message(w, Message("J5", "dm", None, "DM", "1"))     # take the mark -> key minted
+
+    from engine import settlements
+    settlements.found(w, "J2", w.characters["J2"], "el_faro")   # a town on the map
     return w
 
 
@@ -88,6 +91,8 @@ def test_roundtrip_keeps_the_mid_game_facts():
     assert w2.raid_counter == 3         # the raid stream keeps its place too
     assert w2.secrets["el_nido"].psk == w.secrets["el_nido"].psk
     assert "J5" in w2.secrets["el_nido"].holders
+    assert w2.founded == ["el_faro"]    # founding order IS the slot assignment
+    assert "J2" in w2.secrets["el_faro"].holders
 
 
 def test_restored_world_plays_on_identically():

@@ -54,6 +54,7 @@ def snapshot(world: WorldState) -> dict:
         "save_format": SAVE_FORMAT,
         "campaign": world.campaign.id,
         "world_flags": sorted(world.flags),
+        "founded": list(world.founded),
         "world_seed": world.world_seed,
         "seed_counter": world.seed_counter,
         "combat_counter": world.combat_counter,
@@ -180,6 +181,7 @@ def _restore(data: dict, campaign: Campaign, origins: dict[str, Origin],
         campaign=campaign, origins=origins, adventures=adventures, bestiary=bestiary,
         npcs=npcs or {}, quests=quests or {}, factions=factions or {},
         flags=set(_str_items(data, "world_flags", "save")),
+        founded=_founded(data, campaign),
         world_seed=_int(data, "world_seed", "save"),
         seed_counter=_int(data, "seed_counter", "save"),
         combat_counter=_int(data, "combat_counter", "save"),
@@ -200,8 +202,8 @@ def _restore(data: dict, campaign: Campaign, origins: dict[str, Origin],
         # The key itself is opaque data — only the reference and the shape are
         # checked. Holders may name nodes with no character (died, re-rolled):
         # the key was delivered to the NODE and cannot be un-delivered.
-        if cid not in campaign.secret_channels:
-            raise SaveError(f"secret channel '{cid}' is not in the loaded content")
+        if cid not in campaign.secret_channels and cid not in campaign.settlements:
+            raise SaveError(f"keyed channel '{cid}' is not in the loaded content")
         psk = raw.get("psk") if isinstance(raw, dict) else None
         if not isinstance(psk, str):
             raise SaveError(f"secret channel '{cid}': psk must be a string, "
@@ -460,6 +462,18 @@ def _restore_combat(loc: str, raw: dict, world: WorldState) -> CombatState:
             raise SaveError(f"{ctx}: combatant '{cid}' is neither a character "
                             f"nor one of the adventure's creatures")
     return combat
+
+
+def _founded(data: dict, campaign: Campaign) -> list:
+    """The founded-settlements list, order preserved (order IS the physical
+    slot assignment, so shuffling it would silently remap radios)."""
+    founded = _str_items(data, "founded", "save")
+    for stid in founded:
+        if stid not in campaign.settlements:
+            raise SaveError(f"founded settlement '{stid}' is not in the loaded content")
+    if len(set(founded)) != len(founded):
+        raise SaveError("the founded list repeats a settlement")
+    return founded
 
 
 def _validate_stock(world: WorldState) -> None:

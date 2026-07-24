@@ -24,19 +24,18 @@ from __future__ import annotations
 
 import base64
 import sys
-import time
 from pathlib import Path
 
 from meshtastic.protobuf import channel_pb2
-from meshtastic.serial_interface import SerialInterface
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from engine.errors import ContentError                                    # noqa: E402
 from engine.loader import load_adventures, load_bestiary, load_campaign    # noqa: E402
+from transport.provision import provision                                 # noqa: E402
 from transport.channels import (                                          # noqa: E402
-    ADVENTURE_CHANNELS, PRIMARY_CHANNEL, WORLD_CHANNELS, allocate, readable_psk,
+    ADVENTURE_CHANNELS, WORLD_CHANNELS, allocate, readable_psk,
 )
 
 CONTENT = ROOT / "content"
@@ -96,48 +95,6 @@ def planned_channels(adventure_id: str | None = None) -> list[tuple[int, str, by
     return plan
 
 
-def _is_correct(ch, name: str, psk: bytes) -> bool:
-    """A slot is correct only if it is our secondary with the right name AND PSK."""
-    return (ch.role == SECONDARY and ch.settings.name == name
-            and bytes(ch.settings.psk) == psk)
-
-
-def _write_missing(port: str, plan: list[tuple[int, str, bytes]], ours: set[str]) -> None:
-    iface = SerialInterface(devPath=port)
-    try:
-        node = iface.localNode
-        for slot, name, psk in plan:
-            if slot == PRIMARY_CHANNEL:
-                continue                                   # never touch LongFast
-            ch = node.channels[slot]
-            if _is_correct(ch, name, psk):
-                continue                                   # already right — idempotent
-            existing = ch.settings.name
-            if ch.role == SECONDARY and existing and existing not in ours:
-                print(f"  refusing to overwrite foreign channel {existing!r} at slot {slot}")
-                continue                                   # fail loud rather than clobber
-            if existing and existing != name:
-                print(f"  recycling slot {slot}: {existing!r} -> {name!r}")
-            ch.role = SECONDARY
-            ch.settings.name = name
-            ch.settings.psk = psk
-            node.writeChannel(slot)
-            time.sleep(0.5)                                # let the radio apply it
-            print(f"  wrote {name!r} at slot {slot}")
-    finally:
-        iface.close()
-
-
-def _verify(port: str, plan: list[tuple[int, str, bytes]]) -> set[str]:
-    iface = SerialInterface(devPath=port)
-    try:
-        node = iface.localNode
-        return {name for slot, name, psk in plan
-                if _is_correct(node.channels[slot], name, psk)}
-    finally:
-        iface.close()
-
-
 def main(port: str, adventure_id: str | None = None) -> int:
     """Provision one radio: plan from content, write what differs, verify.
 
@@ -155,17 +112,11 @@ def main(port: str, adventure_id: str | None = None) -> int:
         print(f"  slot {slot}: {name!r}  psk={base64.b64encode(psk).decode()}")
 
     ours = our_room_names()
-    wanted = {name for _, name, _ in plan}
-    present: set[str] = set()
-    for attempt in range(1, 4):
-        _write_missing(port, plan, ours)
-        present = _verify(port, plan)
-        if wanted <= present:
-            print(f"OK: all {len(wanted)} channels present (name+PSK) on {port} "
-                  f"(channel 0 / LongFast untouched)")
-            return 0
-        print(f"attempt {attempt}: still missing/wrong {sorted(wanted - present)} — retrying")
-    print(f"FAILED on {port}: correct {sorted(present)}, missing/wrong {sorted(wanted - present)}")
+    if provision(port, plan, ours):
+        print(f"OK: all {len(plan)} channels present (name+PSK) on {port} "
+              f"(channel 0 / LongFast untouched)")
+        return 0
+    print(f"FAILED on {port}: see the attempts above")
     return 1
 
 

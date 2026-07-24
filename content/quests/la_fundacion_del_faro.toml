@@ -1,0 +1,24 @@
+# =====================================================================
+#  La cadena difícil cuya recompensa es el settlement entero (Hito 14).
+#  Ejercita: quest gateada por facción+mundo (la da Borin), sumidero de
+#  oro vía opción (aportar materiales), y [complete] con found_settlement.
+# =====================================================================
+
+[quest]
+id = "la_fundacion_del_faro"
+name = "La fundación de El Faro"
+description = "La Milicia quiere alzar su propio asentamiento sobre la loma."
+
+[[objectives]]
+id = "materiales"
+description = "Reúne los materiales (Borin sabe qué falta y cuánto cuesta)."
+done_when = ["flag.materiales_aportados"]
+
+[[objectives]]
+id = "el_favor_del_pueblo"
+description = "El pueblo debe deberles algo grande."
+done_when = ["world.hierro_recuperado"]
+
+[complete]
+lore = "La loma cambia de silueta: hay muros donde había piedras. El Faro es de ustedes."
+found_settlement = "el_faro"

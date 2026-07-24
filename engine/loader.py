@@ -17,7 +17,7 @@ from .model import (
     STATS, Adventure, Campaign, Chapter, CharacterStart, Edge, Encounter, Faction,
     FactionStance, Interaction, InteractionOption, InteractionStep, Location, Monster,
     Npc, NpcPlacement, Origin, Quest, QuestObjective, Raid, RaidStance, SecretChannel,
-    Shop, ShopItem, World,
+    Settlement, Shop, ShopItem, World,
 )
 
 # Meshtastic caps a channel name at 11 usable bytes; a longer name would be
@@ -163,6 +163,7 @@ def _interaction_from(steps_raw: dict, start: str, ctx: str) -> Interaction:
                 give_quest=opt.get("give_quest", ""),
                 give_channel=opt.get("give_channel", ""),
                 rotate_channel=opt.get("rotate_channel", ""),
+                found_settlement=opt.get("found_settlement", ""),
                 join_faction=opt.get("join_faction", ""),
                 leave_faction=bool(opt.get("leave_faction", False)),
                 announce=opt.get("announce", ""),
@@ -303,11 +304,41 @@ def load_campaign(path) -> Campaign:
         # become indistinguishable, and someone WILL paste the wrong key.
         raise ContentError(f"{ctx}: two secret channels share the name '{dup}'")
 
+    settlements = {}
+    for stid, st in raw.get("settlements", {}).items():
+        stctx = f"{ctx} [settlements.{stid}]"
+        settlements[stid] = Settlement(
+            id=stid, name=_require(st, "name", stctx),
+            description=st.get("description", ""),
+            region=_require(st, "region", stctx),
+            faction=_require(st, "faction", stctx),
+            found_when=_str_list(st, "found_when", stctx),
+            keep=_str_list(st, "keep", stctx),
+        )
+        # The id doubles as the room id AND the provisioned channel name
+        # (rooms are named by id on the radio), so both id and display name
+        # must fit the radio cap.
+        _check_channel_name(stid, stctx)
+        _check_channel_name(settlements[stid].name, stctx)
+        if not settlements[stid].found_when:
+            raise ContentError(f"{stctx}: needs `found_when` — a settlement is "
+                               f"the PRIZE of a chain, never free")
+        if stid in secret_channels:
+            # Both systems keep their live state in world.secrets by id: a
+            # shared id would silently alias PSK, holders and rotation.
+            raise ContentError(f"{stctx}: its id collides with a secret channel")
+    # Radio names must be unique across everything keyed: secret channels go
+    # by display name, settlements by id (the room convention).
+    keyed_names = names + list(settlements)
+    for dup in {n for n in keyed_names if keyed_names.count(n) > 1}:
+        raise ContentError(f"{ctx}: two keyed channels share the name '{dup}'")
+
     campaign = Campaign(
         id=cid, name=name, description=camp.get("description", ""), key_phrase=key_phrase,
         world=world, locations=locations, character_start=character_start,
         shop=shop, npcs=_placements_from(raw, ctx), raids=_raids_from(raw, ctx),
-        secret_channels=secret_channels, turn_limit=turn_limit,
+        secret_channels=secret_channels, settlements=settlements,
+        turn_limit=turn_limit,
     )
     _validate_campaign(campaign, ctx)
     return campaign
@@ -355,6 +386,14 @@ def _validate_campaign(c: Campaign, ctx: str) -> None:
                     f"of the world's locations")
         if not r.locations:
             raise ContentError(f"{ctx} raid '{r.id}': needs at least one location")
+    for stid, st in c.settlements.items():
+        if st.region not in c.world.locations:
+            raise ContentError(f"{ctx} [settlements.{stid}]: region '{st.region}' is "
+                               f"not one of the world's locations")
+        if stid in c.locations:
+            raise ContentError(f"{ctx} [settlements.{stid}]: its id collides with an "
+                               f"existing world room — the founded room could never "
+                               f"be told apart")
 
 
 # --- Bestiary: what exists in the setting ------------------------------
@@ -545,11 +584,16 @@ def validate_content(campaign: Campaign, adventures: dict[str, Adventure],
                     raise ContentError(
                         f"{what} [steps.{sid}]: joins unknown faction "
                         f"'{opt.join_faction}' (available: {sorted(factions)})")
+                keyed = set(campaign.secret_channels) | set(campaign.settlements)
                 for ch_ref in (opt.give_channel, opt.rotate_channel):
-                    if ch_ref and ch_ref not in campaign.secret_channels:
+                    if ch_ref and ch_ref not in keyed:
                         raise ContentError(
-                            f"{what} [steps.{sid}]: references unknown secret channel "
-                            f"'{ch_ref}' (available: {sorted(campaign.secret_channels)})")
+                            f"{what} [steps.{sid}]: references unknown keyed channel "
+                            f"'{ch_ref}' (available: {sorted(keyed)})")
+                if opt.found_settlement and opt.found_settlement not in campaign.settlements:
+                    raise ContentError(
+                        f"{what} [steps.{sid}]: founds unknown settlement "
+                        f"'{opt.found_settlement}' (available: {sorted(campaign.settlements)})")
 
     for qid, quest in quests.items():
         for item in quest.complete_give_items:
@@ -557,6 +601,18 @@ def validate_content(campaign: Campaign, adventures: dict[str, Adventure],
                 raise ContentError(
                     f"quest '{qid}' [complete]: gives unknown item '{item}' "
                     f"(known: {sorted(campaign.item_ids())})")
+        target = quest.complete_found_settlement
+        if target and target not in campaign.settlements:
+            raise ContentError(f"quest '{qid}' [complete]: founds unknown settlement "
+                               f"'{target}' (available: {sorted(campaign.settlements)})")
+    for stid, st in campaign.settlements.items():
+        if st.faction not in factions:
+            raise ContentError(f"[settlements.{stid}]: belongs to unknown faction "
+                               f"'{st.faction}' (available: {sorted(factions)})")
+        for a in adventures.values():
+            if stid in a.locations:
+                raise ContentError(f"[settlements.{stid}]: its id collides with a room "
+                                   f"of adventure '{a.id}'")
 
 
 def _validate_endings(what: str, inter: Interaction, campaign: Campaign,
@@ -717,6 +773,9 @@ def content_warnings(campaign: Campaign, adventures: dict[str, Adventure],
         elif verb == "faction" and arg != "none" and arg not in factions:
             warnings.append(f"{where}: reads '{cond}' but no such faction is "
                             f"registered — it can never fire (typo?)")
+        elif verb == "settlement" and arg not in campaign.settlements:
+            warnings.append(f"{where}: reads '{cond}' but no such settlement is "
+                            f"declared — it can never fire (typo?)")
 
     for what, inter in interactions:
         for sid, st in inter.steps.items():
@@ -747,12 +806,35 @@ def content_warnings(campaign: Campaign, adventures: dict[str, Adventure],
                         warnings.append(
                             f"adventure '{aid}' [chapters.{cid}]: edge reads '{c}' but "
                             f"nothing sets that world flag")
+                    elif verb in ("has", "quest", "faction", "settlement"):
+                        warnings.append(
+                            f"adventure '{aid}' [chapters.{cid}]: edge reads '{c}', but "
+                            f"edges only understand flag.* (instance) and world.* — "
+                            f"it can never fire")
     given: set[str] = set()
     for _, inter in interactions:
         for st in inter.steps.values():
             for opt in st.options:
                 if opt.give_channel:
                     given.add(opt.give_channel)
+    founders: set[str] = set()
+    for _, inter in interactions:
+        for st in inter.steps.values():
+            for opt in st.options:
+                if opt.found_settlement:
+                    founders.add(opt.found_settlement)
+    for q in quests.values():
+        if q.complete_found_settlement:
+            founders.add(q.complete_found_settlement)
+    for stid, st in campaign.settlements.items():
+        if stid not in founders:
+            warnings.append(f"[settlements.{stid}]: declared but nothing ever founds "
+                            f"it — a prize nobody can win")
+        for c in st.found_when:
+            check(f"[settlements.{stid}] found_when", c)
+        for c in st.keep:
+            check(f"[settlements.{stid}] keep", c)
+
     room_names = set(campaign.world.locations)
     for a in adventures.values():
         room_names |= set(a.locations)
@@ -872,6 +954,7 @@ def load_quest(path) -> Quest:
         complete_clear_flags=_str_list(comp, "clear_flags", f"{ctx} [complete]"),
         complete_set_world_flags=_str_list(comp, "set_world_flags", f"{ctx} [complete]"),
         complete_give_items=_str_list(comp, "give_items", f"{ctx} [complete]"),
+        complete_found_settlement=comp.get("found_settlement", ""),
         complete_announce=comp.get("announce", ""),
     )
     for stat, e in quest.complete_effects.items():
@@ -936,6 +1019,10 @@ def load_origin(path) -> Origin:
                 raise ContentError(
                     f"{ctx} [steps.{sid}]: an origin option cannot rotate a channel — "
                     f"a character being born holds nobody's trust to revoke")
+            if opt.found_settlement:
+                raise ContentError(
+                    f"{ctx} [steps.{sid}]: an origin option cannot found a settlement — "
+                    f"the prize belongs to a chain played in the world")
     return Origin(id=oid, name=og.get("name", oid), intro=og.get("intro", ""), graph=graph)
 
 

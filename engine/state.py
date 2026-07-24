@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 
 from .model import (
     STATS, Adventure, Campaign, Chapter, CharacterStart, Faction, Location, Monster,
-    Npc, NpcPlacement, Origin, Quest,
+    Npc, NpcPlacement, Origin, Quest, Settlement,
 )
 
 # An effect is "<sign><value>", value being an integer or NdM dice.
@@ -332,7 +332,13 @@ class WorldState:
     factions: dict[str, Faction] = field(default_factory=dict)       # faction registry
     secrets: dict[str, SecretChannelState] = field(default_factory=dict)
     #  Live secret-channel state by channel id (see SecretChannelState); the
-    #  declarations live in campaign.secret_channels.
+    #  declarations live in campaign.secret_channels — and founded settlements
+    #  keep their channel state here too, keyed by settlement id.
+    founded: list[str] = field(default_factory=list)
+    #  Settlement ids activated by play, in founding order (order IS the slot
+    #  assignment, so it must survive a restart deterministically). This is
+    #  the world's mutable topology: these rooms exist because players made
+    #  them exist.
     running: dict[str, AdventureInstance] = field(default_factory=dict)   # live instances by id
     pending: dict[str, "PendingCreation | PendingDialogue"] = field(default_factory=dict)
     shop_stock: dict[str, int] = field(default_factory=dict)      # live count of finite-stock items
@@ -432,6 +438,8 @@ class WorldState:
             # negation, and recruitment options need a way to show themselves
             # only to the unaffiliated.
             return char.faction == ("" if arg == "none" else arg)
+        if verb == "settlement":
+            return arg in self.founded
         return False
 
     def may_enter(self, node: str, adventure_id: str) -> bool:
@@ -562,6 +570,10 @@ class WorldState:
         loc = self.campaign.locations.get(location_id)
         if loc is not None:
             return loc
+        if location_id in self.founded:
+            s = self.campaign.settlements.get(location_id)
+            if s is not None:
+                return Location(id=s.id, name=s.name, description=s.description)
         for inst in self.running.values():
             loc = inst.adventure.locations.get(location_id)
             if loc is not None:
@@ -596,8 +608,12 @@ class WorldState:
 
     @property
     def world_locations(self) -> list[str]:
-        """The persistent world's rooms — always active, for everyone."""
-        return list(self.campaign.world.locations)
+        """The persistent world's rooms — always active, for everyone.
+
+        Static content first, then the settlements play has founded, in
+        founding order: the world's topology is additive, and the order is
+        part of the state (it decides physical slot assignment)."""
+        return list(self.campaign.world.locations) + list(self.founded)
 
     @property
     def spawn(self) -> str:

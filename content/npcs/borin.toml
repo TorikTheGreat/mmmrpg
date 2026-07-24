@@ -13,7 +13,7 @@ description = "Mira su tienda medio vacía como quien mira una muela rota."
 start = "mostrador"
 
 [steps.mostrador]
-prompt = "«¿Vienes a comprar o a mirar? Con el robo, poco me queda.»"
+prompt = "«¿Compras, o miras?»"
 
   [[steps.mostrador.options]]
   text = "Preguntar por el robo."
@@ -33,8 +33,40 @@ prompt = "«¿Vienes a comprar o a mirar? Con el robo, poco me queda.»"
   next = "milicia"
 
   [[steps.mostrador.options]]
+  text = "Hablar de El Faro."
+  conditions = ["faction.milicia", "world.hierro_recuperado"]
+  lore = "Borin baja la voz. «La loma. Muros propios. Un canal nuestro.»"
+  next = "faro"
+
+  [[steps.mostrador.options]]
   text = "Nada, solo miraba."
   lore = "Borin gruñe algo sobre la juventud."
+
+[steps.faro]
+prompt = "«Fundar no es gratis: materiales, y que el pueblo nos deba una.»"
+
+  [[steps.faro.options]]
+  text = "Tomar la empresa."
+  lore = "«Bien. Empieza por los materiales.»"
+  set_flags = ["empresa_del_faro"]
+  give_quest = "la_fundacion_del_faro"
+
+  [[steps.faro.options]]
+  text = "Aportar materiales (30 oro)."
+  conditions = ["flag.empresa_del_faro"]
+  lore = "Borin cuenta las monedas dos veces y apila tablones."
+  effects = { gold = "-30" }
+  set_flags = ["materiales_aportados"]
+
+  [[steps.faro.options]]
+  text = "Cambiar las cerraduras."
+  conditions = ["settlement.el_faro", "faction.milicia"]
+  lore = "«Hecho. Llave nueva para los de confianza.»"
+  rotate_channel = "el_faro"
+
+  [[steps.faro.options]]
+  text = "Todavía no."
+  lore = "«La loma no se va a ir a ningún lado.»"
 
 [steps.milicia]
 prompt = "«¿Te apuntas? Turno de noche los martes y el respeto del pueblo.»"

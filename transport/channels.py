@@ -17,8 +17,11 @@ import string
 # secondary slots are spent by role. The budget is exact: 3 + 2 + 1 + 1 = 7.
 WORLD_CHANNELS = [1, 2, 3]      # persistent world; [0] is the guaranteed public entry channel
 ADVENTURE_CHANNELS = [4, 5]     # an instanced adventure's rooms, recycled per chapter
-SETTLEMENT_CHANNEL = 6          # earned by a faction — always a random 32-byte key
-WILDCARD_CHANNEL = 7            # traded secrets — may be left empty
+SETTLEMENT_SLOTS = [6]          # the DM-side pool for founded settlements' rooms;
+#                                 grows to a second radio when playtests outgrow it
+WILDCARD_CHANNEL = 7            # the DM's slot for a game-present secret channel
+#                                 (hidden rooms, NPC whispers) — reserved, not for
+#                                 settlements: borrowing it was rejected by Marco
 ENTRY_CHANNEL = WORLD_CHANNELS[0]
 
 

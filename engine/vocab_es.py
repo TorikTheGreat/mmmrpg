@@ -122,6 +122,9 @@ CHANNEL_DELIVERED = "Canal secreto — nombre: {name}\nclave: {psk}\nAñádelo e
 CHANNEL_LINE = "{name} — clave: {psk}"
 NO_CHANNELS = "No tienes canales secretos."
 
+# --- Settlements ---
+SETTLEMENT_FOUNDED = "¡{name} se alza! Un asentamiento nuevo existe desde hoy."
+
 # --- Factions and raids ---
 JOINED_FACTION = "Ahora perteneces a {name}."
 LEFT_FACTION = "Dejas atrás a {name}. Nadie te lo va a olvidar solo."

@@ -29,7 +29,8 @@ class FakeTransport:
 
 
 class FakeWorld:
-    """Only what channel_map reads: the world's rooms and any running adventure."""
+    """Only what channel_map reads: the world's static rooms, founded
+    settlements, and any running adventure."""
     class _Inst:
         def __init__(self, rooms):
             self.id, self._rooms = "adv", rooms
@@ -37,8 +38,18 @@ class FakeWorld:
         def locations(self):
             return self._rooms
 
-    def __init__(self, world_rooms, adventure_rooms=None):
+    class _World:
+        def __init__(self, rooms):
+            self.locations = rooms
+
+    class _Campaign:
+        def __init__(self, rooms):
+            self.world = FakeWorld._World(rooms)
+
+    def __init__(self, world_rooms, adventure_rooms=None, founded=None):
         self.world_locations = world_rooms
+        self.campaign = self._Campaign(world_rooms)
+        self.founded = founded or []
         self.running = {"adv": self._Inst(adventure_rooms)} if adventure_rooms else {}
 
 

@@ -202,6 +202,11 @@ class MeshtasticTransport(Transport):
             wantAck=True, pkiEncrypted=True,
             onResponse=_ack, onResponseAckPermitted=True)
 
+    def inject(self, msg: Message) -> None:
+        """Queue a message as if received — used when a transport swap must
+        carry the old instance's undrained inbox over (and by tests)."""
+        self._inbox.append(msg)
+
     def receive(self) -> Iterator[Message]:
         """Drain everything the reader thread has accepted since the last call.
         Non-blocking by design: the host owns its loop cadence, not the radio."""
