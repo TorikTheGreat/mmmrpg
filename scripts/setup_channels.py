@@ -139,6 +139,11 @@ def _verify(port: str, plan: list[tuple[int, str, bytes]]) -> set[str]:
 
 
 def main(port: str, adventure_id: str | None = None) -> int:
+    """Provision one radio: plan from content, write what differs, verify.
+
+    Writing channel settings over serial is flaky (the node reboots slots,
+    acks lag), so the loop is write -> verify -> retry up to three times and
+    only trusts what `_verify` reads back — never what we think we wrote."""
     try:
         plan = planned_channels(adventure_id)
     except ContentError as e:

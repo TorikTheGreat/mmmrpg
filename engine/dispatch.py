@@ -84,6 +84,15 @@ def _reply_to_sender(msg: Message, text: str) -> Reply:
 
 
 def _dispatch(world: WorldState, msg: Message, cmd: Command, now: float) -> list[Reply]:
+    """Route one parsed command through the gate sequence to its handler.
+
+    The gates run in a deliberate order — reordering them changes the game:
+    help first (always available, even to the dead and the unborn), then
+    `crear` (how you get or replace a character), then no-character, then the
+    single dead-character gate (why individual handlers never check hp), then
+    the medium check, then presence-as-authorization. Only then does a verb
+    reach its handler.
+    """
     node = msg.sender
     char = world.characters.get(node)
 

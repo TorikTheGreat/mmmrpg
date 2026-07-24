@@ -9,11 +9,12 @@ apply immediately; an ending option may admit the player into an adventure
 **through its hook** — the walker calls `admit`, which still checks the entry
 conditions, so content cannot bypass the gate and no `unirse` command exists.
 
-Conditions gate what an option *shows*, per player: `flag.<name>` reads the
-character's flags, `has.<item>` their inventory; an unknown condition is false
-(aspirational content never fires by accident). The indices actually shown are
-remembered on the pending state, so the player's numbered answer maps onto
-what they saw even if their state shifted between prompt and reply.
+Conditions gate what an option *shows*, per player, evaluated by THE single
+condition evaluator (`WorldState.condition_met`: flag./has./world./quest./
+faction.; unknown = false, so aspirational content never fires by accident).
+The indices actually shown are remembered on the pending state, so the
+player's numbered answer maps onto what they saw even if their state shifted
+between prompt and reply.
 
 An NPC talk is bound to the room it began in — walking away ends it. That is
 presence-as-authorization applied to conversation: you talk to who is where
@@ -199,6 +200,7 @@ def cancel_if_left(world: WorldState, node: str, char: Character) -> list[Reply]
 
 
 def _graph_of(world: WorldState, pending: PendingDialogue) -> Interaction | None:
+    """Resolve the graph a pending dialogue is walking (npc vs prologue)."""
     if pending.kind == "npc":
         npc = world.npcs.get(pending.source)
         return npc.dialogue if npc else None

@@ -23,8 +23,8 @@ El resto de DESIGN.md es historia del PoC: útil como contexto, no como instrucc
 - El refactor **mundo persistente + aventuras instanciadas** está hecho y revisado (dos pasadas de code review).
 - **Hito 9 hecho:** persistencia (`engine/store.py`: snapshot JSON atómico, restore estricto validado contra contenido, turnos re-armados al cargar), blocklist (`blocklist.json` del host, chequeo en el motor), etiquetas de canal en referencias a sala, y «Llegas a…». Decisiones registradas en DESIGN §12 y §15.
 - **El campo `[campaign] id` es ahora obligatorio** en el TOML de campaña (los saves lo nombran).
-- **`README.md` tiene 2 líneas.**
-- **Densidad de documentación medida: 17.9%** (docstrings + comentarios sobre líneas totales de `.py`). El objetivo está en §4 de este documento.
+- **`README.md` es real desde la pasada de documentación del 2026-07-23**: orientación completa para contribuidores (qué es, cómo funciona, mapa del repo, quickstart, política de idiomas).
+- **Densidad de documentación medida: 27.9%** (docstrings + comentarios sobre líneas totales de `.py`, sin tests; era 17.9% al abrir la fase). No se persigue el número con relleno: la pasada del 2026-07-23 documentó porqués (orden de compuertas del dispatcher, secuencias de arranque, contratos de transporte y localización). Lo que falta para la vara de Evennia es sobre todo **las tres guías del Hito 17**, no más comentarios.
 - El contenido de `content/` es un **esqueleto de schema**, escrito para ejercitar el loader. **No es la campaña.** Marco escribe la campaña.
 
 ---

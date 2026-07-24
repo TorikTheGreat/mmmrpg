@@ -1,3 +1,5 @@
+"""The command grammar: prefix rules per medium, keyword mapping, arg counts."""
+
 from engine import vocab_es
 from engine.commands import VERBS, parse_command
 

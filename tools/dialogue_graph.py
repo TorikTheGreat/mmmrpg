@@ -121,6 +121,8 @@ def _sections(path: Path) -> list[tuple[str, Interaction]]:
 
 
 def _content_files(target: Path) -> list[Path]:
+    """A single file, or every interaction-bearing file under a content dir
+    (npcs + origins + adventures — the three places dialogues live)."""
     if target.is_file():
         return [target]
     dirs = [target / "npcs", target / "origins", target / "adventures"]
@@ -128,6 +130,9 @@ def _content_files(target: Path) -> list[Path]:
 
 
 def render(paths: list[Path]) -> str:
+    """The full Markdown document: legend first, one titled diagram per
+    interaction found. Raises ContentError when nothing renderable exists so
+    the CLI can fail with words instead of an empty file."""
     chunks = ["# Árboles de conversación", "", LEGEND, ""]
     found = 0
     for path in paths:

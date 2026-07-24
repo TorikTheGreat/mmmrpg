@@ -1,3 +1,5 @@
+"""Attack resolution: seeded rolls, damage, death flags and loot."""
+
 from engine.dispatch import handle_message
 from helpers import enter_adventure, new_world, with_char
 from transport.base import Message

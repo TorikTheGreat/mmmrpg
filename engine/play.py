@@ -33,6 +33,8 @@ _BANNER = (
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Load the campaign and hand the world to the REPL — the same loaders and
+    engine as the real host, with the radio swapped for a keyboard."""
     argv = sys.argv[1:] if argv is None else argv
     if not argv:
         print("usage: python -m engine.play <campaign.toml>")
@@ -57,6 +59,9 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _repl(world: WorldState, transport: SimTransport) -> None:
+    """The interactive loop: each input line is one mesh message from whichever
+    node you claim to be. Real elapsed time drives the turn machine and raids
+    between inputs, so reminders and expiries behave as they would live."""
     print(_BANNER)
     while True:
         try:

@@ -39,6 +39,8 @@ def advance_story(world: WorldState) -> list[Reply]:
 
 
 def _advance_instance(world: WorldState, inst: AdventureInstance) -> list[Reply]:
+    """Fire every ready edge of one adventure, chaining transitions until the
+    graph settles (bounded: content may declare cycles, the engine won't spin)."""
     replies: list[Reply] = []
     _raise_event_flags(world, inst)
     for _ in range(len(inst.adventure.chapters) + 1):    # bound against content cycles

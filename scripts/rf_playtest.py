@@ -21,6 +21,7 @@ validates the machinery over RF, not the balance.
 
 from __future__ import annotations
 
+import os
 import sys
 import time
 import traceback
@@ -30,10 +31,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from engine import combat, dispatch                                            # noqa: E402
+from engine import combat, dispatch, raids                                     # noqa: E402
 from engine.loader import (                                                    # noqa: E402
-    load_adventures, load_bestiary, load_campaign, load_npcs, load_origins,
-    load_quests,
+    load_adventures, load_bestiary, load_campaign, load_factions, load_npcs,
+    load_origins, load_quests,
 )
 from engine.mesh_host import channel_map, refresh_labels, transition_aware_send  # noqa: E402
 from engine.state import WorldState                                            # noqa: E402
@@ -41,8 +42,6 @@ from transport.channels import (                                               #
     ADVENTURE_CHANNELS, DM_CHANNEL, SEND_GAP, WORLD_CHANNELS, allocate,
 )
 from transport.meshtastic_transport import MeshtasticTransport                 # noqa: E402
-
-import os
 
 DM_PORT = os.environ.get("MESH_DM_PORT", "/dev/ttyUSB0")
 PLAYER_PORT = os.environ.get("MESH_PLAYER_PORT", "/dev/ttyACM0")
@@ -69,8 +68,10 @@ def main() -> int:
     adventures = load_adventures(CONTENT / "adventures", bestiary)
     npcs = load_npcs(CONTENT / "npcs")
     quests = load_quests(CONTENT / "quests")
+    factions = load_factions(CONTENT / "factions")
     world = WorldState.new(campaign, origins, adventures=adventures, bestiary=bestiary,
-                           npcs=npcs, quests=quests, world_seed=0)
+                           npcs=npcs, quests=quests, factions=factions, world_seed=0)
+    raids.rearm(world, time.monotonic())
     world.campaign.turn_limit = TURN_LIMIT
 
     # Bench tuning (logged, in-memory only): a lone scripted player must be
@@ -97,7 +98,8 @@ def main() -> int:
             channels = transition_aware_send(
                 dm, replies, world, channels,
                 on_send=lambda r: log(f"  DM->RF  {r.kind}->{r.target} {r.text!r}"))
-        timed = combat.tick(world, now) + dispatch.aftermath(world)
+        timed = (combat.tick(world, now) + raids.tick(world, now)
+                 + dispatch.aftermath(world))
         channels = transition_aware_send(
             dm, timed, world, channels,
             on_send=lambda r: log(f"  DM->RF* {r.kind}->{r.target} {r.text!r}"))
@@ -118,6 +120,11 @@ def main() -> int:
 
     def wait_until(label: str, ok, resend, timeout: float = 1800,
                    resend_after: float = RESEND_AFTER) -> bool:
+        """Pump until `ok(world)` holds, patiently re-sending the step.
+
+        Confirmation is read from the DM's OWN world state, not from radio
+        ACKs — the same "action as acknowledgement" principle the game uses
+        (§5): if the state changed, the message arrived."""
         t0 = last = time.time()
         while time.time() - t0 < timeout:
             pump()

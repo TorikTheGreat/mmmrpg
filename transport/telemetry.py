@@ -25,6 +25,11 @@ FIELDS = ["ts_iso", "ts_mono", "event", "direction", "node", "channel",
 
 
 class Telemetry:
+    """Append-only CSV writer for RF events; one instance per session.
+
+    Kept deliberately dumb (no buffering, no schema logic beyond the header
+    check) so a crash can never cost more than the row being written."""
+
     def __init__(self, path) -> None:
         self._lock = threading.Lock()
         _rotate_if_schema_changed(path)

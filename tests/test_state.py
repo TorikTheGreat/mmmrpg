@@ -1,3 +1,5 @@
+"""Core state rules: seeded effects, character lifecycle, adventure instancing."""
+
 import random
 
 import pytest

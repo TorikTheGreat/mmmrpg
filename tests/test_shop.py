@@ -1,3 +1,5 @@
+"""The buy flow: presence required, stock and gold enforced, errors readable."""
+
 from engine.dispatch import handle_message
 from helpers import new_world, with_char
 from transport.base import Message

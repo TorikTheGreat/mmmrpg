@@ -1,3 +1,5 @@
+"""Guided character creation: the origin walk, seeded rolls, rebirth rules."""
+
 from engine.dispatch import handle_message
 from helpers import new_world
 from transport.base import Message

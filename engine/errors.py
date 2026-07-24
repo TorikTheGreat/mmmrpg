@@ -1,3 +1,10 @@
+"""The project's two error vocabularies, both aimed at humans.
+
+Everything a content author or an operator can get wrong should surface as one
+of these, with a message naming the file/field/reference — never a traceback.
+"""
+
+
 class ContentError(Exception):
     """Error in campaign or origin content.
 

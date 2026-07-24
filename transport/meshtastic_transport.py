@@ -99,6 +99,15 @@ def _blank_if_none(value):
 
 
 class MeshtasticTransport(Transport):
+    """The real radio, behind the same interface as the simulator.
+
+    Everything Meshtastic-specific stays inside this class: serial I/O, the
+    channel-index table, PKC encryption, ACK verdicts, payload chunking and
+    airtime throttling. The engine above sees only `broadcast` / `send_dm` /
+    `receive` — which is what makes the whole game testable without hardware
+    and portable to another mesh platform.
+    """
+
     def __init__(self, port: str, location_channels: dict[str, int], dm_channel: int,
                  send_gap: float = 0.0, debug: bool = False, telemetry=None,
                  dm_tries: int = 3) -> None:
@@ -194,11 +203,19 @@ class MeshtasticTransport(Transport):
             onResponse=_ack, onResponseAckPermitted=True)
 
     def receive(self) -> Iterator[Message]:
+        """Drain everything the reader thread has accepted since the last call.
+        Non-blocking by design: the host owns its loop cadence, not the radio."""
         while self._inbox:
             yield self._inbox.popleft()
 
     # --- incoming ------------------------------------------------------
     def _on_receive(self, packet, interface) -> None:
+        """The pubsub callback (meshtastic reader thread): classify one packet.
+
+        Accept order matters — addressed-to-us first (with the plaintext-
+        LongFast guard), then channel broadcasts mapped to a live room, and
+        silence for everything else. This thread only ever appends to the
+        inbox; the game loop consumes it on the main thread."""
         if interface is not self._iface:
             return                     # pubsub is global; only handle our own radio
         decoded = packet.get("decoded")

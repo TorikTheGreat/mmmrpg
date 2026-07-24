@@ -6,7 +6,9 @@ reads is localizable text. To localize to another language, add a sibling
 `vocab_<lang>.py` with the same shape.
 """
 
-# Typed keyword -> canonical verb id (see engine/commands.py).
+# Typed keyword -> canonical verb id (see engine/commands.py). Several
+# keywords may map to one verb (aliases like "inv"); a localization changes
+# the KEYS only — the values are the engine's fixed ids.
 KEYWORDS = {
     "crear": "create",
     "mirar": "look",
@@ -25,7 +27,11 @@ KEYWORDS = {
     "help": "help",
 }
 
-# Player-facing messages (Spanish).
+# Player-facing messages (Spanish). Two rules bind every string here:
+#   - it must fit the ~180-byte packet budget after formatting (§3) — the
+#     transport splits longer texts, but each split costs airtime;
+#   - placeholders ({name}, {gold}...) are part of the localization contract:
+#     a translation must keep them, the engine formats with keywords only.
 UNKNOWN = "comando desconocido: «{kw}». Escribe «ayuda»."
 EMPTY_AFTER_PREFIX = "comando vacío tras «!»."
 

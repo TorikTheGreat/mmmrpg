@@ -137,6 +137,10 @@ def _raise_death_flag(inst, monster_id: str) -> None:
 
 
 def _start_combat(world: WorldState, loc: str, initiator: str, adventure: str) -> CombatState:
+    """Open a fight: everyone present is in it, the one who struck acts first.
+
+    Bystanders are drafted on purpose — standing in the room means standing in
+    the fight (they are targetable, so they must also get turns)."""
     players = [initiator] + [n for n, c in world.characters.items()
                              if c.location == loc and c.hp > 0 and n != initiator]
     monsters = [m.id for m in _monsters_in(world.running.get(adventure), loc).values() if m.alive]
@@ -198,6 +202,7 @@ def _tick_one(world: WorldState, combat: CombatState, now: float) -> list[Reply]
 
 
 def _end_combat(world: WorldState, combat: CombatState, *, victory: bool) -> list[Reply]:
+    """Tear the fight down and tell the room which way it went."""
     world.combats.pop(combat.location, None)
     text = vocab.COMBAT_VICTORY if victory else vocab.COMBAT_DEFEAT
     return [Reply("channel", combat.location, text)]
@@ -207,6 +212,10 @@ def _end_combat(world: WorldState, combat: CombatState, *, victory: bool) -> lis
 
 def _player_hits_monster(world: WorldState, char: Character, monster: MonsterInstance,
                          loc: str, inst=None) -> list[Reply]:
+    """Resolve one player blow: seeded d100 vs hit_chance, then damage, then —
+    on a kill — the death flag (how the story graph learns of it) and loot.
+    Faction stances do NOT apply here: they shape how creatures treat players,
+    never the player's own aim (14.2 reads "te roben o te ataquen")."""
     if world.combat_roll(100) > char.hit_chance:
         return [Reply("channel", loc, vocab.ATTACK_MISS.format(attacker=char.name, target=monster.name))]
     monster.hp = max(0, monster.hp - char.attack)
@@ -255,6 +264,10 @@ def _pick_target(world: WorldState, combat: CombatState,
 
 
 def _monster_turn(world: WorldState, combat: CombatState, monster: MonsterInstance) -> list[Reply]:
+    """A creature's automatic action: pick a target (affiliation-aware) and
+    swing, with its hit chance shifted by its stance toward that target's
+    faction. Resolved synchronously inside whichever command advanced the
+    turn — monsters never wait on the clock."""
     target = _pick_target(world, combat, monster)
     if target is None:
         return []
@@ -289,11 +302,13 @@ def _can_act(world: WorldState, cid: str) -> bool:
 
 
 def _live_monsters(world: WorldState, combat: CombatState) -> bool:
+    """Any creature of this fight still standing (victory check)."""
     monsters = _combat_monsters(world, combat)
     return any(cid in monsters and monsters[cid].alive for cid in combat.order)
 
 
 def _live_players(world: WorldState, combat: CombatState) -> bool:
+    """Any player of this fight still able to act (defeat check)."""
     return any(_can_act(world, cid) for cid in combat.order)
 
 

@@ -160,6 +160,10 @@ def _restore(data: dict, campaign: Campaign, origins: dict[str, Origin],
              npcs: dict[str, Npc] | None = None,
              quests: dict[str, Quest] | None = None,
              factions: dict[str, Faction] | None = None) -> WorldState:
+    """The restore body. Rebuild order is load-bearing: running adventures
+    first (characters validate their rooms and roster against them), then
+    characters, then pending flows and combats (both reference characters).
+    """
     fmt = data.get("save_format")
     if fmt != SAVE_FORMAT:
         raise SaveError(f"save format {fmt!r} not supported (expected {SAVE_FORMAT})")
@@ -200,6 +204,9 @@ def _restore(data: dict, campaign: Campaign, origins: dict[str, Origin],
 
 
 def _restore_character(node: str, raw: dict, world: WorldState) -> Character:
+    """One character back from the save, every reference resolved: their room
+    (current chapter if alive inside an adventure; any of its rooms if dead —
+    transitions only relocate the living), their items, quests and faction."""
     ctx = f"character '{node}'"
     char = Character(
         name=_str(raw, "name", ctx), origin=raw.get("origin", ""),

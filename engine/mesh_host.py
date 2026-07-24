@@ -152,6 +152,11 @@ def _emit(transport, replies, on_send) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Run the DM node. The boot sequence is ordered on purpose: load and
+    validate content, restore (or start) the world, read the blocklist
+    (stat-before-read), bring up the radio, THEN re-announce any interrupted
+    combat turn — and only then enter the receive loop, where every state
+    change is saved to disk before it is transmitted."""
     argv = sys.argv[1:] if argv is None else argv
     if len(argv) != 2:
         print("usage: python -m engine.mesh_host <campaign.toml> <serial-port>")
