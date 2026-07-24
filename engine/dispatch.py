@@ -19,7 +19,7 @@ from collections.abc import Callable
 
 from transport.base import Message
 
-from . import combat, commands, creation, interaction, quests, render, story
+from . import combat, commands, creation, interaction, quests, render, secret_channels, story
 from . import vocab_es as vocab
 from .commands import Command
 from .reply import Reply
@@ -202,6 +202,10 @@ def _handle_quests(world: WorldState, node: str, char: Character, cmd: Command) 
     return [Reply("dm", node, quests.status_lines(world, char))]
 
 
+def _handle_channels(world: WorldState, node: str, char: Character, cmd: Command) -> list[Reply]:
+    return [Reply("dm", node, secret_channels.held_lines(world, node))]
+
+
 def _handle_buy(world: WorldState, node: str, char: Character, cmd: Command) -> list[Reply]:
     shop = world.campaign.shop
     if shop is None or char.location != shop.location:
@@ -256,6 +260,7 @@ _HANDLERS: dict[str, Handler] = {
     commands.BUY: _handle_buy,
     commands.TALK: _handle_talk,
     commands.QUESTS: _handle_quests,
+    commands.CHANNELS: _handle_channels,
 }
 
 

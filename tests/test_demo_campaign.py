@@ -139,6 +139,9 @@ def test_the_demo_campaign_end_to_end():
     _answer(w, "J2", "encapuchado", "sombra", "Escuchar")
     _answer(w, "J2", "encapuchado", "oferta", "Aceptar la marca")
     assert ana.faction == "milicia" and bruno.faction == "cuervos"
+    # ...and the mark brings the nest's key: a real secret, held only by crows
+    assert "J2" in w.secrets["el_nido"].holders
+    assert "J1" not in w.secrets["el_nido"].holders
 
     from engine import raids
     _dm(w, "J1", "ir plaza")

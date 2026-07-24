@@ -23,7 +23,7 @@ you are.
 
 from __future__ import annotations
 
-from . import combat, quests, render
+from . import combat, quests, render, secret_channels
 from . import vocab_es as vocab
 from .model import Interaction, InteractionOption, InteractionStep
 from .render import format_effects
@@ -257,6 +257,12 @@ def _apply_option(world: WorldState, node: str, char: Character,
         parts.append(vocab.RECEIVED.format(items=names))
     parts += faction_lines
     replies = [Reply("dm", node, "  ".join(parts))] if parts else []
+    if option.give_channel:
+        # Always its own DM, never folded into lore or announced: the key is
+        # the one string in the game that must never touch a shared channel.
+        replies += secret_channels.grant(world, node, char, option.give_channel)
+    if option.rotate_channel:
+        replies += secret_channels.rotate(world, option.rotate_channel)
     if option.announce and char.location:
         # The one crack of publicity in an otherwise private dialogue: the
         # room witnesses exactly the line the content chose, nothing more.

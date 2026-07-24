@@ -16,9 +16,15 @@ from .errors import ContentError
 from .model import (
     STATS, Adventure, Campaign, Chapter, CharacterStart, Edge, Encounter, Faction,
     FactionStance, Interaction, InteractionOption, InteractionStep, Location, Monster,
-    Npc, NpcPlacement, Origin, Quest, QuestObjective, Raid, RaidStance, Shop, ShopItem,
-    World,
+    Npc, NpcPlacement, Origin, Quest, QuestObjective, Raid, RaidStance, SecretChannel,
+    Shop, ShopItem, World,
 )
+
+# Meshtastic caps a channel name at 11 usable bytes; a longer name would be
+# silently truncated on the radio, the hash (name+key) would never match, and
+# the channel would be undiscoverably dead. Location ids double as channel
+# names, so they are held to the same cap.
+MAX_CHANNEL_NAME_BYTES = 11
 
 # Effect grammar: "<sign><value>", value is an integer or an NdM die.
 _EFFECT_RE = re.compile(r"^[+-]?(\d+|\d*d\d+)$")
@@ -155,6 +161,8 @@ def _interaction_from(steps_raw: dict, start: str, ctx: str) -> Interaction:
                 set_world_flags=_str_list(opt, "set_world_flags", f"{ctx} [steps.{sid}]"),
                 give_items=_str_list(opt, "give_items", f"{ctx} [steps.{sid}]"),
                 give_quest=opt.get("give_quest", ""),
+                give_channel=opt.get("give_channel", ""),
+                rotate_channel=opt.get("rotate_channel", ""),
                 join_faction=opt.get("join_faction", ""),
                 leave_faction=bool(opt.get("leave_faction", False)),
                 announce=opt.get("announce", ""),
@@ -280,14 +288,42 @@ def load_campaign(path) -> Campaign:
 
     turn_limit = (_as_int(camp["turn_limit"], "turn_limit", f"{ctx} [campaign]")
                   if "turn_limit" in camp else 120)
+    secret_channels = {}
+    for scid, sc in raw.get("secret_channels", {}).items():
+        scctx = f"{ctx} [secret_channels.{scid}]"
+        secret_channels[scid] = SecretChannel(
+            id=scid, name=_require(sc, "name", scctx),
+            description=sc.get("description", ""),
+            keep=_str_list(sc, "keep", scctx),
+        )
+        _check_channel_name(secret_channels[scid].name, scctx)
+    names = [sc.name for sc in secret_channels.values()]
+    for dup in {n for n in names if names.count(n) > 1}:
+        # Two secrets sharing a radio name: deliveries and `canales` lines
+        # become indistinguishable, and someone WILL paste the wrong key.
+        raise ContentError(f"{ctx}: two secret channels share the name '{dup}'")
+
     campaign = Campaign(
         id=cid, name=name, description=camp.get("description", ""), key_phrase=key_phrase,
         world=world, locations=locations, character_start=character_start,
         shop=shop, npcs=_placements_from(raw, ctx), raids=_raids_from(raw, ctx),
-        turn_limit=turn_limit,
+        secret_channels=secret_channels, turn_limit=turn_limit,
     )
     _validate_campaign(campaign, ctx)
     return campaign
+
+
+def _check_channel_name(name, ctx: str) -> None:
+    """Anything that becomes a radio channel name must be a real, typeable name
+    that fits Meshtastic's cap — an empty or truncated name means a channel
+    hash that never matches: an undiscoverably dead channel."""
+    if not isinstance(name, str) or not name:
+        raise ContentError(f"{ctx}: channel name must be a non-empty string, "
+                           f"got {name!r}")
+    if len(name.encode("utf-8")) > MAX_CHANNEL_NAME_BYTES:
+        raise ContentError(
+            f"{ctx}: channel name '{name}' is over {MAX_CHANNEL_NAME_BYTES} bytes — "
+            f"the radio would truncate it and the channel hash would never match")
 
 
 def _validate_campaign(c: Campaign, ctx: str) -> None:
@@ -299,6 +335,7 @@ def _validate_campaign(c: Campaign, ctx: str) -> None:
     for loc in c.world.locations:
         if loc not in c.locations:
             raise ContentError(f"{ctx} [world]: location '{loc}' is not in [locations]")
+        _check_channel_name(loc, f"{ctx} [world]")
     if c.world.spawn and c.world.spawn not in c.world.locations:
         raise ContentError(
             f"{ctx} [world]: spawn '{c.world.spawn}' is not one of the world's locations")
@@ -408,6 +445,7 @@ def _validate_adventure(a: Adventure, ctx: str, bestiary: dict[str, Monster]) ->
             if loc not in a.locations:
                 raise ContentError(
                     f"{ctx} [chapters.{cid}]: location '{loc}' is not in [locations]")
+            _check_channel_name(loc, f"{ctx} [chapters.{cid}]")
         placed: set[str] = set()
         for e in ch.encounters:
             if e.monster in placed:
@@ -507,6 +545,11 @@ def validate_content(campaign: Campaign, adventures: dict[str, Adventure],
                     raise ContentError(
                         f"{what} [steps.{sid}]: joins unknown faction "
                         f"'{opt.join_faction}' (available: {sorted(factions)})")
+                for ch_ref in (opt.give_channel, opt.rotate_channel):
+                    if ch_ref and ch_ref not in campaign.secret_channels:
+                        raise ContentError(
+                            f"{what} [steps.{sid}]: references unknown secret channel "
+                            f"'{ch_ref}' (available: {sorted(campaign.secret_channels)})")
 
     for qid, quest in quests.items():
         for item in quest.complete_give_items:
@@ -704,6 +747,27 @@ def content_warnings(campaign: Campaign, adventures: dict[str, Adventure],
                         warnings.append(
                             f"adventure '{aid}' [chapters.{cid}]: edge reads '{c}' but "
                             f"nothing sets that world flag")
+    given: set[str] = set()
+    for _, inter in interactions:
+        for st in inter.steps.values():
+            for opt in st.options:
+                if opt.give_channel:
+                    given.add(opt.give_channel)
+    room_names = set(campaign.world.locations)
+    for a in adventures.values():
+        room_names |= set(a.locations)
+    for scid, sc in campaign.secret_channels.items():
+        if scid not in given:
+            warnings.append(f"[secret_channels.{scid}]: declared but nothing ever "
+                            f"gives it — a secret nobody can receive")
+        if sc.name in room_names:
+            warnings.append(f"[secret_channels.{scid}]: its radio name '{sc.name}' "
+                            f"is also a room's channel name — players configure by "
+                            f"typing names, and two channels named alike invite "
+                            f"pasting the wrong key")
+        for c in sc.keep:
+            check(f"[secret_channels.{scid}] keep", c)
+
     for qid, q in quests.items():
         for c in q.start_when:
             check(f"quest '{qid}' start_when", c)
@@ -868,6 +932,10 @@ def load_origin(path) -> Origin:
                     f"{ctx} [steps.{sid}]: an origin option cannot change factions — "
                     f"recruitment is diegetic (an NPC, a quest), not a birthright; "
                     f"revisit when the tutorial exists")
+            if opt.rotate_channel:
+                raise ContentError(
+                    f"{ctx} [steps.{sid}]: an origin option cannot rotate a channel — "
+                    f"a character being born holds nobody's trust to revoke")
     return Origin(id=oid, name=og.get("name", oid), intro=og.get("intro", ""), graph=graph)
 
 

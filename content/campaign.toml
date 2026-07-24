@@ -71,6 +71,17 @@ amount = "2d4"
   chance_mod = 40
 
 # ---------------------------------------------------------------------
+#  Canales secretos: la declaración es contenido; la CLAVE se acuña en
+#  runtime con entropía real y viaja solo por DM. `keep` decide quién
+#  sobrevive una rotación (el DSL de condiciones de siempre).
+# ---------------------------------------------------------------------
+
+[secret_channels.el_nido]
+name = "nido"
+description = "El canal trasero de los Cuervos. Quien lo oye, es de la casa."
+keep = ["faction.cuervos"]
+
+# ---------------------------------------------------------------------
 #  Valores de arranque del personaje (knobs de balance)
 # ---------------------------------------------------------------------
 

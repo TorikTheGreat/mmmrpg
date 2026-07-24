@@ -30,7 +30,8 @@ from .errors import SaveError
 from .model import STATS, Adventure, Campaign, Faction, Monster, Npc, Origin, Quest
 from .state import (
     AdventureInstance, Character, CombatState, MonsterInstance, PendingCreation,
-    PendingDialogue, QuestProgress, RosterEntry, WorldState, roll_effect,
+    PendingDialogue, QuestProgress, RosterEntry, SecretChannelState, WorldState,
+    roll_effect,
 )
 
 SAVE_FORMAT = 2     # bump on breaking layout changes, so old saves can be migrated
@@ -64,6 +65,8 @@ def snapshot(world: WorldState) -> dict:
         "running": {aid: _instance_data(inst) for aid, inst in world.running.items()},
         "shop_stock": dict(world.shop_stock),
         "combats": {loc: _combat_data(c) for loc, c in world.combats.items()},
+        "secrets": {cid: {"psk": s.psk, "holders": sorted(s.holders)}
+                    for cid, s in world.secrets.items()},
     }
 
 
@@ -105,6 +108,7 @@ def _pending_data(p: PendingCreation | PendingDialogue) -> dict:
         "shown": list(p.shown), "effects": list(p.effects),
         "backstory": list(p.backstory), "flags": list(p.flags), "items": list(p.items),
         "world_flags": list(p.world_flags), "quest_ids": list(p.quest_ids),
+        "channel_ids": list(p.channel_ids),
     }
 
 
@@ -192,6 +196,23 @@ def _restore(data: dict, campaign: Campaign, origins: dict[str, Origin],
         world.pending[node] = _restore_pending(node, raw, world)
     for loc, raw in data.get("combats", {}).items():
         world.combats[loc] = _restore_combat(loc, raw, world)
+    for cid, raw in data.get("secrets", {}).items():
+        # The key itself is opaque data — only the reference and the shape are
+        # checked. Holders may name nodes with no character (died, re-rolled):
+        # the key was delivered to the NODE and cannot be un-delivered.
+        if cid not in campaign.secret_channels:
+            raise SaveError(f"secret channel '{cid}' is not in the loaded content")
+        psk = raw.get("psk") if isinstance(raw, dict) else None
+        if not isinstance(psk, str):
+            raise SaveError(f"secret channel '{cid}': psk must be a string, "
+                            f"got {psk!r}")
+        holders = set(_str_items(raw, "holders", f"secret channel '{cid}'"))
+        if holders and not psk:
+            # grant() mints before adding the first holder, so this state is
+            # impossible live — and restoring it would hand players a blank
+            # key and make rotation silently no-op on the `not psk` guard.
+            raise SaveError(f"secret channel '{cid}': has holders but no psk")
+        world.secrets[cid] = SecretChannelState(psk=psk, holders=holders)
     _validate_stock(world)
     # Content may have grown since the save: an item added to the shop has no
     # stock entry yet (absence means "did not exist then", not "sold out"), so
@@ -287,10 +308,14 @@ def _restore_pending(node: str, raw: dict,
         items=[str(i) for i in raw.get("items", [])],
         world_flags=_str_items(raw, "world_flags", ctx),
         quest_ids=_str_items(raw, "quest_ids", ctx),
+        channel_ids=_str_items(raw, "channel_ids", ctx),
     )
     for qid in p.quest_ids:
         if qid not in world.quests:
             raise SaveError(f"{ctx}: pending quest '{qid}' is not in the loaded content")
+    for cid in p.channel_ids:
+        if cid not in world.campaign.secret_channels:
+            raise SaveError(f"{ctx}: pending channel '{cid}' is not in the loaded content")
     if p.stage not in ("choose_origin", "step", "describe"):
         raise SaveError(f"{ctx}: unknown stage '{p.stage}'")
     # Past choose_origin, an origin (and, mid-walk, a step) must exist: the

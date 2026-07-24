@@ -23,6 +23,7 @@ KEYWORDS = {
     "hablar": "talk",
     "misiones": "quests",
     "mision": "quests",
+    "canales": "channels",
     "ayuda": "help",
     "help": "help",
 }
@@ -74,6 +75,7 @@ COMMAND_HELP = {
     "attack":    ("atacar <objetivo>", "atacar en combate"),
     "talk":      ("hablar <alguien>", "conversar con quien esté aquí"),
     "quests":    ("misiones", "tus misiones y en qué vas"),
+    "channels":  ("canales", "tus canales secretos y sus claves"),
     "help":      ("ayuda", "lista de comandos; «ayuda <comando>» para detalle"),
 }
 
@@ -114,6 +116,11 @@ DIALOGUE_LEFT = "Dejas la conversación atrás."
 DIALOGUE_OVER = "No hay más que decir."
 RECEIVED = "Recibes: {items}."
 ENTRY_LOCKED = "Todavía no ves cómo entrar ahí."
+
+# --- Secret channels ---
+CHANNEL_DELIVERED = "Canal secreto — nombre: {name}\nclave: {psk}\nAñádelo en la app con ese nombre y clave, tal cual."
+CHANNEL_LINE = "{name} — clave: {psk}"
+NO_CHANNELS = "No tienes canales secretos."
 
 # --- Factions and raids ---
 JOINED_FACTION = "Ahora perteneces a {name}."

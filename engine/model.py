@@ -191,6 +191,7 @@ class Campaign:
     adventures: dict[str, Adventure] = field(default_factory=dict)
     npcs: list["NpcPlacement"] = field(default_factory=list)   # who stands where in the world
     raids: list["Raid"] = field(default_factory=list)          # bands that pass through
+    secret_channels: dict[str, "SecretChannel"] = field(default_factory=dict)
     turn_limit: int = 120     # seconds a combat turn lasts before it expires
 
     def item_ids(self) -> set[str]:
@@ -276,6 +277,8 @@ class InteractionOption:
     set_world_flags: list[str] = field(default_factory=list)
     give_items: list[str] = field(default_factory=list)
     give_quest: str = ""   # start this sidequest for the character
+    give_channel: str = ""     # hand this secret channel's name+key over, by DM
+    rotate_channel: str = ""   # mint a new key; only holders passing `keep` get it
     join_faction: str = ""     # enroll the character in this faction (overwrites)
     leave_faction: bool = False   # drop out of whatever faction they are in
     #  Recruitment, defection and desertion are all content: the option's
@@ -315,6 +318,25 @@ class Origin:
     name: str
     intro: str
     graph: Interaction
+
+
+@dataclass
+class SecretChannel:
+    """A secret channel as *declared* by content: its identity and who keeps
+    the key across a rotation. The key itself is NOT here — it is minted at
+    runtime with real entropy and lives in the save (a secret derivable from
+    content, or from the world seed, would be no secret at all).
+
+    `name` is what players type into their radio app (Meshtastic caps channel
+    names at 11 bytes). `keep` is the loyalty test (the shared condition DSL):
+    when the key rotates, only holders who still pass it receive the new one.
+    The dropped hear nothing — the silence, and the channel going quiet, IS
+    the message. No DRM: leaked keys are a social problem with a social
+    remedy, and rotation is that remedy's mechanical half."""
+    id: str
+    name: str
+    description: str = ""
+    keep: list[str] = field(default_factory=list)
 
 
 @dataclass

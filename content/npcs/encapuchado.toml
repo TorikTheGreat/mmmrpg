@@ -14,7 +14,7 @@ description = "Bebe solo, de espaldas a la pared. Te estaba mirando primero."
 start = "sombra"
 
 [steps.sombra]
-prompt = "«¿Buscas trabajo, o buscas problemas?»"
+prompt = "«¿Trabajo, o problemas?»"
 
   [[steps.sombra.options]]
   text = "Escuchar su propuesta."
@@ -29,10 +29,16 @@ prompt = "«¿Buscas trabajo, o buscas problemas?»"
   next = "desercion"
 
   [[steps.sombra.options]]
-  text = "«Quiero salirme. De todo esto.»"
+  text = "«Quiero salirme.»"
   conditions = ["faction.cuervos"]
   lore = "«Nadie sale limpio. Pero nadie te retiene.»"
   leave_faction = true
+
+  [[steps.sombra.options]]
+  text = "«Hay un soplón en el nido.»"
+  conditions = ["faction.cuervos"]
+  lore = "Los ojos del encapuchado se afilan. «Entonces cambiamos la cerradura.»"
+  rotate_channel = "el_nido"
 
   [[steps.sombra.options]]
   text = "Problemas no, gracias."
@@ -45,6 +51,7 @@ prompt = "«Marca del Cuervo, bolsillo lleno. ¿Entras?»"
   text = "Aceptar la marca."
   lore = "Te aprietan el antebrazo. Ya está: eres cuervo."
   join_faction = "cuervos"
+  give_channel = "el_nido"
   effects = { gold = "+10" }
 
   [[steps.oferta.options]]
@@ -58,6 +65,7 @@ prompt = "«Deserta y te pago el doble de bienvenida. La Milicia ni se entera...
   text = "Desertar a los Cuervos."
   lore = "El oro pesa. La mirada de tus vecinos va a pesar más."
   join_faction = "cuervos"
+  give_channel = "el_nido"
   effects = { gold = "+20" }
   set_flags = ["rep.desertor"]
   announce = "Alguien sella un trato con el encapuchado. Un apretón, una bolsa, silencio."

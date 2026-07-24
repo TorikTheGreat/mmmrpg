@@ -31,6 +31,7 @@ BUY = "buy"
 ATTACK = "attack"
 TALK = "talk"
 QUESTS = "quests"
+CHANNELS = "channels"
 HELP = "help"
 
 # Expected route of a command (enforced later by the dispatcher).
@@ -62,6 +63,9 @@ VERBS: dict[str, VerbSpec] = {
     #  hold back or lie about — the asymmetric information the diplomacy layer
     #  runs on. A public `hablar` would broadcast every hook to the room.
     QUESTS:    VerbSpec(DM),
+    CHANNELS:  VerbSpec(DM),
+    #  Keys by DM only, obviously: answering `canales` on a shared channel
+    #  would broadcast every secret the asker holds.
     HELP:      VerbSpec(ANY),
 }
 

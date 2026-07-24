@@ -15,7 +15,7 @@ the pending draft and applied at finalize, instead of immediately.
 
 from __future__ import annotations
 
-from . import quests, render
+from . import quests, render, secret_channels
 from . import vocab_es as vocab
 from .interaction import parse_choice, present_step, visible_options
 from .render import format_effects
@@ -66,6 +66,8 @@ def advance_creation(world: WorldState, node: str, text: str) -> list[Reply]:
         pending.world_flags += option.set_world_flags
         if option.give_quest:
             pending.quest_ids.append(option.give_quest)
+        if option.give_channel:
+            pending.channel_ids.append(option.give_channel)
         confirm = vocab.CHOICE_MADE.format(lore=option.lore, effects=format_effects(option.effects))
         if option.next is not None:
             return [Reply("dm", node, f"{confirm}\n{_stand_on(world, pending, origin, option.next)}")]
@@ -122,6 +124,8 @@ def _finalize(world: WorldState, node: str, pending: PendingCreation) -> list[Re
     replies.append(Reply("dm", node, f"{render.status_line(world, char)}\n{born}"))
     for quest_id in pending.quest_ids:      # a starter quest arrives with the birth notice
         replies += quests.grant(world, node, char, quest_id)
+    for channel_id in pending.channel_ids:  # ...and so does an origin's secret channel
+        replies += secret_channels.grant(world, node, char, channel_id)
     return replies
 
 

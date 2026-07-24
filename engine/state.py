@@ -9,8 +9,10 @@ given state plus seed always produces the same result — never a bare
 
 from __future__ import annotations
 
+import base64
 import random
 import re
+import secrets as _secrets
 from dataclasses import dataclass, field
 
 from .model import (
@@ -153,6 +155,25 @@ class PendingCreation:
     items: list[str] = field(default_factory=list)      # chosen options' give_items, in order
     world_flags: list[str] = field(default_factory=list)   # chosen options' set_world_flags
     quest_ids: list[str] = field(default_factory=list)  # chosen options' give_quest grants
+    channel_ids: list[str] = field(default_factory=list)   # chosen options' give_channel grants
+
+
+@dataclass
+class SecretChannelState:
+    """A secret channel's living half: the key currently in force and the node
+    ids it was delivered to. `psk` is minted with REAL entropy (`secrets`) —
+    the one deliberate exception to the seeded-RNG rule: gameplay dice must be
+    reproducible from the world seed, but a key derivable from the seed would
+    be no secret. The key never affects a game-logic outcome, so determinism
+    of play is untouched. Only serializable data."""
+    psk: str = ""
+    holders: set[str] = field(default_factory=set)
+
+
+def mint_psk() -> str:
+    """A fresh 32-byte (AES256) channel key, base64 — what the player pastes
+    into the radio app. Real entropy on purpose; see SecretChannelState."""
+    return base64.b64encode(_secrets.token_bytes(32)).decode()
 
 
 @dataclass
@@ -309,6 +330,9 @@ class WorldState:
     npcs: dict[str, Npc] = field(default_factory=dict)               # people definitions
     quests: dict[str, Quest] = field(default_factory=dict)           # sidequest definitions
     factions: dict[str, Faction] = field(default_factory=dict)       # faction registry
+    secrets: dict[str, SecretChannelState] = field(default_factory=dict)
+    #  Live secret-channel state by channel id (see SecretChannelState); the
+    #  declarations live in campaign.secret_channels.
     running: dict[str, AdventureInstance] = field(default_factory=dict)   # live instances by id
     pending: dict[str, "PendingCreation | PendingDialogue"] = field(default_factory=dict)
     shop_stock: dict[str, int] = field(default_factory=dict)      # live count of finite-stock items

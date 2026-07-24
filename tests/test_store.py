@@ -42,6 +42,11 @@ def _mid_game_world():
     handle_message(w, Message("J4", "dm", None, "DM", "hablar tabernero"))   # talk again, mid-flow
     w.characters["J2"].faction = "milicia"                      # an affiliated character
     w.raid_counter = 3                                          # a spent raid stream
+
+    with_char(w, "J5", name="Nix", location="taberna")          # a crow with the nest's key
+    handle_message(w, Message("J5", "dm", None, "DM", "hablar encapuchado"))
+    handle_message(w, Message("J5", "dm", None, "DM", "1"))     # hear the offer
+    handle_message(w, Message("J5", "dm", None, "DM", "1"))     # take the mark -> key minted
     return w
 
 
@@ -65,7 +70,8 @@ def test_roundtrip_reproduces_the_snapshot_exactly():
 
 
 def test_roundtrip_keeps_the_mid_game_facts():
-    w2 = _roundtrip(_mid_game_world())
+    w = _mid_game_world()
+    w2 = _roundtrip(w)
     assert w2.characters["J1"].location == "cripta"
     assert w2.characters["J1"].adventure == "cripta_del_goblin"
     assert "espada_corta" in w2.characters["J2"].inventory
@@ -77,9 +83,11 @@ def test_roundtrip_keeps_the_mid_game_facts():
     assert entry.door == "cripta"       # ...and so does which door they came in by
     assert "marca_de_prueba" in w2.running["cripta_del_goblin"].flags
     assert w2.pending["J4"].kind == "npc" and w2.pending["J4"].step == "saludo"
-    assert w2.dialogue_counter == 1     # the round Eva bought keeps its place in the stream
+    assert w2.dialogue_counter == 2     # Eva's round + Nix's mark keep their stream places
     assert w2.characters["J2"].faction == "milicia"
     assert w2.raid_counter == 3         # the raid stream keeps its place too
+    assert w2.secrets["el_nido"].psk == w.secrets["el_nido"].psk
+    assert "J5" in w2.secrets["el_nido"].holders
 
 
 def test_restored_world_plays_on_identically():
