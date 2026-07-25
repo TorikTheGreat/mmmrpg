@@ -42,6 +42,7 @@ you want the *where*.
 | `scripts/` | Operations: radio provisioning (`setup_channels.py`), RF test rig (`rf_playtest.py`). |
 | `tests/` | The suite, including a full two-player playthrough of the demo campaign (`test_demo_campaign.py`). |
 | `design_docs/` | `DESIGN.md` (all decisions + rationale) and `HANDOFF.md` (onboarding for whoever implements next). |
+| `docs/` | The guides: campaign design (EN), player (ES), contributing (EN). |
 
 ## Quickstart
 
@@ -64,6 +65,7 @@ With real radios (two serial nodes — a DM and a player):
 
 ```bash
 .venv/bin/python scripts/setup_channels.py /dev/ttyUSB0 --adventure la_bodega_del_cuervo
+.venv/bin/python scripts/calibrate.py probe        # link quality + field calibration
 .venv/bin/python -m engine.mesh_host content/campaign.toml /dev/ttyUSB0   # the DM node
 .venv/bin/python -m transport.client /dev/ttyACM0                        # a player CLI
 .venv/bin/python scripts/rf_playtest.py    # or: the scripted full-campaign RF run
@@ -77,10 +79,14 @@ default) — that is a hard rule enforced in the transport layer.
 A campaign is TOML: rooms, chapters, encounters, NPC dialogues, quests,
 factions. The loader validates on load and fails with a readable error;
 suspicious-but-legal content (a flag nothing sets, a message too long for one
-LoRa packet) is **warned** when you run `python -m engine <campaign>`. A
-full campaign-design guide is a deliverable of the current phase; until then,
-`content/` is a worked example of every mechanic and `DESIGN.md` §12–§15
-documents the schema decisions.
+LoRa packet) is **warned** when you run `python -m engine <campaign>`.
+
+**Start with [docs/campaign-design-guide.md](docs/campaign-design-guide.md)**
+— the full authoring guide, from the mental model to every TOML schema.
+`content/` is its worked example, and `DESIGN.md` §16 is the canonical
+catalogue of implemented mechanics. Players start at
+[docs/guia-del-jugador.md](docs/guia-del-jugador.md) (español); contributors
+at [docs/contributing.md](docs/contributing.md).
 
 Language policy: code, comments and logs are **English** (this is an open
 source engine); game content and everything players read is **localizable**
@@ -89,9 +95,12 @@ source engine); game content and everything players read is **localizable**
 ## Status
 
 Alpha, phase 1 (see `DESIGN.md` §15): persistence, the interaction engine,
-NPCs, diegetic adventure entry, sidequests, reputation and factions are done
-and playtested over real RF; channels-as-economy, settlements, stealth and
-the open playtest are in progress.
+NPCs, diegetic adventure entry, sidequests, reputation, factions, secret
+channels, settlements, stealth (with initiative, fleeing and `on_noticing`
+reactions) are done and playtested over real RF — the demo campaign runs
+end-to-end over two radios in ~5 minutes. Field calibration exists
+(`scripts/calibrate.py`): one DM radio currently sustains ~12 concurrent
+players at a playable pace. Next: the open playtest.
 
 ## License
 
