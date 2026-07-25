@@ -158,9 +158,11 @@ def test_a_monster_that_spots_you_discovers_you_publicly():
     enter_adventure(w, "J1")
     sneaker = w.characters["J1"]
     sneaker.location = "cripta"
-    replies = stealth.sneak_in(w, "J1", sneaker)
+    replies, pouncer = stealth.sneak_in(w, "J1", sneaker)
     assert any(r.kind == "channel" and "descubre" in r.text for r in replies)
+    assert pouncer is None                     # goblin's on_noticing: shout (default)
     assert not sneaker.sneaking and sneaker.noticed_by == set()
+    assert "visto_por.goblin" in sneaker.flags   # every notice leaves the mark
 
 
 def test_a_monster_can_be_slipped_past_too():
@@ -169,7 +171,7 @@ def test_a_monster_can_be_slipped_past_too():
     enter_adventure(w, "J1")
     sneaker = w.characters["J1"]
     sneaker.location = "cripta"
-    replies = stealth.sneak_in(w, "J1", sneaker)
+    replies, _ = stealth.sneak_in(w, "J1", sneaker)
     assert all(r.kind != "channel" for r in replies)
     assert sneaker.sneaking
 
@@ -292,9 +294,63 @@ def test_sneaking_rolls_only_your_own_adventures_monsters():
     enter_adventure(w, "J1")                   # the crypt is running, goblin alert
     outsider = with_char(w, "J2", name="Sombra", location="plaza", stealth=0)
     outsider.location = "cripta"               # same room ID, but NOT in the adventure
-    replies = stealth.sneak_in(w, "J2", outsider)
+    replies, _ = stealth.sneak_in(w, "J2", outsider)
     assert not any("descubre" in r.text for r in replies)   # no phantom spot
     assert outsider.sneaking
+
+
+# --- on_noticing: the reaction is content vocabulary (Marco's design) ---
+
+def _sneak_into_crypt(w, *, stealth=0):
+    """A sneaker slipping into the goblin's room, rolls forced by stats."""
+    with_char(w, "J1", name="Sombra", location="plaza", stealth=stealth)
+    enter_adventure(w, "J1")
+    sneaker = w.characters["J1"]
+    sneaker.location = "cripta"
+    return sneaker
+
+
+def test_a_quiet_monster_keeps_your_secret_but_marks_you():
+    w = new_world()
+    w.bestiary["goblin"].perception = HAWK
+    w.bestiary["goblin"].on_noticing = "quiet"
+    sneaker = _sneak_into_crypt(w)
+    replies, pouncer = stealth.sneak_in(w, "J1", sneaker)
+    assert all(r.kind != "channel" for r in replies)   # nothing public
+    assert pouncer is None
+    assert sneaker.sneaking                            # still hidden...
+    assert "goblin" in sneaker.noticed_by              # ...but it knows
+    assert "visto_por.goblin" in sneaker.flags         # and content can read it
+
+
+def test_an_attack_monster_pounces_with_the_free_strike():
+    """The reverse ambush: public discovery + the surprise blow, symmetric
+    with the hidden player's opening strike."""
+    w = new_world()
+    w.bestiary["goblin"].perception = HAWK
+    w.bestiary["goblin"].on_noticing = "attack"
+    w.bestiary["goblin"].hit_chance = 100
+    with_char(w, "J1", name="Sombra", location="plaza", stealth=0)
+    enter_adventure(w, "J1")
+    sneaker = w.characters["J1"]
+    sneaker.location = "plaza"                 # step back out to sneak IN
+    hp0 = sneaker.hp
+    replies = handle_message(w, Message("J1", "dm", None, "DM", "colarse cripta"))
+    assert any("echa encima" in r.text for r in replies if r.kind == "channel")
+    assert not sneaker.sneaking
+    assert sneaker.hp < hp0                            # the pounce landed
+    assert "cripta" in w.combats                       # and the fight is on
+    assert "J1" in w.combats["cripta"].order
+
+
+def test_a_shouting_npc_raises_the_alarm():
+    w = new_world()
+    w.npcs["tabernero"].on_noticing = "shout"          # a guard-like tabernero
+    with_char(w, "J1", name="Sombra", location="plaza", stealth=0)
+    replies = handle_message(w, Message("J1", "dm", None, "DM", "colarse taberna"))
+    assert any("descubre" in r.text for r in replies if r.kind == "channel")
+    assert not w.characters["J1"].sneaking
+    assert "visto_por.tabernero" in w.characters["J1"].flags
 
 
 # --- initiative ---------------------------------------------------------
@@ -310,6 +366,124 @@ def test_combat_order_follows_initiative():
     handle_message(w, Message("J1", "channel", "cripta", None, "!atacar goblin"))
     order = w.combats["cripta"].order
     assert order.index("J2") < order.index("J1")
+
+
+# --- fleeing a fight (ir = escape attempt) and atrapado.* ---------------
+
+def _bodega_fight(w, *, stealth=0):
+    """A fight in the two-room bodega, so fleeing has somewhere to run."""
+    with_char(w, "J1", name="Rata", location="plaza",
+              stealth=stealth, hit_chance=100, attack=1)
+    w.admit("J1", "la_bodega_del_cuervo", force=True, at="patio")
+    handle_message(w, Message("J1", "channel", "patio", None, "!atacar bandido"))
+    return w.characters["J1"]
+
+
+def test_a_clean_escape_leaves_the_fight_and_the_room():
+    w = new_world()
+    fleer = _bodega_fight(w, stealth=GHOST)
+    replies = handle_message(w, Message("J1", "dm", None, "DM", "ir bodega"))
+    assert any("huye" in r.text for r in replies if r.kind == "channel")
+    assert fleer.location == "bodega"
+    combat = w.combats.get("patio")
+    assert combat is None or "J1" not in combat.order
+
+
+def test_a_failed_escape_costs_the_turn_and_you_stay():
+    w = new_world()
+    w.bestiary["bandido"].perception = HAWK       # nothing slips past it
+    fleer = _bodega_fight(w)
+    replies = handle_message(w, Message("J1", "dm", None, "DM", "ir bodega"))
+    assert any("no lo consigue" in r.text for r in replies if r.kind == "channel")
+    assert fleer.location == "patio"              # still there
+    assert "J1" in w.combats["patio"].order       # still in it
+    # ...and the turn was spent: the machine moved on and announced anew.
+    assert any("Turno" in r.text for r in replies)
+
+
+def test_fleeing_out_of_turn_is_refused():
+    w = new_world()
+    _bodega_fight(w, stealth=GHOST)
+    with_char(w, "J2", name="Otro", location="plaza", hit_chance=100)
+    w.admit("J2", "la_bodega_del_cuervo", force=True, at="patio")
+    handle_message(w, Message("J2", "channel", "patio", None, "!atacar bandido"))
+    current = w.combats["patio"].order[w.combats["patio"].current]
+    other = "J2" if current == "J1" else "J1"
+    replies = handle_message(w, Message(other, "dm", None, "DM", "ir bodega"))
+    assert any("no es tu turno" in r.text for r in replies)
+    assert w.characters[other].location == "patio"
+
+
+def test_the_last_fleeing_player_dissolves_the_fight():
+    w = new_world()
+    _bodega_fight(w, stealth=GHOST)
+    replies = handle_message(w, Message("J1", "dm", None, "DM", "ir bodega"))
+    assert "patio" not in w.combats               # nobody left to fight
+    assert not any("Derrota" in r.text for r in replies)   # nobody fell either
+
+
+def test_colarse_cannot_slip_out_of_a_melee():
+    w = new_world()
+    _bodega_fight(w, stealth=GHOST)
+    replies = handle_message(w, Message("J1", "dm", None, "DM", "colarse bodega"))
+    assert any("combate" in r.text for r in replies)
+    assert w.characters["J1"].location == "patio"
+
+
+def test_fleeing_past_a_downed_teammate_is_a_defeat_not_a_dissolve():
+    w = new_world()
+    _bodega_fight(w, stealth=GHOST)
+    with_char(w, "J2", name="Caído", location="plaza")
+    w.admit("J2", "la_bodega_del_cuervo", force=True, at="patio")
+    w.characters["J2"].hp = 0
+    w.combats["patio"].order.append("J2")       # downed, still in the order
+    replies = handle_message(w, Message("J1", "dm", None, "DM", "ir bodega"))
+    assert any("Derrota" in r.text for r in replies)   # the fallen decide the ending
+
+
+def test_atrapado_also_bars_dialogue_doors():
+    """A door is movement too: the cage must hold against `enter` endings."""
+    from engine.interaction import _door_refusal
+    w = new_world()
+    char = with_char(w, "J1", location="plaza")
+    char.flags.add("atrapado.celda")
+    refusal = _door_refusal(w, "J1", char, "cripta_del_goblin")
+    assert refusal and any("atrapado" in r.text for r in refusal)
+
+
+def test_atrapado_flags_block_all_movement_until_content_frees_you():
+    """The content's shackle namespace: any atrapado.* flag is the cage,
+    clear_flags is the key — no engine code per cage."""
+    w = new_world()
+    char = with_char(w, "J1", location="plaza")
+    char.flags.add("atrapado.celda")
+    for verb in ("ir taberna", "colarse taberna"):
+        replies = handle_message(w, Message("J1", "dm", None, "DM", verb))
+        assert any("atrapado" in r.text for r in replies), verb
+        assert char.location == "plaza"
+    char.flags.discard("atrapado.celda")          # the content turns the key
+    handle_message(w, Message("J1", "dm", None, "DM", "ir taberna"))
+    assert char.location == "taberna"
+
+
+def test_a_shout_marks_you_seen_by_everyone_present():
+    """Marco's rule: the shout reveals you to ALL monsters and NPCs in the
+    room, not just the shouter — the content inherits the full memory."""
+    from engine.state import MonsterInstance
+    w = new_world()
+    w.bestiary["goblin"].perception = HAWK        # the shouter (default shout)
+    with_char(w, "J1", name="Sombra", location="plaza", stealth=0)
+    enter_adventure(w, "J1")
+    inst = w.running["cripta_del_goblin"]
+    inst.monsters["rata"] = MonsterInstance(id="rata", name="Rata", hp=4,
+                                            location="cripta", damage=1,
+                                            hit_chance=0, loot_gold=0,
+                                            perception=0)   # blind, but it heard
+    sneaker = w.characters["J1"]
+    sneaker.location = "plaza"
+    handle_message(w, Message("J1", "dm", None, "DM", "colarse cripta"))
+    assert "visto_por.goblin" in sneaker.flags
+    assert "visto_por.rata" in sneaker.flags      # everyone present learned
 
 
 # --- persistence --------------------------------------------------------

@@ -352,6 +352,7 @@ def _as_format_2(data):
         for m in inst["monsters"].values():
             m.pop("perception")
             m.pop("initiative")
+            m.pop("on_noticing")
     return data
 
 
@@ -364,7 +365,9 @@ def test_a_format_2_save_is_migrated_not_rejected():
     assert (char.stealth, char.perception, char.initiative) == (0, 0, 0)
     assert char.sneaking is False and char.noticed_by == set()
     assert w2.stealth_counter == 0
-    assert snapshot(w2)["save_format"] == 3    # saved back in the new format
+    assert snapshot(w2)["save_format"] == SAVE_FORMAT   # saved back current
+    monsters = next(iter(w2.running.values())).monsters
+    assert all(m.on_noticing == "shout" for m in monsters.values())   # 3->4 default
 
 
 def test_restore_rejects_a_sneaking_combatant():

@@ -125,6 +125,10 @@ def _dispatch(world: WorldState, msg: Message, cmd: Command, now: float) -> list
 
     if cmd.verb == commands.ATTACK:
         return combat.player_attack(world, node, char, cmd, now)
+    if cmd.verb == commands.SNEAK:
+        return _handle_sneak(world, node, char, cmd, now)   # a pounce needs the clock
+    if cmd.verb == commands.MOVE:
+        return _handle_move(world, node, char, cmd, now)    # a flee attempt, too
 
     handler = _HANDLERS.get(cmd.verb)
     if handler is None:
@@ -228,10 +232,14 @@ def _handle_buy(world: WorldState, node: str, char: Character, cmd: Command) -> 
 
 
 def _move_gate(world: WorldState, node: str, char: Character, cmd: Command):
-    """The checks `ir` and `colarse` share; returns (dest, refusal-replies)."""
-    fight = world.combats.get(char.location)
-    if fight is not None and node in fight.order:
-        return None, [Reply("dm", node, vocab.CANT_MOVE_IN_COMBAT)]
+    """The checks `ir` and `colarse` share; returns (dest, refusal-replies).
+
+    `atrapado.*` is the content's shackle namespace: any such flag on the
+    character blocks ALL movement until the content clears it (a cell, a
+    hunter's net, a paralysis — the engine doesn't know which; the flag is
+    the cage and `clear_flags` is the key)."""
+    if any(f.startswith("atrapado.") for f in char.flags):
+        return None, [Reply("dm", node, vocab.CANT_MOVE_TRAPPED)]
     dest = cmd.args[0] if cmd.args else ""
     active = world.locations_for(char)
     if dest not in active:
@@ -243,12 +251,22 @@ def _move_gate(world: WorldState, node: str, char: Character, cmd: Command):
     return dest, []
 
 
-def _handle_move(world: WorldState, node: str, char: Character, cmd: Command) -> list[Reply]:
+def _handle_move(world: WorldState, node: str, char: Character, cmd: Command,
+                 now: float) -> list[Reply]:
     dest, refusal = _move_gate(world, node, char, cmd)
     if dest is None:
         return refusal
+    replies: list[Reply] = []
+    fight = world.combats.get(char.location)
+    if fight is not None and node in fight.order:
+        # Moving out of a fight is an escape attempt: your turn, one roll,
+        # and the try costs the turn either way (see combat.attempt_flee).
+        fled, flee_replies = combat.attempt_flee(world, node, char, now)
+        replies += flee_replies
+        if not fled:
+            return replies
     origin = char.location
-    replies = stealth.reveal(world, node, char)   # walking openly ends hiding
+    replies += stealth.reveal(world, node, char)   # walking openly ends hiding
     char.location = dest
     if origin:                              # departure and arrival are public (channel)
         replies.append(Reply("channel", origin, vocab.LEAVES.format(name=char.name)))
@@ -260,11 +278,24 @@ def _handle_move(world: WorldState, node: str, char: Character, cmd: Command) ->
     return replies
 
 
-def _handle_sneak(world: WorldState, node: str, char: Character, cmd: Command) -> list[Reply]:
+def _sneak_combat_gate(world: WorldState, node: str, char: Character) -> list[Reply]:
+    """You cannot slip out of a melee unseen: `colarse` stays refused in a
+    fight — escaping is `ir`'s open, priced attempt."""
+    fight = world.combats.get(char.location)
+    if fight is not None and node in fight.order:
+        return [Reply("dm", node, vocab.CANT_MOVE_IN_COMBAT)]
+    return []
+
+
+def _handle_sneak(world: WorldState, node: str, char: Character, cmd: Command,
+                  now: float) -> list[Reply]:
     """`colarse`: move without announcing the arrival. The DEPARTURE is still
     public (the design suppresses the arrival — the room you leave saw you
     go, it just doesn't know where to); who learns of the arrival is decided
     by perception rolls, one DM each (the airtime price of secrecy)."""
+    refused = _sneak_combat_gate(world, node, char)
+    if refused:
+        return refused
     dest, refusal = _move_gate(world, node, char, cmd)
     if dest is None:
         return refusal
@@ -274,13 +305,17 @@ def _handle_sneak(world: WorldState, node: str, char: Character, cmd: Command) -
         replies.append(Reply("channel", origin, vocab.LEAVES.format(name=char.name)))
     char.location = dest
     replies += interaction.cancel_if_left(world, node, char)
-    replies += stealth.sneak_in(world, node, char)
-    if char.sneaking:      # unnoticed (or players/NPCs only): stays out of any fight
+    sneak_replies, pouncer = stealth.sneak_in(world, node, char)
+    replies += sneak_replies
+    if pouncer is not None:                 # caught by an "attack" creature
+        replies += combat.pounce(world, node, char, pouncer, now)
+    elif char.sneaking:    # unnoticed (or quiet watchers only): stays out of any fight
         replies.append(Reply("dm", node, vocab.SNEAK_OK.format(
             location=render.loc_ref(world, dest))))
-    else:                  # a monster spotted the entrance: it was public after all
+    else:                  # somebody shouted: the entrance was public after all
         replies += combat.join_if_fighting(world, node, char)
-    replies.append(Reply("dm", node, render.look_text(world, node, char)))
+    if char.alive:         # the pounce may have been the last thing they saw
+        replies.append(Reply("dm", node, render.look_text(world, node, char)))
     return replies
 
 
@@ -290,8 +325,6 @@ _HANDLERS: dict[str, Handler] = {
     commands.STATUS: _handle_status,
     commands.LOOK: _handle_look,
     commands.INVENTORY: _handle_inventory,
-    commands.MOVE: _handle_move,
-    commands.SNEAK: _handle_sneak,
     commands.BUY: _handle_buy,
     commands.TALK: _handle_talk,
     commands.QUESTS: _handle_quests,

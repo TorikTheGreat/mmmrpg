@@ -34,7 +34,7 @@ from .state import (
     roll_effect,
 )
 
-SAVE_FORMAT = 3     # bump on breaking layout changes, so old saves can be migrated
+SAVE_FORMAT = 4     # bump on breaking layout changes, so old saves can be migrated
 # 1 -> 2: pending entries carry a `kind` discriminator, roster entries became
 # {home, door} objects, `dialogue_counter` joined the counters, and the world
 # gained `world_flags` plus per-character `quests` (objective named by id).
@@ -43,6 +43,8 @@ SAVE_FORMAT = 3     # bump on breaking layout changes, so old saves can be migra
 # gained `stealth_counter`. Migrated in place (`_migrate`): everything
 # defaults to 0/hidden-nothing — a pre-stealth character is untrained, and a
 # mid-save monster only picks up its content stats when it respawns.
+# 3 -> 4: monsters carry `on_noticing` (their reaction to catching a sneaker,
+# Marco's design). Migrated to "shout" — the pre-existing behavior.
 
 
 # --- snapshot: WorldState -> plain dict --------------------------------
@@ -133,7 +135,8 @@ def _instance_data(inst: AdventureInstance) -> dict:
 def _monster_data(m: MonsterInstance) -> dict:
     return {"id": m.id, "name": m.name, "hp": m.hp, "location": m.location,
             "damage": m.damage, "hit_chance": m.hit_chance, "loot_gold": m.loot_gold,
-            "perception": m.perception, "initiative": m.initiative}
+            "perception": m.perception, "initiative": m.initiative,
+            "on_noticing": m.on_noticing}
 
 
 def _combat_data(c: CombatState) -> dict:
@@ -254,6 +257,11 @@ def _migrate(data: dict) -> object:
                 m.setdefault("perception", 0)
                 m.setdefault("initiative", 0)
         data["save_format"] = 3
+    if data.get("save_format") == 3:                       # 3 -> 4: on_noticing
+        for inst in data.get("running", {}).values():
+            for m in inst.get("monsters", {}).values():
+                m.setdefault("on_noticing", "shout")
+        data["save_format"] = 4
     return data.get("save_format")
 
 
@@ -464,7 +472,8 @@ def _restore_instance(aid: str, raw: dict, world: WorldState) -> AdventureInstan
             id=mid, name=_str(m, "name", mctx), hp=_int(m, "hp", mctx),
             location=_str(m, "location", mctx), damage=_int(m, "damage", mctx),
             hit_chance=_int(m, "hit_chance", mctx), loot_gold=_int(m, "loot_gold", mctx),
-            perception=_int(m, "perception", mctx), initiative=_int(m, "initiative", mctx))
+            perception=_int(m, "perception", mctx), initiative=_int(m, "initiative", mctx),
+            on_noticing=_noticing_value(m, mctx))
         if monster.location not in rooms:
             raise SaveError(f"{mctx}: stands in '{monster.location}', not a room of "
                             f"chapter '{chapter}' ({sorted(rooms)})")
@@ -474,6 +483,16 @@ def _restore_instance(aid: str, raw: dict, world: WorldState) -> AdventureInstan
             raise SaveError(f"{ctx}: roster sends '{node}' home to '{entry.home}', "
                             f"which is not a world room")
     return inst
+
+
+def _noticing_value(raw: dict, ctx: str) -> str:
+    """The persisted on_noticing reaction, validated against the same enum the
+    loader enforces — a corrupt value would make sneak_in silently treat the
+    creature as neither quiet, shout nor attack."""
+    value = raw.get("on_noticing")
+    if value not in ("shout", "quiet", "attack"):
+        raise SaveError(f"{ctx}: on_noticing must be shout/quiet/attack, got {value!r}")
+    return value
 
 
 def _restore_combat(loc: str, raw: dict, world: WorldState) -> CombatState:

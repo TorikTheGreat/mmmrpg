@@ -73,7 +73,7 @@ COMMAND_HELP = {
     "look":      ("mirar", "dónde estás y quién hay"),
     "status":    ("estado", "tus stats: PV, ataque, precisión, sigilo, percepción, iniciativa y oro"),
     "inventory": ("inventario", "lo que llevas encima"),
-    "move":      ("ir <lugar>", "moverte a otra ubicación activa"),
+    "move":      ("ir <lugar>", "moverte a otra ubicación activa; en combate, intentar huir (tirada, consume tu turno)"),
     "sneak":     ("colarse <lugar>", "entrar sin anunciarte; te nota quien te percibe"),
     "buy":       ("comprar <objeto>", "comprar en la tienda"),
     "attack":    ("atacar <objetivo>", "atacar en combate"),
@@ -108,6 +108,7 @@ JOINS_FIGHT = "{name} entra en la pelea."
 SNEAK_NOTICED = "Notas que {name} se cuela en la sala."
 SNEAK_REVEALED = "{name} estaba aquí, oculto."
 SNEAK_SPOTTED = "¡{watcher} descubre a {name} colándose!"
+SNEAK_POUNCED = "¡{watcher} descubre a {name} colándose y se le echa encima!"
 SNEAK_OK = "Te cuelas en {location}."
 
 # --- Shop ---
@@ -161,6 +162,10 @@ NOT_YOUR_TURN = "no es tu turno."
 YOU_ARE_DEAD = "estás muerto. Escribe «crear <nombre>» para un nuevo personaje."
 ADVENTURE_OVER = "la aventura ha terminado."
 CANT_MOVE_IN_COMBAT = "no puedes moverte en pleno combate."
+CANT_MOVE_TRAPPED = "no puedes moverte: estás atrapado."
+FLEE_OK = "{name} huye de la pelea."
+FLEE_FAIL = "{name} intenta huir y no lo consigue."
+FIGHT_DISSOLVES = "La pelea se disuelve: no queda nadie que pelear."
 PLAYER_DOWN = "{name} cae."
 
 # --- Turn machine ---

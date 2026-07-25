@@ -141,9 +141,22 @@ def _monsters_from(raw: dict, ctx: str) -> dict[str, Monster]:
             loot_gold=_as_int(m.get("loot_gold", 0), "loot_gold", mctx),
             perception=_as_int(m.get("perception", 0), "perception", mctx),
             initiative=_as_int(m.get("initiative", 0), "initiative", mctx),
+            on_noticing=_noticing(m, mctx, allowed=("shout", "quiet", "attack"),
+                                  default="shout"),
             description=m.get("description", ""),
         )
     return out
+
+
+def _noticing(raw: dict, ctx: str, *, allowed: tuple, default: str) -> str:
+    """The `on_noticing` reaction enum, validated: a typo here would silently
+    fall back to a default reaction and the designer would never know why
+    their guard doesn't raise the alarm."""
+    value = raw.get("on_noticing", default)
+    if value not in allowed:
+        raise ContentError(f"{ctx}: on_noticing must be one of {'/'.join(allowed)}, "
+                           f"got {value!r}")
+    return value
 
 
 # --- The interaction graph (shared by origins, NPCs and prologues) -----
@@ -1053,4 +1066,7 @@ def load_npc(path) -> Npc:
     _validate_interaction(dialogue, ctx)
     return Npc(id=nid, name=np.get("name", nid), description=np.get("description", ""),
                perception=_as_int(np.get("perception", 0), "perception", f"{ctx} [npc]"),
+               #  NPCs don't fight, so "attack" is monsters-only.
+               on_noticing=_noticing(np, f"{ctx} [npc]", allowed=("shout", "quiet"),
+                                     default="quiet"),
                dialogue=dialogue)

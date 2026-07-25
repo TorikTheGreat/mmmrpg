@@ -257,6 +257,7 @@ class MonsterInstance:
     loot_gold: int
     perception: int = 0
     initiative: int = 0
+    on_noticing: str = "shout"
 
     @property
     def alive(self) -> bool:
@@ -299,7 +300,8 @@ def monsters_for_chapter(adventure: Adventure, chapter_id: str,
         out[e.monster] = MonsterInstance(
             id=e.monster, name=defn.name, hp=defn.hp, location=e.location,
             damage=defn.damage, hit_chance=defn.hit_chance, loot_gold=defn.loot_gold,
-            perception=defn.perception, initiative=defn.initiative)
+            perception=defn.perception, initiative=defn.initiative,
+            on_noticing=defn.on_noticing)
     return out
 
 

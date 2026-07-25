@@ -107,12 +107,16 @@ def test_dead_character_can_create_a_new_one():
     assert not any("ya tienes" in r.text.lower() for r in replies)
 
 
-def test_cannot_move_during_combat():
+def test_fleeing_needs_an_active_destination():
+    """`ir` mid-fight is now a flee ATTEMPT (hito 16 amendment), but the
+    destination must still be an active room — you can't flee the crypt
+    into the world; in a one-room chapter there is nowhere to run."""
     w = _make_world([("J1", "Ann")], hit_chance=0)
     _atk(w, "J1", now=0)                                # combat active in cripta
     replies = handle_message(w, Message("J1", "dm", None, "DM", "ir tienda"))
-    assert any("combate" in r.text.lower() for r in replies)
+    assert any("No puedes ir" in r.text for r in replies)
     assert w.characters["J1"].location == "cripta"      # didn't move
+    assert "J1" in w.combats["cripta"].order            # and is still in the fight
 
 
 def test_walking_into_the_room_joins_the_fight():

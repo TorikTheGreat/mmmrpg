@@ -127,7 +127,13 @@ class Monster:
     hit_chance: int
     loot_gold: int = 0
     perception: int = 0     # noticing a sneaking character
-    initiative: int = 0     # reserved for the initiative mechanic
+    initiative: int = 0
+    on_noticing: str = "shout"
+    #  How this creature reacts when its perception beats a sneaker (Marco's
+    #  design: the reaction is content vocabulary, like `on_death`):
+    #  "shout" (default: a beast shrieks — public discovery), "quiet" (it saw
+    #  you and keeps it to itself: only the visto_por flag), "attack" (it
+    #  pounces: public discovery + combat, with the free surprise strike).
     description: str = ""
 
 
@@ -418,6 +424,10 @@ class Npc:
     description: str = ""
     perception: int = 0     # an NPC who notices a sneaker leaves a mark:
     #                         the engine raises `visto_por.<npc_id>` on them
+    on_noticing: str = "quiet"
+    #  "quiet" (default: people remember and say nothing — the flag is the
+    #  memory) or "shout" (a guard raises the alarm: public discovery).
+    #  NPCs don't fight, so "attack" is not valid here.
     dialogue: Interaction = field(default_factory=lambda: Interaction(start=""))
 
 

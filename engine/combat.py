@@ -16,7 +16,9 @@ Lifecycle:
     (defeat).
 
 All rolls come from `world.combat_roll` (seeded), so a whole fight is
-reproducible from the world seed.
+reproducible from the world seed — with one deliberate exception: the flee
+attempt is a stealth opposition, so it rides `world.stealth_roll` (a fight
+replayed from combat_counter alone must skip flee outcomes).
 """
 
 from __future__ import annotations
@@ -315,9 +317,14 @@ def _monster_turn(world: WorldState, combat: CombatState, monster: MonsterInstan
     target = _pick_target(world, combat, monster)
     if target is None:
         return []
-    loc = combat.location
     stance = _stance_of(world, combat, monster.id, target.faction)
     hit_chance = monster.hit_chance + (stance.hit_mod if stance else 0)
+    return _monster_strike(world, monster, target, combat.location, hit_chance)
+
+
+def _monster_strike(world: WorldState, monster: MonsterInstance, target: Character,
+                    loc: str, hit_chance: int) -> list[Reply]:
+    """One creature blow against a known target: seeded d100, damage, down."""
     if world.combat_roll(100) > hit_chance:
         return [Reply("channel", loc, vocab.ATTACK_MISS.format(attacker=monster.name, target=target.name))]
     target.hp = max(0, target.hp - monster.damage)
@@ -325,6 +332,74 @@ def _monster_turn(world: WorldState, combat: CombatState, monster: MonsterInstan
         attacker=monster.name, target=target.name, damage=monster.damage))]
     if target.hp <= 0:
         replies.append(Reply("channel", loc, vocab.PLAYER_DOWN.format(name=target.name)))
+    return replies
+
+
+def attempt_flee(world: WorldState, node: str, char: Character,
+                 now: float) -> tuple[bool, list[Reply]]:
+    """`ir` while in a fight is an escape attempt (Marco's design): only on
+    your turn, and the try consumes it, succeed or fail. The roll is the
+    stealth opposition reused — slipping out past the sharpest watcher:
+    caught if roll <= 50 + max live-creature perception - your SIG.
+
+    Returns (fled, replies); on success the caller performs the move."""
+    combat = world.combats[char.location]
+    if combat.order[combat.current] != node:
+        return False, [Reply("dm", node, vocab.NOT_YOUR_TURN)]
+    watchers = [m.perception for m in _combat_monsters(world, combat).values() if m.alive]
+    if stealth.noticed(world, char, max(watchers, default=0)):
+        replies = [Reply("channel", combat.location, vocab.FLEE_FAIL.format(name=char.name))]
+        return False, replies + _advance(world, combat, now)
+    i = combat.order.index(node)
+    combat.order.remove(node)
+    if i <= combat.current:
+        combat.current -= 1                # keep the pointer on the same combatant
+    replies = [Reply("channel", combat.location, vocab.FLEE_OK.format(name=char.name))]
+    if not _live_players(world, combat):
+        if any(cid in world.characters for cid in combat.order):
+            # Someone downed was left behind at the monsters' mercy: that is
+            # the defeat ending, exactly as if the last blow had landed.
+            return True, replies + _end_combat(world, combat, victory=False)
+        # Truly nobody left to fight: the fight simply stops existing.
+        world.combats.pop(combat.location, None)
+        return True, replies + [Reply("channel", combat.location, vocab.FIGHT_DISSOLVES)]
+    return True, replies + _advance(world, combat, now)
+
+
+def pounce(world: WorldState, node: str, char: Character, monster_id: str,
+           now: float) -> list[Reply]:
+    """A creature whose `on_noticing` is "attack" caught a sneaker: the
+    reverse ambush. The discovery broadcast already went out (sneak_in);
+    here the mechanics land — the fight starts (or is joined) and the
+    pouncer takes its free surprise strike, symmetric with the hidden
+    player's opening blow. Stances don't shift the strike: a pounce is
+    reflex, not faction politics."""
+    inst = _instance_of(world, char)
+    monster = inst.monsters.get(monster_id) if inst else None
+    if monster is None or not monster.alive:
+        return []
+    loc = char.location
+    combat = world.combats.get(loc)
+    if combat is not None and combat.adventure != char.adventure:
+        combat = None      # a room-id collision: that fight is another bundle's
+    if combat is None:
+        # The ambush-drafting rule mirrored: the pounce wakes only the
+        # pouncer; other creatures join when someone attacks them.
+        combat = _start_combat(world, loc, node, char.adventure,
+                               only_monster=monster.id)
+        replies = _monster_strike(world, monster, char, loc, monster.hit_chance)
+        # The free strike was the pouncer's opening: the round proceeds from
+        # its slot, so it doesn't act twice back-to-back.
+        combat.current = combat.order.index(monster.id)
+        replies += _advance(world, combat, now)
+        return replies
+    if node not in combat.order:
+        combat.order.append(node)
+    if monster.id not in combat.order:
+        combat.order.append(monster.id)
+    replies = _monster_strike(world, monster, char, loc, monster.hit_chance)
+    if not _live_players(world, combat):
+        replies += _end_combat(world, combat, victory=False)
     return replies
 
 

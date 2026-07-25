@@ -89,6 +89,8 @@ def _door_refusal(world: WorldState, node: str, char: Character,
     Mirrors `admit`'s own refusals so a player is told *before* anything is
     granted or walked, and mid-adventure members can't be led into another
     adventure (membership is exclusive)."""
+    if any(f.startswith("atrapado.") for f in char.flags):
+        return [Reply("dm", node, vocab.CANT_MOVE_TRAPPED)]   # a door is movement too
     fight = world.combats.get(char.location)
     if fight is not None and node in fight.order:
         # Same rule (and fiction) as `ir`: no slipping out a side door

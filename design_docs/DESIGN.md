@@ -557,7 +557,14 @@ Una variante de `ir` en la que la llegada **no se difunde** al canal del lugar. 
 - **Coste de aire:** llegada sigilosa = hasta N unicasts (DMs) en vez de 1 broadcast. Cambia secrecía por tiempo de aire; aceptable porque es ocasional y hay pocos presentes.
 - **Interacción con la máquina de turnos:** un monstruo que falla la percepción queda inconsciente del intruso → ronda de sorpresa / ventaja, y no actúa hasta que note (al ser atacado, o re-tirada posterior).
 - ¿Re-percepción por turno mientras el sigiloso permanece?
-- **Nota de implementación (Hito 15, a ratificar por Marco):** un monstruo que SÍ pasa la percepción **te descubre en el acto, públicamente** (broadcast al canal), en vez de "saberlo en privado". Es una consecuencia forzada por el medio: el combate es por turnos y público (anuncios de turno por canal), así que "oculto para los jugadores pero dentro del orden de turnos" filtraría tu presencia igual. La invariante queda simple: oculto ⇔ fuera del orden de combate. La emboscada sí respeta lo fijado: el oculto que ataca recluta SOLO a su víctima; las demás criaturas entran cuando alguien las ataca a ellas.
+- **RESUELTO por Marco (2026-07-24): la reacción al notar es vocabulario de contenido — `on_noticing`.** Cada monstruo/NPC declara cómo reacciona al pasar percepción contra un sigiloso: `shout` (grita: descubrimiento público en el canal; default de monstruos — una bestia chilla), `quiet` (te vio y calla: solo queda la marca; default de NPCs — la gente recuerda), `attack` (solo monstruos: se te echa encima — descubrimiento público + **golpe de sorpresa gratis**, la emboscada del jugador invertida; sin modificadores de stance: es reflejo, no política). En TODOS los casos el que nota deja `visto_por.<id>` en el personaje: una sola función-evento uniforme, legible por contenido. La invariante sobrevive a todas las reacciones: la conciencia que queda privada es NARRATIVA (flag, nunca turno) — oculto ⇔ fuera del orden — y quien actúa sobre lo que vio te revela primero, públicamente. La emboscada sigue igual: el oculto que ataca recluta solo a su víctima. `SAVE_FORMAT` 3→4 (on_noticing en instancias de monstruo, migrado a "shout").
+
+#### Huir del combate y quedar atrapado — *decisión de Marco (2026-07-24, tras el Hito 16)*
+Motivación: colarse→salir→reentrar no debía ser una palanca gratis, y en general el movimiento necesitaba poder tener precio o impedimento.
+- **Huir es `ir` en pleno combate** (sin verbo nuevo — menos verbos, más fácil jugar): solo en tu turno, y el intento **consume el turno, salga o no**. Tirada: la oposición de sigilo reutilizada — te atrapan si `roll ≤ 50 + percepción más alta de las criaturas vivas − tu SIG`. Éxito: salís de la sala y del orden; si era el último jugador, la pelea **se disuelve** (no es derrota: nadie cayó). `colarse` sigue vedado en combate: de una melé no se sale sin ser visto.
+- **Límite conocido:** en un capítulo de una sola sala no hay adónde huir (el destino debe ser una sala activa). Es coherente — la cripta sin salidas ES una trampa — y el diseñador lo controla con la topología del capítulo.
+- **`atrapado.*` — el namespace-grillete:** cualquier flag con ese prefijo en el personaje bloquea TODO movimiento (`ir`, `colarse`, huir) hasta que el contenido lo limpie con `clear_flags`. El motor no sabe si es celda, red o parálisis: el flag es la jaula y `clear_flags` la llave — cero código por cada jaula nueva.
+- **Farmeo de reintentos de colarse: diferido a playtest**, con un cierre parcial ya implementado: **un shout (o pounce) te revela a TODOS los presentes** — cada monstruo y NPC de la sala estampa su `visto_por.<id>`, no solo el que te descubrió. El contenido hereda la memoria completa; `attack` ya cobra el zarpazo por reintento.
 
 #### Iniciativa de verdad en combate — *Fase 1, Hito 15 (la decisión; la implementación puede diferirse)*
 Hoy **no hay iniciativa**: el orden de turnos es la *presencia* (los presentes + los monstruos, con quien inició la pelea primero). Alternativa: una **tirada de iniciativa con semilla** por combatiente que ordene la ronda, aplicada también a quien entra a media batalla.
@@ -747,7 +754,7 @@ Tres carriles que avanzan en paralelo después del Hito 10:
 - Los raids roban también a los ocultos (no se inventa un perk de evasión sin decidirlo).
 - Stats `stealth`/`perception`/`initiative` opcionales en contenido (default 0); entran a `STATS`, así los orígenes/opciones/quests pueden tradearlos sin código nuevo.
 - **A vigilar:** el coste de aire (N unicasts en vez de 1 broadcast) alimenta directo el riesgo del Hito 16.
-- **Ajustes al implementar (2026-07-24):** (1) monstruo que pasa percepción = descubrimiento público inmediato, no conocimiento privado — forzado por el combate público por turnos; ver la nota "a ratificar" en 14.2. (2) `colarse` es comando por DM (anunciarlo por canal sería contradictorio). (3) Colarse encadenado (ya oculto → colarse a otra sala) no difunde ni la salida: la sala que dejás nunca te vio llegar. (4) `visto_por.<npc>` es silencioso al girarse: que te enteres de que te vieron es asunto del contenido. (5) `estado` muestra los tres stats nuevos (SIG/PCP/INI). (6) `SAVE_FORMAT` 2→3 (sneaking/noticed_by/stats/stealth_counter persistidos, percepción/iniciativa copiadas al MonsterInstance al spawnear), **con migración automática 2→3**: un save previo carga con todo en 0 (personajes «sin entrenar»), no se rechaza. (7) Pase de revisión del hito: 10 hallazgos confirmados y corregidos + 1 en la re-revisión (los gordos: reubicaciones de historia no limpiaban el sigilo; el save viejo quedaba ilegible; colarse consultaba la aventura equivocada por colisión de ids de sala).
+- **Ajustes al implementar (2026-07-24):** (1) la reacción del que nota es contenido: `on_noticing` shout/quiet/attack — ver la resolución en 14.2 (reemplazó a mi hardcodeo de "siempre público", que Marco convirtió en vocabulario del diseñador). (2) `colarse` es comando por DM (anunciarlo por canal sería contradictorio). (3) Colarse encadenado (ya oculto → colarse a otra sala) no difunde ni la salida: la sala que dejás nunca te vio llegar. (4) `visto_por.<npc>` es silencioso al girarse: que te enteres de que te vieron es asunto del contenido. (5) `estado` muestra los tres stats nuevos (SIG/PCP/INI). (6) `SAVE_FORMAT` 2→3 (sneaking/noticed_by/stats/stealth_counter persistidos, percepción/iniciativa copiadas al MonsterInstance al spawnear), **con migración automática 2→3**: un save previo carga con todo en 0 (personajes «sin entrenar»), no se rechaza. (7) Pase de revisión del hito: 10 hallazgos confirmados y corregidos + 1 en la re-revisión (los gordos: reubicaciones de historia no limpiaban el sigilo; el save viejo quedaba ilegible; colarse consultaba la aventura equivocada por colisión de ids de sala).
 - **Listo cuando:** un personaje entra a una sala ocupada sin que el canal lo anuncie, y solo quienes pasaron la percepción lo saben. ✅ *(test_stealth.py, 15 tests + beat en el harness de la demo.)*
 
 #### Hito 16 — ✅ Campo: calibración, airtime y aventuras sobre RF *(etapa 2 radios; re-medir techo con 4)*
@@ -799,7 +806,7 @@ Todo llega por texto: `!comando` por el canal de la sala, o el comando pelado po
 | `mirar` | dónde estás, quiénes están (filtrado por sigilo: ves solo a quien sabés que está), NPCs, y la tienda si la hay |
 | `estado` | tu línea de personaje: PV, ATQ, PREC, SIG, PCP, INI, oro y facción |
 | `inventario` | lo que llevás |
-| `ir <lugar>` | moverte a una ubicación activa; salida y llegada se anuncian por canal |
+| `ir <lugar>` | moverte a una ubicación activa; salida y llegada se anuncian por canal. **En combate = intento de fuga**: solo en tu turno, consume el turno, tirada SIG vs percepción más alta |
 | `colarse <lugar>` | moverte SIN anunciar la llegada (solo por DM); cada presente tira percepción |
 | `comprar <objeto>` | comprar en la tienda (falla con mensaje si no te alcanza el oro — regla de solvencia) |
 | `atacar <objetivo>` | atacar; abre combate o consume tu turno |
@@ -843,9 +850,11 @@ El motor **gira** flags con nombres que elige el contenido; el contenido los **l
 | `on_death` de un encounter | muerte de esa criatura (flag de instancia → edges del capítulo) |
 | `set_world_flags` de un capítulo | entrar al capítulo (el desenlace marca el mundo persistente) |
 | `on_all_down` de la aventura | todos los miembros presentes caídos (party wipe) |
-| `visto_por.<npc_id>` (personaje) | un NPC pasó percepción contra tu `colarse` — silencioso; que te enteres es asunto del contenido |
+| `visto_por.<id>` (personaje) | CUALQUIER entidad (NPC o monstruo) pasó percepción contra tu `colarse` — uniforme, sea cual sea su reacción `on_noticing` |
 | `[complete]` de una quest | terminarla (flags, world flags, items, efectos, announce, settlement) |
 | `set_flags`/`set_world_flags` de opciones | elegir la opción (creación, NPC, prólogo) |
+
+Namespaces con significado para el motor: `visto_por.*` (lo gira el motor, lo lee el contenido) y **`atrapado.*`** (lo gira/limpia el contenido, lo LEE el motor: cualquier flag con ese prefijo bloquea todo movimiento — la jaula es el flag, la llave es `clear_flags`).
 
 Convención de contenido: `rep.*` para marcas de reputación (el motor no las trata especial; se giran con `announce` público una vez y viven internas; se limpian por `clear_flags` o quest de redención).
 
@@ -855,11 +864,12 @@ Convención de contenido: `rep.*` para marcas de reputación (el motor no las tr
 - Turno con deadline (`turn_limit` del campaign, default 120 s): recordatorios a 1/3 y 2/3, expiración = turno perdido. Turnos de monstruo resuelven solos.
 - Blancos de monstruo por afiliación: `factions` del encounter con `targeting = "prefer"/"avoid"` y `hit_mod` por facción — la pertenencia importa mecánicamente.
 - Quien entra caminando a una sala en pelea, entra a la pelea (al final de la ronda). Muerte de criatura → loot de oro + `on_death`. Derrota/victoria → `terminal`/`return_to` del capítulo.
+- **Huir**: `ir` en pleno combate es un intento de fuga — solo en tu turno, consume el turno, tirada de sigilo contra la percepción más alta de las criaturas vivas. Éxito = fuera de la sala y del orden; el último en huir disuelve la pelea. `colarse` no sirve para escapar de una melé.
 - Determinista: stream `combat_roll` sembrado y persistido.
 
 ### 16.6 Sigilo (hito 15)
 
-- `colarse <lugar>`: la llegada no se difunde. Cada presente tira percepción (percentil: notado si `roll ≤ 50 + PCP − SIG`, sin clamp; stream propio persistido). Jugadores que pasan → DM privado; NPCs que pasan → `visto_por.<npc>` silencioso; **un monstruo que pasa te descubre públicamente en el acto** (broadcast) — nota a ratificar en 14.2.
+- `colarse <lugar>`: la llegada no se difunde. Cada presente tira percepción (percentil: notado si `roll ≤ 50 + PCP − SIG`, sin clamp; stream propio persistido). Jugadores que pasan → DM privado. Monstruos y NPCs reaccionan según su `on_noticing` declarado en contenido: `shout` (descubrimiento público; default de monstruo), `quiet` (calla y recuerda; default de NPC), `attack` (solo monstruos: te salta encima con golpe de sorpresa gratis). Todo el que nota deja `visto_por.<id>` en el personaje.
 - Oculto: invisible en `mirar` para quien no te notó, fuera de todo orden de combate, los raids te roban igual. Te revela: atacar (aunque sea a un blanco inexistente — el grito fue público), `ir` normal, o ser descubierto. Colarse encadenado no difunde ni la salida. Toda reubicación del motor (transición, fin de aventura, admisión) limpia el sigilo.
 - Emboscada: tu ataque desde oculto recluta SOLO a tu víctima; las demás criaturas entran cuando alguien las ataca.
 
@@ -878,7 +888,7 @@ Convención de contenido: `rep.*` para marcas de reputación (el motor no las tr
 ### 16.9 Mundo, aventuras y canales
 
 - **Mundo abierto** (`[world]`): salas planas persistentes, cada una un canal fijo (slots 1–3); `spawn` de nacimiento. **Aventuras** (`content/adventures/`): instanciadas, grafo de capítulos (`paths` con condiciones sobre flags de instancia, `terminal`, `return_to`), salas propias sobre slots reciclados (4–5), `entry` (hook) + `prologue` opcional, roster con `home`/`door`. Slot 6 = settlements; slot 7 = wildcard reservado (secretos presentes en el juego). Canal 0/LongFast jamás lleva tráfico del juego.
-- **Bestiario** (`content/bestiary/`): definición separada de placement (reskin sin tocar historias); overrides inline por aventura. Monstruos: hp/damage/hit_chance/loot_gold/perception/initiative.
+- **Bestiario** (`content/bestiary/`): definición separada de placement (reskin sin tocar historias); overrides inline por aventura. Monstruos: hp/damage/hit_chance/loot_gold/perception/initiative/on_noticing (shout|quiet|attack). NPCs también declaran on_noticing (shout|quiet).
 - **NPCs** (`content/npcs/`): definición (+ `perception`) separada del placement (mundo o capítulo). Diálogo = el grafo de 16.2; la presencia se rechequea (reubicarte cancela el diálogo).
 - **Tienda** (`[shop]`): atada a una sala, ítems con precio y stock opcional persistido. Los props de ítems (daño/curación) aún no tienen efecto mecánico (gap conocido).
 - **PSKs legibles**: `key_phrase` → clave AES128 canónica que se lee como palabras (publicable en un tablón). Claves de aventura propias para que reciclar slots no deje escuchar a jugadores viejos.
