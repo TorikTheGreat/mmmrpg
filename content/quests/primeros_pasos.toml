@@ -1,0 +1,31 @@
+# =====================================================================
+#  La quest del tutorial: cada objetivo es una acción real cuya huella
+#  el DSL puede leer. El primer objetivo se cumple en el mismo diálogo
+#  que otorga la quest — a propósito: el jugador ve avanzar su primera
+#  misión al instante, y ese feedback inmediato ES parte del tutorial.
+# =====================================================================
+
+[quest]
+id = "primeros_pasos"
+name = "Primeros pasos"
+description = "Deja que Mira te enseñe a vivir en el pueblo."
+
+[[objectives]]
+id = "escuchar_a_mira"
+description = "Escucha las lecciones de Mira."
+done_when = ["flag.tutorial_iniciado"]
+
+[[objectives]]
+id = "comprar_una_pocion"
+description = "Ve a la tienda (ir tienda) y compra una poción (comprar pocion)."
+done_when = ["has.pocion"]
+
+[[objectives]]
+id = "contarle_a_mira"
+description = "Vuelve a la plaza y cuéntaselo a Mira (hablar pregonera)."
+done_when = ["flag.tutorial_completo"]
+
+[complete]
+lore = "Mira asiente, satisfecha. «Oficialmente ya no eres nuevo.» Te da unas monedas «para la próxima poción»."
+effects = { gold = "+5" }
+set_flags = ["rep.vecino"]

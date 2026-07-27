@@ -53,6 +53,26 @@ class FactionStance:
 
 
 @dataclass
+class StanceRule:
+    """A CONDITIONAL stance: how a creature treats any character matching
+    `when` (the shared DSL, AND) — Marco's braided progression closing the
+    loop: standing earned anywhere becomes treatment here ("a common bandit
+    won't touch someone with political weight"). Checked before the faction
+    table (the specific beats the general); first matching rule wins."""
+    when: list[str] = field(default_factory=list)
+    hit_mod: int = 0
+    targeting: str = ""          # "" | "avoid" | "prefer"
+
+
+@dataclass
+class RaidRule:
+    """A raid's conditional attitude: `chance_mod` for characters matching
+    `when` — same idea as StanceRule, for the robbery odds."""
+    when: list[str] = field(default_factory=list)
+    chance_mod: int = 0
+
+
+@dataclass
 class Encounter:
     """A monster *placed* somewhere in a chapter. Definition and placement are
     separate concerns: what a goblin **is** lives in the bestiary (reusable
@@ -67,6 +87,7 @@ class Encounter:
     location: str
     on_death: str = ""
     factions: dict[str, FactionStance] = field(default_factory=dict)
+    stances: list["StanceRule"] = field(default_factory=list)
 
 
 @dataclass
@@ -416,6 +437,7 @@ class Raid:
     chance: int = 50             # % per present character
     amount: str = "1d6"          # gold taken (effect-roll grammar)
     factions: dict[str, "RaidStance"] = field(default_factory=dict)
+    stances: list["RaidRule"] = field(default_factory=list)
 
 
 @dataclass

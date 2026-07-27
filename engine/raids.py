@@ -76,7 +76,9 @@ def _pass_through(world: WorldState, raid: Raid) -> list[Reply]:
 
     replies = [Reply("channel", room, raid.description)]
     for node, char in candidates[room]:
-        stance = raid.factions.get(char.faction) if char.faction else None
+        stance = next((r for r in raid.stances
+                       if all(world.condition_met(char, c) for c in r.when)),
+                      None) or (raid.factions.get(char.faction) if char.faction else None)
         chance = raid.chance + (stance.chance_mod if stance else 0)
         if world.raid_rng().randint(1, 100) > chance:
             continue

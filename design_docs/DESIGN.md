@@ -559,6 +559,16 @@ Una variante de `ir` en la que la llegada **no se difunde** al canal del lugar. 
 - ¿Re-percepción por turno mientras el sigiloso permanece?
 - **RESUELTO por Marco (2026-07-24): la reacción al notar es vocabulario de contenido — `on_noticing`.** Cada monstruo/NPC declara cómo reacciona al pasar percepción contra un sigiloso: `shout` (grita: descubrimiento público en el canal; default de monstruos — una bestia chilla), `quiet` (te vio y calla: solo queda la marca; default de NPCs — la gente recuerda), `attack` (solo monstruos: se te echa encima — descubrimiento público + **golpe de sorpresa gratis**, la emboscada del jugador invertida; sin modificadores de stance: es reflejo, no política). En TODOS los casos el que nota deja `visto_por.<id>` en el personaje: una sola función-evento uniforme, legible por contenido. La invariante sobrevive a todas las reacciones: la conciencia que queda privada es NARRATIVA (flag, nunca turno) — oculto ⇔ fuera del orden — y quien actúa sobre lo que vio te revela primero, públicamente. La emboscada sigue igual: el oculto que ataca recluta solo a su víctima. `SAVE_FORMAT` 3→4 (on_noticing en instancias de monstruo, migrado a "shout").
 
+#### Progresión trenzada: hitos por categoría — *diseño de Marco (2026-07-26)*
+La resolución del debate niveles-vs-social: **ni niveles ni sistemas separados — dos ramas trenzadas que el diseñador agarra a la vez.** Cada acción deja huella; el mundo reacciona al peso acumulado.
+- **Un hito es un flag con convención de nombres**: `hito.<categoría>.<id>` (`hito.combate.espada_de_la_piedra`). Otorgar = `set_flags` de siempre (opciones, quests, orígenes) — el diseñador declara hitos arbitrarios de SU diseño, sin registro ni schema nuevo (decisión de Marco: solo convención). Los sets son anti-grind por construcción: un hito no se gana dos veces.
+- **El mundo lee PESO, no currículum**: verbo nuevo del DSL `hitos.<categoría>.<n>` = «al menos n hitos en la categoría». Desacopla escritores de lectores: contenido nuevo deposita hitos y todo lector existente los honra sin editarse.
+- **Los umbrales son ETAPAS, no rankings** (argumento de Marco que corrigió mi objeción de que "envejecen"): 3-de-20 significa novato y abre contenido de novato; 15 abre contenido de veterano. Crecer la categoría no devalúa nada — estratifica. Ventaja: experiencias separadas para nuevos y viejos en las mismas salas. (Sí es tuning: añadir hitos *fáciles* acelera los umbrales tempranos.)
+- **Primeras-veces del motor**: al morir una criatura, TODOS los combatientes del orden ganan `vencio.<criatura>` (decisión de Marco: crédito por participación, sin robo de remates). Silencioso, como `visto_por.*`: el motor reporta el hecho; convertirlo en hito (y a qué categoría va) es del contenido — p.ej. una quest de reconocimiento con `start_when`/`done_when` sobre `vencio.*` cuyo `[complete]` da stats + el hito. **El sistema de quests ES la máquina de umbrales**: entrenar-por-uso sin sistema nuevo.
+- **La trenza inversa — el peso se vuelve trato**: stances CONDICIONALES en encounters y raids (`[[...stances]]` con `when` = el DSL + targeting/hit_mod o chance_mod). «El bandido no toca a quien pesa en política» = una regla TOML. La regla condicional le gana a la tabla de facción (lo específico sobre lo general; primera que matchea, gana).
+- **Sin comando `logros` por ahora** (decisión de Marco: el sistema funciona invisible; el comando llega si el playtest lo pide). Los niveles explícitos quedan descartados: el "nivel" es la suma de reconocimientos, con nombre de fama en vez de número.
+- Higiene del loader: `hitos.<cat>.<n>` malformado o de categoría que nada otorga → warning; los namespaces del motor (`visto_por.*`, `vencio.*`) no disparan el warning de "nada lo setea".
+
 #### Huir del combate y quedar atrapado — *decisión de Marco (2026-07-24, tras el Hito 16)*
 Motivación: colarse→salir→reentrar no debía ser una palanca gratis, y en general el movimiento necesitaba poder tener precio o impedimento.
 - **Huir es `ir` en pleno combate** (sin verbo nuevo — menos verbos, más fácil jugar): solo en tu turno, y el intento **consume el turno, salga o no**. Tirada: la oposición de sigilo reutilizada — te atrapan si `roll ≤ 50 + percepción más alta de las criaturas vivas − tu SIG`. Éxito: salís de la sala y del orden; si era el último jugador, la pelea **se disuelve** (no es derrota: nadie cayó). `colarse` sigue vedado en combate: de una melé no se sale sin ser visto.
@@ -819,7 +829,7 @@ No hay verbo `unirse`: la entrada a aventuras es diegética (hook + prólogo o N
 
 ### 16.2 El grafo de interacción (una primitiva, cuatro usos)
 
-Creación de personaje, tutorial, prólogos de entrada y diálogo de NPC son **la misma máquina**: pasos con prompt + opciones numeradas, caminada por DM. Cada opción puede declarar:
+Creación de personaje, tutorial, prólogos de entrada y diálogo de NPC son **la misma máquina** *(el tutorial existe desde 2026-07-26: `content/npcs/pregonera.toml` + `content/quests/primeros_pasos.toml`, cero código de motor — el patrón está documentado en la guía de diseño §11)*: pasos con prompt + opciones numeradas, caminada por DM. Cada opción puede declarar:
 
 - `conditions` — gate de visibilidad (DSL de condiciones, ver 16.3; AND).
 - `effects` — deltas de stats con gramática de dados (`"+2"`, `"+1d4"`, `"-5"`) sobre cualquiera de los 7 stats (`max_hp`, `gold`, `attack`, `hit_chance`, `stealth`, `perception`, `initiative`). Regla de solvencia: si el oro rodado dejaría al personaje en negativo, la opción entera falla con mensaje y se puede reintentar.
@@ -838,7 +848,7 @@ Creación de personaje, tutorial, prólogos de entrada y diálogo de NPC son **l
 
 `WorldState.condition_met` — el mismo DSL en opciones, hooks de entrada, objetivos de quest, `start_when`, `found_when` y `keep`:
 
-- `flag.<nombre>` — flag del personaje · `has.<item>` — inventario · `world.<nombre>` — flag del mundo · `quest.<id>` — quest terminada · `faction.<id>` — afiliación (`faction.none` = sin facción) · `settlement.<id>` — settlement fundado.
+- `flag.<nombre>` — flag del personaje · `has.<item>` — inventario · `world.<nombre>` — flag del mundo · `quest.<id>` — quest terminada · `faction.<id>` — afiliación (`faction.none` = sin facción) · `settlement.<id>` — settlement fundado · `hitos.<categoría>.<n>` — al menos n hitos (`hito.<categoría>.*`) del personaje.
 - Verbo desconocido = falso (contenido aspiracional no rompe). **No hay negación** (gap conocido: diálogos farmeables; ver 14).
 
 ### 16.4 Flags como funciones-evento (la arquitectura de extensión)
@@ -851,10 +861,11 @@ El motor **gira** flags con nombres que elige el contenido; el contenido los **l
 | `set_world_flags` de un capítulo | entrar al capítulo (el desenlace marca el mundo persistente) |
 | `on_all_down` de la aventura | todos los miembros presentes caídos (party wipe) |
 | `visto_por.<id>` (personaje) | CUALQUIER entidad (NPC o monstruo) pasó percepción contra tu `colarse` — uniforme, sea cual sea su reacción `on_noticing` |
+| `vencio.<criatura>` (personaje) | la criatura murió con vos en el orden de la pelea — primera-vez, crédito a todos los combatientes |
 | `[complete]` de una quest | terminarla (flags, world flags, items, efectos, announce, settlement) |
 | `set_flags`/`set_world_flags` de opciones | elegir la opción (creación, NPC, prólogo) |
 
-Namespaces con significado para el motor: `visto_por.*` (lo gira el motor, lo lee el contenido) y **`atrapado.*`** (lo gira/limpia el contenido, lo LEE el motor: cualquier flag con ese prefijo bloquea todo movimiento — la jaula es el flag, la llave es `clear_flags`).
+Namespaces con significado para el motor: `visto_por.*` y `vencio.*` (los gira el motor, los lee el contenido), **`atrapado.*`** (lo gira/limpia el contenido, lo LEE el motor: bloquea todo movimiento) y **`hito.<categoría>.<id>`** (convención de la progresión trenzada: puro contenido, contado por el verbo `hitos.*` del DSL — ver 14.2).
 
 Convención de contenido: `rep.*` para marcas de reputación (el motor no las trata especial; se giran con `announce` público una vez y viven internas; se limpian por `clear_flags` o quest de redención).
 
@@ -862,7 +873,7 @@ Convención de contenido: `rep.*` para marcas de reputación (el motor no las tr
 
 - Por turnos y público (anuncios por canal de la sala). `atacar` a una criatura viva abre la pelea; **todos los presentes visibles quedan dentro** (presencia = pelea), ordenados por **iniciativa: d20 sembrado + INI** por combatiente (empates estables). El golpe inicial del que abre resuelve fuera de orden.
 - Turno con deadline (`turn_limit` del campaign, default 120 s): recordatorios a 1/3 y 2/3, expiración = turno perdido. Turnos de monstruo resuelven solos.
-- Blancos de monstruo por afiliación: `factions` del encounter con `targeting = "prefer"/"avoid"` y `hit_mod` por facción — la pertenencia importa mecánicamente.
+- Blancos de monstruo por afiliación: `factions` del encounter con `targeting = "prefer"/"avoid"` y `hit_mod` por facción — la pertenencia importa mecánicamente. Y **stances condicionales** (`[[...stances]]` con `when` sobre el DSL): la criatura trata según CUALQUIER condición — peso de hitos, un flag, una quest. La regla condicional gana a la tabla de facción; los raids tienen el equivalente (`chance_mod` condicional).
 - Quien entra caminando a una sala en pelea, entra a la pelea (al final de la ronda). Muerte de criatura → loot de oro + `on_death`. Derrota/victoria → `terminal`/`return_to` del capítulo.
 - **Huir**: `ir` en pleno combate es un intento de fuga — solo en tu turno, consume el turno, tirada de sigilo contra la percepción más alta de las criaturas vivas. Éxito = fuera de la sala y del orden; el último en huir disuelve la pelea. `colarse` no sirve para escapar de una melé.
 - Determinista: stream `combat_roll` sembrado y persistido.

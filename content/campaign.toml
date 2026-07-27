@@ -40,6 +40,10 @@ description = "Cerveza tibia y rumores calientes."
 # ---------------------------------------------------------------------
 
 [[npcs]]
+npc = "pregonera"
+location = "plaza"
+
+[[npcs]]
 npc = "tabernero"
 location = "taberna"
 

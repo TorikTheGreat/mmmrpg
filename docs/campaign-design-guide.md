@@ -356,7 +356,93 @@ from seeded, persisted streams — a whole campaign is reproducible from its
 seed. The single exception is secret-channel keys, which use real entropy on
 purpose.
 
-## 11. Checklist for a new campaign
+## 11. Milestones: the braided progression
+
+There are no levels. Progression is **milestones**: flags you declare under
+the convention `hito.<categoría>.<id>`, granted through the ordinary
+vocabulary (`set_flags` from any option, quest or origin), and read in bulk
+by the counting condition `hitos.<categoría>.<n>` — "at least n milestones
+in that category". The world reacts to accumulated *weight*, not to a
+resume: new content deposits milestones into a category and every existing
+reader honors them without being edited.
+
+```toml
+# Granting one (anywhere set_flags works):
+set_flags = ["hito.combate.la_espada_de_la_piedra"]
+
+# Reading weight (anywhere conditions work):
+conditions = ["hitos.combate.3"]      # novice-tier combat content
+conditions = ["hitos.politica.15"]    # veteran-tier political content
+```
+
+**Thresholds are stages, not rankings.** 3-of-20 means "novice" and gates
+novice content; growing a category devalues nothing — it stratifies your
+world so newcomers and veterans find different experiences in the same
+rooms. (It IS tuning: adding many *easy* milestones to a category speeds up
+the early thresholds.)
+
+**The engine's first-times feed it.** When a creature dies, every combatant
+earns `vencio.<criatura>` (silent, participation-credited, unrepeatable).
+Convert firsts into milestones with a *recognition quest* — the quest
+system IS the threshold machine, so train-by-use costs no new mechanics:
+
+```toml
+[quest]
+id = "fama_de_cazador"
+name = "Fama de cazador"
+start_when = ["flag.vencio.goblin"]        # begins with your first kill
+
+[[objectives]]
+id = "tres_bestias"
+description = "Véncelas todas: goblin, bandido, y el Cuervo."
+done_when = ["flag.vencio.goblin", "flag.vencio.bandido", "flag.vencio.cuervo"]
+
+[complete]
+lore = "Ya no te miran como a un aldeano con espada."
+effects = { attack = "+1", max_hp = "+1d4" }         # the "training"
+set_flags = ["hito.combate.fama_de_cazador"]          # the weight
+announce = "Se corre la voz: hay un cazador de verdad en el pueblo."
+```
+
+**Weight becomes treatment** — the reverse braid. Encounters and raids
+accept *conditional stances*: any DSL condition, checked before the faction
+table (first matching rule wins):
+
+```toml
+[[chapters.x.encounters]]
+monster = "bandido"
+location = "camino"
+  [[chapters.x.encounters.stances]]
+  when = ["hitos.politica.5"]
+  targeting = "avoid"        # a common bandit won't touch someone important
+
+[[raids]]
+# ...
+  [[raids.stances]]
+  when = ["hitos.combate.10"]
+  chance_mod = -60           # robbing a famous hunter is bad business
+```
+
+Milestones are unrepeatable by construction (flags are sets), so the system
+is grind-proof: design them as *firsts and feats*, and the pace of play
+stays honest. The loader warns when a `hitos.*` read names a category
+nothing grants.
+
+## 12. The tutorial pattern
+
+`content/npcs/pregonera.toml` + `content/quests/primeros_pasos.toml` are the
+reference tutorial — study them before writing yours. The pattern: a guide
+NPC teaches commands *inside the fiction* (every `lore` line is a lesson),
+and a quest turns the lessons into verifiable objectives. The design trick:
+objectives must be actions that **leave a DSL-readable trace** — a flag your
+dialogue raises, an item bought (`has.*`) — because conditions read state,
+not keystrokes ("used `mirar`" is invisible; "owns the potion" is not).
+Granting the quest in the same option that raises its first objective's flag
+makes the quest advance instantly — that immediate feedback is itself part
+of the tutorial. Finish by paying a mark (`rep.vecino`) that some later
+option reads: no orphan flags, and the tutorial's reward buys something.
+
+## 13. Checklist for a new campaign
 
 1. `campaign.toml`: world rooms (≤3), `character_start`, shop, placements.
 2. At least one origin, or players cannot be born.

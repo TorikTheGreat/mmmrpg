@@ -179,6 +179,32 @@ def test_the_demo_campaign_end_to_end():
     assert any("oculto" in r.text for r in replies if r.kind == "channel")
 
 
+def test_the_tutorial_walks_a_newcomer_through_the_core_loop():
+    """The fourth use of the interaction graph, pure content: Mira's lessons
+    become verifiable quest objectives (each one an action that leaves a
+    DSL-readable trace), and the first objective completes during the very
+    dialogue that granted the quest — instant feedback IS the tutorial."""
+    w = new_world()
+    char = with_char(w, "J1", name="Nova", location="plaza", gold=10)
+    _dm(w, "J1", "hablar pregonera")
+    replies = _dm(w, "J1", "1")                      # "Sí, explícame"
+    assert "primeros_pasos" in char.quests
+    assert any("mirar" in r.text for r in replies)   # the lesson itself
+    _dm(w, "J1", "1")                                # lesson two: moving
+    _dm(w, "J1", "ir tienda")
+    _dm(w, "J1", "comprar pocion")
+    assert char.quests["primeros_pasos"].objective == 2   # has.pocion advanced it
+    _dm(w, "J1", "ir plaza")
+    _dm(w, "J1", "hablar pregonera")
+    replies = _answer(w, "J1", "pregonera", "saludo", "Ya compré")
+    assert char.quests["primeros_pasos"].done
+    assert "rep.vecino" in char.flags
+    # ...and the mark buys something: the vecino-only option now shows.
+    _dm(w, "J1", "hablar pregonera")
+    replies = _answer(w, "J1", "pregonera", "saludo", "¿Algo para un vecino?")
+    assert any("encapuchado" in r.text for r in replies)
+
+
 def _answer(w, node, npc, step_id, prefix):
     """Answer a pending dialogue with the option whose text starts with `prefix`."""
     step = w.npcs[npc].dialogue.steps[step_id]

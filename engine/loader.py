@@ -19,6 +19,7 @@ from .state import roll_effect
 from .model import (
     STATS, Adventure, Campaign, Chapter, CharacterStart, Edge, Encounter, Faction,
     FactionStance, Interaction, InteractionOption, InteractionStep, Location, Monster,
+    RaidRule, StanceRule,
     Npc, NpcPlacement, Origin, Quest, QuestObjective, Raid, RaidStance, SecretChannel,
     Settlement, Shop, ShopItem, World,
 )
@@ -522,7 +523,8 @@ def load_adventure(path, bestiary: dict[str, Monster] | None = None) -> Adventur
             Encounter(monster=_require(e, "monster", f"{cctx} encounter"),
                       location=_require(e, "location", f"{cctx} encounter"),
                       on_death=e.get("on_death", ""),
-                      factions=_stances_from(e, f"{cctx} encounter"))
+                      factions=_stances_from(e, f"{cctx} encounter"),
+                      stances=_stance_rules(e, f"{cctx} encounter"))
             for e in c.get("encounters", [])
         ]
         chapters[cid] = Chapter(
@@ -754,6 +756,24 @@ def _stances_from(raw: dict, ctx: str) -> dict[str, FactionStance]:
     return out
 
 
+def _stance_rules(raw: dict, ctx: str) -> list[StanceRule]:
+    """Conditional stances (`[[...stances]]` with `when` + the stance fields)."""
+    rules = []
+    for i, st in enumerate(raw.get("stances", [])):
+        rctx = f"{ctx} [stances #{i + 1}]"
+        when = _str_list(st, "when", rctx)
+        if not when:
+            raise ContentError(f"{rctx}: needs `when` conditions — an "
+                               f"unconditional stance belongs in [factions]")
+        targeting = st.get("targeting", "")
+        if targeting not in ("", "avoid", "prefer"):
+            raise ContentError(f"{rctx}: targeting must be 'avoid' or 'prefer', "
+                               f"got {targeting!r}")
+        rules.append(StanceRule(when=when, targeting=targeting,
+                                hit_mod=_as_int(st.get("hit_mod", 0), "hit_mod", rctx)))
+    return rules
+
+
 def load_factions(directory) -> dict[str, Faction]:
     """Load every `*.toml` in a factions directory."""
     return _load_dir(directory, lambda f: _keyed(load_faction(f)), "faction")
@@ -788,6 +808,14 @@ def _raids_from(raw: dict, ctx: str) -> list[Raid]:
         stances = {fid: RaidStance(chance_mod=_as_int(st.get("chance_mod", 0),
                                                      "chance_mod", f"{rctx} [factions.{fid}]"))
                    for fid, st in r.get("factions", {}).items()}
+        rules = [RaidRule(when=_str_list(st, "when", f"{rctx} [stances #{i + 1}]"),
+                          chance_mod=_as_int(st.get("chance_mod", 0), "chance_mod",
+                                             f"{rctx} [stances #{i + 1}]"))
+                 for i, st in enumerate(r.get("stances", []))]
+        for i, rule in enumerate(rules):
+            if not rule.when:
+                raise ContentError(f"{rctx} [stances #{i + 1}]: needs `when` — an "
+                                   f"unconditional attitude belongs in [factions]")
         every = _require_int(r, "every", rctx)
         if every <= 0:
             # `every = 0` would fire on every poll tick: an airtime flood and
@@ -798,7 +826,7 @@ def _raids_from(raw: dict, ctx: str) -> list[Raid]:
             locations=_str_list(r, "locations", rctx),
             every=every,
             chance=_as_int(r.get("chance", 50), "chance", rctx),
-            amount=amount, factions=stances,
+            amount=amount, factions=stances, stances=rules,
         ))
     return out
 
@@ -840,9 +868,19 @@ def content_warnings(campaign: Campaign, adventures: dict[str, Adventure],
         for ch in a.chapters.values():
             world_flags.update(ch.set_world_flags)
 
+    #  Milestone categories any content grants (`hito.<categoría>.<id>` flags,
+    #  Marco's braided-progression convention) — so a `hitos.<cat>.<n>` read
+    #  of an empty category is caught like any other never-fires condition.
+    hito_categories = {f.split(".")[1] for f in char_flags
+                       if f.startswith("hito.") and f.count(".") >= 2}
+    #  Flags the ENGINE raises at runtime (no content sets them): the event
+    #  namespaces of §16.4. Reads of these are the system working, not typos.
+    ENGINE_RAISED = ("visto_por.", "vencio.")
+
     def check(where: str, cond: str) -> None:
         verb, _, arg = cond.partition(".")
-        if verb == "flag" and arg not in char_flags:
+        if verb == "flag" and arg not in char_flags \
+                and not arg.startswith(ENGINE_RAISED):
             warnings.append(f"{where}: reads '{cond}' but nothing sets that "
                             f"character flag — it can never fire (typo?)")
         elif verb == "world" and arg not in world_flags:
@@ -857,6 +895,14 @@ def content_warnings(campaign: Campaign, adventures: dict[str, Adventure],
         elif verb == "settlement" and arg not in campaign.settlements:
             warnings.append(f"{where}: reads '{cond}' but no such settlement is "
                             f"declared — it can never fire (typo?)")
+        elif verb == "hitos":
+            category, _, count = arg.rpartition(".")
+            if not category or not count.isdigit():
+                warnings.append(f"{where}: '{cond}' is malformed — the shape is "
+                                f"hitos.<categoría>.<n> (e.g. hitos.combate.3)")
+            elif category not in hito_categories:
+                warnings.append(f"{where}: reads '{cond}' but nothing grants any "
+                                f"'hito.{category}.*' milestone — it can never fire")
 
     for what, inter in interactions:
         for sid, st in inter.steps.items():
@@ -870,6 +916,11 @@ def content_warnings(campaign: Campaign, adventures: dict[str, Adventure],
     for aid, a in adventures.items():
         for c in a.entry:
             check(f"adventure '{aid}' entry", c)
+        for cid, ch in a.chapters.items():
+            for e in ch.encounters:
+                for rule in e.stances:
+                    for c in rule.when:
+                        check(f"adventure '{aid}' [chapters.{cid}] stance", c)
         # Edge `flag.*` conditions read the INSTANCE, whose only setters are
         # this same adventure's engine events (on_death / on_all_down).
         instance_flags = {a.on_all_down} if a.on_all_down else set()
@@ -892,6 +943,11 @@ def content_warnings(campaign: Campaign, adventures: dict[str, Adventure],
                             f"adventure '{aid}' [chapters.{cid}]: edge reads '{c}', but "
                             f"edges only understand flag.* (instance) and world.* — "
                             f"it can never fire")
+    for r in campaign.raids:
+        for rule in r.stances:
+            for c in rule.when:
+                check(f"raid '{r.id}' stance", c)
+
     given: set[str] = set()
     for _, inter in interactions:
         for st in inter.steps.values():

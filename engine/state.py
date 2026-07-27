@@ -457,9 +457,13 @@ class WorldState:
         The DSL: `flag.<name>` reads the character's flags, `has.<item>` their
         inventory, `world.<name>` the world's shared flags, `quest.<id>` whether
         they finished that sidequest, `faction.<id>` their affiliation
-        (`faction.none` = unaffiliated). An unknown verb is false, so content
-        may carry aspirational conditions (`settlement.*` before settlements
-        exist) that simply never fire."""
+        (`faction.none` = unaffiliated), and `hitos.<category>.<n>` whether
+        they hold at least n milestone flags (`hito.<category>.*` — Marco's
+        braided-progression design: content declares milestones freely, and
+        the world reacts to accumulated WEIGHT per category, so thresholds
+        tier content by stage: 3 reads "novice", 20 reads "veteran"). An
+        unknown verb is false, so content may carry aspirational conditions
+        (`settlement.*` before settlements exist) that simply never fire."""
         verb, _, arg = cond.partition(".")
         if verb == "world":
             return arg in self.flags
@@ -479,6 +483,12 @@ class WorldState:
             return char.faction == ("" if arg == "none" else arg)
         if verb == "settlement":
             return arg in self.founded
+        if verb == "hitos":
+            category, _, count = arg.rpartition(".")
+            if not category or not count.isdigit():
+                return False               # malformed reads as unknown: false
+            prefix = f"hito.{category}."
+            return sum(1 for f in char.flags if f.startswith(prefix)) >= int(count)
         return False
 
     def may_enter(self, node: str, adventure_id: str) -> bool:

@@ -264,6 +264,7 @@ def _player_hits_monster(world: WorldState, char: Character, monster: MonsterIns
         attacker=char.name, target=monster.name, damage=char.attack))]
     if not monster.alive:
         _raise_death_flag(inst, monster.id)
+        _grant_first_defeat(world, loc, monster.id)
         replies.append(Reply("channel", loc, vocab.MONSTER_DOWN.format(target=monster.name)))
         if monster.loot_gold:
             char.gold += monster.loot_gold
@@ -272,16 +273,39 @@ def _player_hits_monster(world: WorldState, char: Character, monster: MonsterIns
     return replies
 
 
-def _stance_of(world: WorldState, combat: CombatState, monster_id: str, faction: str):
-    """The placed encounter's stance toward one faction (None = no opinion)."""
-    if not faction:
-        return None
+def _grant_first_defeat(world: WorldState, loc: str, monster_id: str) -> None:
+    """The engine's first-time event for a kill: every combatant in the fight
+    earns `vencio.<creature>` (Marco's call — participation is the credit, no
+    last-hit stealing). Silent, like `visto_por.*`: the flag is the fact;
+    what defeating your first goblin MEANS (a milestone, a recognition quest,
+    nothing) is the content's decision. A set can't be earned twice, so this
+    is grind-proof by construction."""
+    combat = world.combats.get(loc)
+    if combat is None:
+        return
+    for cid in combat.order:
+        char = world.characters.get(cid)
+        if char is not None and char.alive:
+            char.flags.add(f"vencio.{monster_id}")
+
+
+def _stance_of(world: WorldState, combat: CombatState, monster_id: str,
+               char: Character):
+    """The placed encounter's stance toward one character (None = no opinion).
+
+    Conditional rules first — the specific beats the general, so "avoids
+    anyone with political weight" wins over "prefers militia members" — then
+    the faction table as the fallback."""
     inst = world.running.get(combat.adventure)
     if inst is None:
         return None
     for e in inst.chapter().encounters:
-        if e.monster == monster_id:
-            return e.factions.get(faction)
+        if e.monster != monster_id:
+            continue
+        for rule in e.stances:
+            if all(world.condition_met(char, c) for c in rule.when):
+                return rule
+        return e.factions.get(char.faction) if char.faction else None
     return None
 
 
@@ -299,7 +323,7 @@ def _pick_target(world: WorldState, combat: CombatState,
         return None
 
     def rank(char: Character) -> int:
-        stance = _stance_of(world, combat, monster.id, char.faction)
+        stance = _stance_of(world, combat, monster.id, char)
         if stance is None or not stance.targeting:
             return 1
         return 0 if stance.targeting == "prefer" else 2
@@ -314,7 +338,7 @@ def _monster_turn(world: WorldState, combat: CombatState, monster: MonsterInstan
     target = _pick_target(world, combat, monster)
     if target is None:
         return []
-    stance = _stance_of(world, combat, monster.id, target.faction)
+    stance = _stance_of(world, combat, monster.id, target)
     hit_chance = monster.hit_chance + (stance.hit_mod if stance else 0)
     return _monster_strike(world, monster, target, combat.location, hit_chance)
 

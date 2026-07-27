@@ -1,0 +1,56 @@
+# =====================================================================
+#  Tutorial: el cuarto uso del grafo de interacción — CERO código nuevo.
+#
+#  El patrón: la guía enseña los comandos DENTRO de la ficción (cada
+#  `lore` es una lección), y una quest (primeros_pasos) convierte las
+#  lecciones en objetivos verificables por el DSL. El truco de diseño:
+#  los objetivos deben ser acciones que DEJAN ESTADO legible — un flag
+#  girado por el diálogo, un ítem comprado (`has.*`) — porque el DSL no
+#  ve "usó el comando mirar"; ve las huellas que las acciones dejan.
+#
+#  Nota de higiene: sin negación en el DSL, la opción de arranque sigue
+#  visible tras el tutorial. Es deliberado y barato: repetirla no da
+#  nada (la quest no se re-otorga) y sirve de recordatorio de comandos.
+# =====================================================================
+
+[npc]
+id = "pregonera"
+name = "Mira, la pregonera"
+description = "Voz de campana y memoria de archivo. Sabe cómo funciona todo."
+perception = 50
+
+start = "saludo"
+
+[steps.saludo]
+prompt = "«¡Recién llegado! Se te nota en la cara. ¿Te explico cómo se vive aquí?»"
+
+  [[steps.saludo.options]]
+  text = "Sí, explícame"
+  lore = "«mirar: dónde y con quién estás. estado: tu ficha. inventario: tus bolsillos. Lo privado va por mensaje directo; lo público se grita en el canal, con ! delante.»"
+  set_flags = ["tutorial_iniciado"]
+  give_quest = "primeros_pasos"
+  next = "moverse"
+
+  [[steps.saludo.options]]
+  text = "Ya compré la poción"
+  conditions = ["flag.tutorial_iniciado", "has.pocion"]
+  lore = "«¡Esa es la actitud! Última lección: misiones cuando andes perdido, ayuda cuando andes muy perdido. Lo demás se aprende viviendo.»"
+  set_flags = ["tutorial_completo"]
+
+  [[steps.saludo.options]]
+  text = "¿Alguna novedad?"
+  lore = "«Rumores sobran. Certezas, en la taberna — pregúntale a Roque.»"
+
+  #  El lector de rep.vecino: la marca del tutorial COMPRA algo (una pista),
+  #  para que ningún flag quede huérfano — la higiene del loader lo vigila.
+  [[steps.saludo.options]]
+  text = "¿Algo para un vecino?"
+  conditions = ["flag.rep.vecino"]
+  lore = "«Para un vecino, siempre.» Baja la voz: «El encapuchado de la taberna paga bien a quien no pregunta. Tú decides qué clase de vecino ser.»"
+
+[steps.moverse]
+prompt = "«Primera lección: moverse.»"
+
+  [[steps.moverse.options]]
+  text = "Te escucho"
+  lore = "«Cada lugar tiene su canal: estar es escuchar. Escribe ir tienda, y allí comprar pocion. Cuando la tengas, vuelve y cuéntame.»"
