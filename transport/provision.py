@@ -18,7 +18,8 @@ import time
 
 from meshtastic.serial_interface import SerialInterface
 
-PRIMARY_CHANNEL = 0
+from .channels import PRIMARY_CHANNEL
+
 SECONDARY = 2                    # meshtastic Channel.Role.SECONDARY
 
 Plan = list[tuple[int, str, bytes]]      # (slot, channel name, raw PSK)

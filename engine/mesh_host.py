@@ -21,7 +21,7 @@ from pathlib import Path
 
 from transport.channels import (
     ADVENTURE_CHANNELS, DM_CHANNEL, SEND_GAP, SETTLEMENT_SLOTS, WORLD_CHANNELS,
-    allocate,
+    allocate, warn_unallocated,
 )
 from transport.meshtastic_transport import MeshtasticTransport
 from transport.telemetry import Telemetry
@@ -29,8 +29,7 @@ from transport.telemetry import Telemetry
 from . import combat, dispatch, raids, story
 from .errors import ContentError, SaveError
 from .loader import (
-    content_warnings, load_adventures, load_bestiary, load_campaign, load_factions,
-    load_npcs, load_origins, load_quests, validate_content,
+    load_content,
 )
 from .state import WorldState
 from .store import JsonStore, restore, snapshot
@@ -53,6 +52,12 @@ TELEMETRY_ON = os.environ.get("MESH_TELEMETRY") != "0"
 # costs a few MB. Opt out (bench noise, disk-poor nodes) with MESH_TELEMETRY=0.
 
 
+# One live world per process; the cache avoids re-deriving the slot map (and
+# re-printing its warnings) every second at idle. Keyed by id(world) so a
+# restore mid-session can't serve a stale map.
+_MAP_CACHE: dict[int, tuple] = {}
+
+
 def channel_map(world: WorldState) -> dict[str, int]:
     """Map every live room onto its physical slot **by role**.
 
@@ -61,27 +66,25 @@ def channel_map(world: WorldState) -> dict[str, int]:
     pool are left unmapped — `broadcast` would drop their traffic silently, so
     we say so loudly instead.
     """
+    key = _map_key(world)
+    cached = _MAP_CACHE.get(id(world))
+    if cached is not None and cached[0] == key:
+        return dict(cached[1])
     static_rooms = list(world.campaign.world.locations)
     mapping = allocate(static_rooms, WORLD_CHANNELS)
-    _warn_overflow("the world", static_rooms, WORLD_CHANNELS)
+    warn_unallocated("the world", static_rooms, WORLD_CHANNELS)
     # Founded settlements ride their own slot pool, in founding order — never
     # the world pool (they would silently displace static rooms).
     mapping.update(allocate(list(world.founded), SETTLEMENT_SLOTS))
-    _warn_overflow("founded settlements", list(world.founded), SETTLEMENT_SLOTS)
+    warn_unallocated("founded settlements", list(world.founded), SETTLEMENT_SLOTS)
     for inst in world.running.values():
         mapping.update(allocate(inst.locations(), ADVENTURE_CHANNELS))
-        _warn_overflow(f"adventure '{inst.id}'", inst.locations(), ADVENTURE_CHANNELS)
+        warn_unallocated(f"adventure '{inst.id}'", inst.locations(), ADVENTURE_CHANNELS)
     if len(world.running) > 1:
         print(f"WARNING: {len(world.running)} adventures running but only one set of "
               f"adventure channels; they are sharing slots", file=sys.stderr)
+    _MAP_CACHE[id(world)] = (key, dict(mapping))
     return mapping
-
-
-def _warn_overflow(what: str, rooms: list[str], pool: list[int]) -> None:
-    if len(rooms) > len(pool):
-        print(f"WARNING: {what} has {len(rooms)} rooms but only {len(pool)} channels; "
-              f"{rooms[len(pool):]} get none and their traffic will be dropped",
-              file=sys.stderr)
 
 
 def refresh_labels(world: WorldState, channels: dict[str, int]) -> None:
@@ -243,6 +246,14 @@ def transition_aware_send(transport, replies, world, prev_map, on_send=None):
     return new_map
 
 
+def _map_key(world: WorldState) -> tuple:
+    """What the channel map is a pure function of: the founded settlements
+    and each running adventure's active rooms."""
+    return (tuple(world.founded),
+            tuple(sorted((aid, tuple(inst.locations()))
+                         for aid, inst in world.running.items())))
+
+
 def _emit(transport, replies, on_send) -> None:
     dispatch.send(transport, replies)
     if on_send:
@@ -263,30 +274,24 @@ def main(argv: list[str] | None = None) -> int:
     campaign_path, port = Path(argv[0]), argv[1]
     content = campaign_path.parent
     try:
-        campaign = load_campaign(campaign_path)
-        origins = load_origins(content / "origins")
-        bestiary = load_bestiary(content / "bestiary")
-        adventures = load_adventures(content / "adventures", bestiary)
-        npcs = load_npcs(content / "npcs")
-        quests = load_quests(content / "quests")
-        factions = load_factions(content / "factions")
-        validate_content(campaign, adventures, npcs, origins, quests, factions)
+        content_bundle = load_content(campaign_path)
     except ContentError as e:
         print(f"content error: {e}")
         return 1
-    for warning in content_warnings(campaign, adventures, npcs, origins, quests, factions):
+    campaign, origins = content_bundle.campaign, content_bundle.origins
+    for warning in content_bundle.warnings():
         print(f"WARNING: {warning}", file=sys.stderr)
 
     store = JsonStore(SAVES_DIR / f"{campaign.id}.json")
     saved = store.load()
     try:
         if saved is not None:
-            world = restore(saved, campaign, origins, adventures, bestiary, npcs, quests, factions)
+            world = restore(saved, campaign, origins, **content_bundle.world_kwargs())
             print(f"restored save {store.path.name}: {len(world.characters)} characters, "
                   f"{len(world.running)} adventures running")
         else:
-            world = WorldState.new(campaign, origins, adventures=adventures, bestiary=bestiary,
-                                   npcs=npcs, quests=quests, factions=factions, world_seed=0)
+            world = WorldState.new(campaign, origins, **content_bundle.world_kwargs(),
+                                   world_seed=0)
     except SaveError as e:
         print(f"save error: {e}\n(fix or remove {store.path} and relaunch)")
         return 1
@@ -353,8 +358,13 @@ def main(argv: list[str] | None = None) -> int:
                     store.save(snapshot(world))
                     time.sleep(REPLY_DELAY)   # let the sender's radio free up before we answer
                 send_and_track(replies)
-            timed = (combat.tick(world, now) + raids.tick(world, now)
-                     + dispatch.aftermath(world))   # expiry/raids/defeat/quests
+            timed = combat.tick(world, now) + raids.tick(world, now)
+            if timed:
+                # Only the two ticks mutate state between messages, and every
+                # message path already settles its own aftermath — so on a
+                # quiet second there is nothing for the story/quest sweep to
+                # find, and the SBC skips it instead of re-proving it.
+                timed += dispatch.aftermath(world)   # expiry/raids/defeat/quests
             if timed:
                 store.save(snapshot(world))
             send_and_track(timed)

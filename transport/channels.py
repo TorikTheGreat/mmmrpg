@@ -25,6 +25,17 @@ WILDCARD_CHANNEL = 7            # the DM's slot for a game-present secret channe
 ENTRY_CHANNEL = WORLD_CHANNELS[0]
 
 
+def warn_unallocated(what: str, rooms, pool: list[int], *, out=None) -> None:
+    """`allocate` drops rooms past the pool; say so instead of shipping a
+    node that is silently deaf in those rooms."""
+    import sys
+    rooms = list(rooms)
+    if len(rooms) > len(pool):
+        print(f"WARNING: {what} has {len(rooms)} rooms but only {len(pool)} channels; "
+              f"{rooms[len(pool):]} get none and their traffic will be dropped",
+              file=out or sys.stderr)
+
+
 def allocate(locations, slots: list[int]) -> dict[str, int]:
     """Map locations onto a pool of physical slots, in order.
 

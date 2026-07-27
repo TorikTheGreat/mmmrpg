@@ -33,10 +33,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from engine import combat, dispatch, raids                                     # noqa: E402
-from engine.loader import (                                                    # noqa: E402
-    load_adventures, load_bestiary, load_campaign, load_factions, load_npcs,
-    load_origins, load_quests,
-)
+from engine.loader import load_content                                         # noqa: E402
 from engine.mesh_host import channel_map, refresh_labels, transition_aware_send  # noqa: E402
 from engine.state import WorldState                                            # noqa: E402
 from transport.channels import (                                               # noqa: E402
@@ -63,15 +60,8 @@ def log(msg: str) -> None:
 
 def main() -> int:
     log("=== RF playtest (demo campaign, full loop) starting ===")
-    campaign = load_campaign(CONTENT / "campaign.toml")
-    origins = load_origins(CONTENT / "origins")
-    bestiary = load_bestiary(CONTENT / "bestiary")
-    adventures = load_adventures(CONTENT / "adventures", bestiary)
-    npcs = load_npcs(CONTENT / "npcs")
-    quests = load_quests(CONTENT / "quests")
-    factions = load_factions(CONTENT / "factions")
-    world = WorldState.new(campaign, origins, adventures=adventures, bestiary=bestiary,
-                           npcs=npcs, quests=quests, factions=factions, world_seed=0)
+    c = load_content(CONTENT / "campaign.toml")
+    world = WorldState.new(c.campaign, c.origins, **c.world_kwargs(), world_seed=0)
     raids.rearm(world, time.monotonic())
     world.campaign.turn_limit = TURN_LIMIT
 

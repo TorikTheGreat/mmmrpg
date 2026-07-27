@@ -24,7 +24,6 @@ its adventure).
 
 from __future__ import annotations
 
-import random
 
 from . import vocab_es as vocab
 from .model import Raid
@@ -58,7 +57,7 @@ def tick(world: WorldState, now: float) -> list[Reply]:
 
 def _interval(world: WorldState, raid: Raid) -> float:
     """Seconds until the next pass: the mean ± half, from the seeded stream."""
-    return raid.every * (0.5 + world_rng(world).random())
+    return raid.every * (0.5 + world.raid_rng().random())
 
 
 def _pass_through(world: WorldState, raid: Raid) -> list[Reply]:
@@ -69,18 +68,19 @@ def _pass_through(world: WorldState, raid: Raid) -> list[Reply]:
         return [(n, c) for n, c in world.characters.items()
                 if c.location == loc and not c.adventure and c.alive]
 
-    rooms = [loc for loc in raid.locations if robbable(loc)]
+    candidates = {loc: robbable(loc) for loc in raid.locations}
+    rooms = [loc for loc, present in candidates.items() if present]
     if not rooms:
         return []                             # nobody anywhere on its route: no airtime
-    room = rooms[world_rng(world).randrange(len(rooms))]
+    room = rooms[world.raid_rng().randrange(len(rooms))]
 
     replies = [Reply("channel", room, raid.description)]
-    for node, char in robbable(room):
+    for node, char in candidates[room]:
         stance = raid.factions.get(char.faction) if char.faction else None
         chance = raid.chance + (stance.chance_mod if stance else 0)
-        if world_rng(world).randint(1, 100) > chance:
+        if world.raid_rng().randint(1, 100) > chance:
             continue
-        taken = min(char.gold, abs(roll_effect(raid.amount, world_rng(world))))
+        taken = min(char.gold, abs(roll_effect(raid.amount, world.raid_rng())))
         if taken <= 0:
             continue
         char.gold -= taken
@@ -89,8 +89,4 @@ def _pass_through(world: WorldState, raid: Raid) -> list[Reply]:
     return replies
 
 
-def world_rng(world: WorldState) -> random.Random:
-    """One draw's worth of seeded randomness from the raid stream."""
-    rng = random.Random(f"{world.world_seed}:raid:{world.raid_counter}")
-    world.raid_counter += 1
-    return rng
+

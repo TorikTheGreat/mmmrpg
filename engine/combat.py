@@ -44,7 +44,7 @@ def player_attack(world: WorldState, node: str, char: Character, cmd, now: float
     was_hidden = char.sneaking
     revealed = stealth.reveal(world, node, char)
 
-    inst = _instance_of(world, char)
+    inst = world.instance_for(char)
     monster = _monsters_in(inst, loc).get(cmd.args[0])
     if monster is None or not monster.alive:
         # Now visible, they stand in the fight like anyone else who is — a
@@ -135,10 +135,7 @@ def rearm(world: WorldState, now: float) -> list[Reply]:
 
 # --- combat lifecycle --------------------------------------------------
 
-def _instance_of(world: WorldState, char: Character):
-    """The adventure a character is inside — the only safe way to resolve their
-    room, since room ids are local to each bundle."""
-    return world.running.get(char.adventure) if char.adventure else None
+
 
 
 def _monsters_in(inst, loc: str) -> dict[str, MonsterInstance]:
@@ -374,7 +371,7 @@ def pounce(world: WorldState, node: str, char: Character, monster_id: str,
     pouncer takes its free surprise strike, symmetric with the hidden
     player's opening blow. Stances don't shift the strike: a pounce is
     reflex, not faction politics."""
-    inst = _instance_of(world, char)
+    inst = world.instance_for(char)
     monster = inst.monsters.get(monster_id) if inst else None
     if monster is None or not monster.alive:
         return []

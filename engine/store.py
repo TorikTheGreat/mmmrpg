@@ -387,14 +387,7 @@ def _restore_pending(node: str, raw: dict,
             # a corrupt save turns their "1" into an IndexError that kills the
             # node — and again on every relaunch. Empty `shown` is just as bad:
             # an unanswerable prompt with no escape (creation keeps every DM).
-            count = len(origin.graph.steps[p.step].options)
-            if not p.shown:
-                raise SaveError(f"{ctx}: stage 'step' with no shown options — "
-                                f"the player could never answer")
-            for i in p.shown:
-                if not 0 <= i < count:
-                    raise SaveError(f"{ctx}: shown option index {i} is outside the "
-                                    f"step's {count} options")
+            _check_shown(p.shown, len(origin.graph.steps[p.step].options), ctx)
     known_items = world.campaign.item_ids()
     for item in p.items:
         if item not in known_items:
@@ -434,14 +427,18 @@ def _restore_dialogue(node: str, kind: str, raw: dict, world: WorldState) -> Pen
         graph = adventure.prologue
     if p.step not in graph.steps:
         raise SaveError(f"{ctx}: step '{p.step}' is not in the dialogue of '{p.source}'")
-    if not p.shown:
+    _check_shown(p.shown, len(graph.steps[p.step].options), ctx)
+    return p
+
+
+def _check_shown(shown: list, count: int, ctx: str) -> None:
+    """A pending flow's shown-option indices must be answerable and in range."""
+    if not shown:
         raise SaveError(f"{ctx}: no shown options — the player could never answer")
-    count = len(graph.steps[p.step].options)
-    for i in p.shown:
+    for i in shown:
         if not 0 <= i < count:
             raise SaveError(f"{ctx}: shown option index {i} is outside the step's "
                             f"{count} options")
-    return p
 
 
 def _restore_instance(aid: str, raw: dict, world: WorldState) -> AdventureInstance:

@@ -11,10 +11,7 @@ import sys
 from pathlib import Path
 
 from .errors import ContentError
-from .loader import (
-    content_warnings, load_adventures, load_bestiary, load_campaign, load_factions,
-    load_npcs, load_origins, load_quests, validate_content,
-)
+from .loader import load_content
 from .model import Adventure, Campaign, Monster, Npc, Origin
 
 
@@ -29,20 +26,14 @@ def main(argv: list[str] | None = None) -> int:
     campaign_path = Path(argv[0])
     content = campaign_path.parent
     try:
-        campaign = load_campaign(campaign_path)
-        origins = load_origins(content / "origins")
-        bestiary = load_bestiary(content / "bestiary")
-        adventures = load_adventures(content / "adventures", bestiary)
-        npcs = load_npcs(content / "npcs")
-        quests = load_quests(content / "quests")
-        factions = load_factions(content / "factions")
-        validate_content(campaign, adventures, npcs, origins, quests, factions)
+        c = load_content(campaign_path)
     except ContentError as e:
         print(f"content error: {e}")
         return 1
 
-    _print_summary(campaign, origins, bestiary, adventures, npcs, quests, factions)
-    for w in content_warnings(campaign, adventures, npcs, origins, quests, factions):
+    _print_summary(c.campaign, c.origins, c.bestiary, c.adventures, c.npcs,
+                   c.quests, c.factions)
+    for w in c.warnings():
         print(f"\nWARNING: {w}", end="")
     print()
     return 0

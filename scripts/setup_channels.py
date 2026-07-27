@@ -35,19 +35,11 @@ from engine.errors import ContentError                                    # noqa
 from engine.loader import load_adventures, load_bestiary, load_campaign    # noqa: E402
 from transport.provision import provision                                 # noqa: E402
 from transport.channels import (                                          # noqa: E402
-    ADVENTURE_CHANNELS, WORLD_CHANNELS, allocate, readable_psk,
+    ADVENTURE_CHANNELS, WORLD_CHANNELS, allocate, readable_psk, warn_unallocated,
 )
 
 CONTENT = ROOT / "content"
 SECONDARY = channel_pb2.Channel.Role.SECONDARY
-
-
-def _warn_dropped(what: str, rooms: list[str], pool: list[int]) -> None:
-    """`allocate` drops rooms past the pool; say so instead of shipping a radio
-    that is silently deaf in those rooms."""
-    if len(rooms) > len(pool):
-        print(f"  WARNING: {what} has {len(rooms)} rooms but only {len(pool)} slots; "
-              f"{rooms[len(pool):]} will have no channel")
 
 
 # Channel names OUR earlier provisioning wrote to these radios (PoC era and
@@ -76,7 +68,7 @@ def planned_channels(adventure_id: str | None = None) -> list[tuple[int, str, by
     """The (slot, name, psk) the radio should hold, straight from the content."""
     campaign = load_campaign(CONTENT / "campaign.toml")
     world_key = base64.b64decode(readable_psk(campaign.key_phrase))
-    _warn_dropped("the world", campaign.world.locations, WORLD_CHANNELS)
+    warn_unallocated("the world", campaign.world.locations, WORLD_CHANNELS)
     plan = [(slot, room, world_key)
             for room, slot in allocate(campaign.world.locations, WORLD_CHANNELS).items()]
 
@@ -89,7 +81,7 @@ def planned_channels(adventure_id: str | None = None) -> list[tuple[int, str, by
         adventure = adventures[adventure_id]
         key = base64.b64decode(readable_psk(adventure.key_phrase))
         rooms = adventure.chapters[adventure.start_chapter].locations
-        _warn_dropped(f"adventure '{adventure_id}'", rooms, ADVENTURE_CHANNELS)
+        warn_unallocated(f"adventure '{adventure_id}'", rooms, ADVENTURE_CHANNELS)
         plan += [(slot, room, key)
                  for room, slot in allocate(rooms, ADVENTURE_CHANNELS).items()]
     return plan

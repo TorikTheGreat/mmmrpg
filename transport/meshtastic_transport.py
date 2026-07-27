@@ -31,8 +31,7 @@ from meshtastic.serial_interface import SerialInterface
 from pubsub import pub
 
 from .base import Message, Transport
-
-PRIMARY_CHANNEL = 0        # LongFast / default — NEVER used for game broadcasts
+from .channels import PRIMARY_CHANNEL   # LongFast — NEVER used for game broadcasts
 BROADCAST_NUM = 0xFFFFFFFF  # Meshtastic broadcast address (a packet "to" everyone)
 
 MAX_TEXT_BYTES = 180

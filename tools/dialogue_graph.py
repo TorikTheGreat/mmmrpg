@@ -69,7 +69,7 @@ def _markers(opt: InteractionOption) -> list[str]:
     return out
 
 
-def mermaid(inter: Interaction, graph_id: str) -> str:
+def mermaid(inter: Interaction) -> str:
     """One interaction as a Mermaid flowchart (top-down)."""
     lines = ["```mermaid", "flowchart TD"]
     for sid, step in inter.steps.items():
@@ -138,7 +138,7 @@ def render(paths: list[Path]) -> str:
     for path in paths:
         for title, inter in _sections(path):
             found += 1
-            chunks += [f"## {title}", f"*{path}*", "", mermaid(inter, title), ""]
+            chunks += [f"## {title}", f"*{path}*", "", mermaid(inter), ""]
     if not found:
         raise ContentError("no interactions found (expected [npc]/[origin]/[adventure] files)")
     return "\n".join(chunks)

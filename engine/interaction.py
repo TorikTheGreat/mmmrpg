@@ -23,7 +23,7 @@ you are.
 
 from __future__ import annotations
 
-from . import combat, quests, render, secret_channels, settlements
+from . import combat, quests, render, secret_channels, settlements, stealth
 from . import vocab_es as vocab
 from .model import Interaction, InteractionOption, InteractionStep
 from .render import format_effects
@@ -89,7 +89,7 @@ def _door_refusal(world: WorldState, node: str, char: Character,
     Mirrors `admit`'s own refusals so a player is told *before* anything is
     granted or walked, and mid-adventure members can't be led into another
     adventure (membership is exclusive)."""
-    if any(f.startswith("atrapado.") for f in char.flags):
+    if stealth.is_trapped(char):
         return [Reply("dm", node, vocab.CANT_MOVE_TRAPPED)]   # a door is movement too
     fight = world.combats.get(char.location)
     if fight is not None and node in fight.order:

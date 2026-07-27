@@ -6,10 +6,7 @@ adventures), so a change to the layout touches one file instead of ten.
 
 from pathlib import Path
 
-from engine.loader import (
-    load_adventures, load_bestiary, load_campaign, load_factions, load_npcs,
-    load_origins, load_quests, validate_content,
-)
+from engine.loader import load_content, load_origins
 from engine.state import WorldState, new_character
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -21,22 +18,14 @@ HOOK_FLAG = "vio_el_robo"          # the flag this adventure's entry condition r
 
 def load_all():
     """The campaign, its adventures, the bestiary they place from, NPCs, quests."""
-    campaign = load_campaign(CAMPAIGN)
-    bestiary = load_bestiary(CONTENT / "bestiary")
-    adventures = load_adventures(CONTENT / "adventures", bestiary)
-    npcs = load_npcs(CONTENT / "npcs")
-    quests = load_quests(CONTENT / "quests")
-    factions = load_factions(CONTENT / "factions")
-    validate_content(campaign, adventures, npcs, load_origins(CONTENT / "origins"),
-                     quests, factions)
-    return campaign, adventures, bestiary, npcs, quests, factions
+    c = load_content(CAMPAIGN)
+    return c.campaign, c.adventures, c.bestiary, c.npcs, c.quests, c.factions
 
 
 def new_world(*, with_origins: bool = False, **kw) -> WorldState:
-    campaign, adventures, bestiary, npcs, quests, factions = load_all()
-    origins = load_origins(CONTENT / "origins") if with_origins else {}
-    return WorldState.new(campaign, origins, adventures=adventures, bestiary=bestiary,
-                          npcs=npcs, quests=quests, factions=factions, **kw)
+    c = load_content(CAMPAIGN)
+    origins = c.origins if with_origins else {}
+    return WorldState.new(c.campaign, origins, **c.world_kwargs(), **kw)
 
 
 def with_char(world: WorldState, node: str = "J1", *, name: str = "Grognak",

@@ -32,14 +32,12 @@ def _rooms(adventure_id: str | None = None) -> dict[str, int]:
     """
     from pathlib import Path
 
-    from engine.loader import load_adventures, load_bestiary, load_campaign
+    from engine.loader import load_content
 
-    content = Path(__file__).resolve().parent.parent / "content"
-    campaign = load_campaign(content / "campaign.toml")
-    rooms = allocate(campaign.world.locations, WORLD_CHANNELS)
+    c = load_content(Path(__file__).resolve().parent.parent / "content" / "campaign.toml")
+    rooms = allocate(c.campaign.world.locations, WORLD_CHANNELS)
     if adventure_id:
-        bestiary = load_bestiary(content / "bestiary")
-        adventure = load_adventures(content / "adventures", bestiary)[adventure_id]
+        adventure = c.adventures[adventure_id]
         start = adventure.chapters[adventure.start_chapter].locations
         rooms.update(allocate(start, ADVENTURE_CHANNELS))
     return rooms

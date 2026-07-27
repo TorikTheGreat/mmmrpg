@@ -123,17 +123,10 @@ def _dispatch(world: WorldState, msg: Message, cmd: Command, now: float) -> list
     if msg.kind == "channel" and char.location != msg.channel:
         return []
 
-    if cmd.verb == commands.ATTACK:
-        return combat.player_attack(world, node, char, cmd, now)
-    if cmd.verb == commands.SNEAK:
-        return _handle_sneak(world, node, char, cmd, now)   # a pounce needs the clock
-    if cmd.verb == commands.MOVE:
-        return _handle_move(world, node, char, cmd, now)    # a flee attempt, too
-
     handler = _HANDLERS.get(cmd.verb)
     if handler is None:
         return [_reply_to_sender(msg, vocab.NOT_IMPLEMENTED.format(verb=cmd.keyword))]
-    return handler(world, node, char, cmd)
+    return handler(world, node, char, cmd, now)
 
 
 def _handle_create(world: WorldState, msg: Message, cmd: Command, char) -> list[Reply]:
@@ -184,34 +177,41 @@ def _handle_help(world: WorldState, msg: Message, cmd: Command, char) -> list[Re
 
 # --- command handlers --------------------------------------------------
 
-def _handle_status(world: WorldState, node: str, char: Character, cmd: Command) -> list[Reply]:
+def _handle_status(world: WorldState, node: str, char: Character, cmd: Command,
+                   now: float) -> list[Reply]:
     return [Reply("dm", node, render.status_line(world, char))]
 
 
-def _handle_look(world: WorldState, node: str, char: Character, cmd: Command) -> list[Reply]:
+def _handle_look(world: WorldState, node: str, char: Character, cmd: Command,
+                 now: float) -> list[Reply]:
     return [Reply("dm", node, render.look_text(world, node, char))]
 
 
-def _handle_inventory(world: WorldState, node: str, char: Character, cmd: Command) -> list[Reply]:
+def _handle_inventory(world: WorldState, node: str, char: Character, cmd: Command,
+                      now: float) -> list[Reply]:
     if not char.inventory:
         return [Reply("dm", node, vocab.INVENTORY_EMPTY)]
     names = ", ".join(render.item_names(world, char.inventory))
     return [Reply("dm", node, vocab.INVENTORY.format(items=names))]
 
 
-def _handle_talk(world: WorldState, node: str, char: Character, cmd: Command) -> list[Reply]:
+def _handle_talk(world: WorldState, node: str, char: Character, cmd: Command,
+                 now: float) -> list[Reply]:
     return interaction.start_talk(world, node, char, cmd.args[0])
 
 
-def _handle_quests(world: WorldState, node: str, char: Character, cmd: Command) -> list[Reply]:
+def _handle_quests(world: WorldState, node: str, char: Character, cmd: Command,
+                   now: float) -> list[Reply]:
     return [Reply("dm", node, quests.status_lines(world, char))]
 
 
-def _handle_channels(world: WorldState, node: str, char: Character, cmd: Command) -> list[Reply]:
+def _handle_channels(world: WorldState, node: str, char: Character, cmd: Command,
+                     now: float) -> list[Reply]:
     return [Reply("dm", node, secret_channels.held_lines(world, node))]
 
 
-def _handle_buy(world: WorldState, node: str, char: Character, cmd: Command) -> list[Reply]:
+def _handle_buy(world: WorldState, node: str, char: Character, cmd: Command,
+                now: float) -> list[Reply]:
     shop = world.campaign.shop
     if shop is None or char.location != shop.location:
         return [Reply("dm", node, vocab.BUY_NO_SHOP_HERE)]
@@ -238,7 +238,7 @@ def _move_gate(world: WorldState, node: str, char: Character, cmd: Command):
     character blocks ALL movement until the content clears it (a cell, a
     hunter's net, a paralysis — the engine doesn't know which; the flag is
     the cage and `clear_flags` is the key)."""
-    if any(f.startswith("atrapado.") for f in char.flags):
+    if stealth.is_trapped(char):
         return None, [Reply("dm", node, vocab.CANT_MOVE_TRAPPED)]
     dest = cmd.args[0] if cmd.args else ""
     active = world.locations_for(char)
@@ -319,9 +319,16 @@ def _handle_sneak(world: WorldState, node: str, char: Character, cmd: Command,
     return replies
 
 
-Handler = Callable[[WorldState, str, Character, Command], list[Reply]]
+# Every handler takes the clock, because the table is THE routing: the
+# clock-aware verbs (attack starts turn deadlines, move can be a flee
+# attempt, sneak can end in a pounce) must not need a side channel, and the
+# rest simply ignore `now`.
+Handler = Callable[[WorldState, str, Character, Command, float], list[Reply]]
 
 _HANDLERS: dict[str, Handler] = {
+    commands.ATTACK: combat.player_attack,
+    commands.MOVE: _handle_move,
+    commands.SNEAK: _handle_sneak,
     commands.STATUS: _handle_status,
     commands.LOOK: _handle_look,
     commands.INVENTORY: _handle_inventory,

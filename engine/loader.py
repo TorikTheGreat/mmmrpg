@@ -7,12 +7,15 @@ graph, existing ids, well-formed effects.
 
 from __future__ import annotations
 
+import random
 import re
 import tomllib
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 from .errors import ContentError
+from .state import roll_effect
 from .model import (
     STATS, Adventure, Campaign, Chapter, CharacterStart, Edge, Encounter, Faction,
     FactionStance, Interaction, InteractionOption, InteractionStep, Location, Monster,
@@ -26,8 +29,82 @@ from .model import (
 # names, so they are held to the same cap.
 MAX_CHANNEL_NAME_BYTES = 11
 
-# Effect grammar: "<sign><value>", value is an integer or an NdM die.
-_EFFECT_RE = re.compile(r"^[+-]?(\d+|\d*d\d+)$")
+@dataclass
+class Content:
+    """Everything a campaign directory loads to — the one boot artifact.
+
+    `world_kwargs` feeds `WorldState.new(campaign, origins, **world_kwargs)`
+    and `store.restore(...)` alike, so adding a content type (the planned
+    item registry) touches this class and its loader call, not every entry
+    point in the repo."""
+    campaign: Campaign
+    origins: dict[str, Origin]
+    adventures: dict[str, Adventure]
+    bestiary: dict[str, Monster]
+    npcs: dict[str, Npc]
+    quests: dict[str, Quest]
+    factions: dict[str, Faction]
+
+    def world_kwargs(self) -> dict:
+        return {"adventures": self.adventures, "bestiary": self.bestiary,
+                "npcs": self.npcs, "quests": self.quests, "factions": self.factions}
+
+    def warnings(self) -> list[str]:
+        return content_warnings(self.campaign, self.adventures, self.npcs,
+                                self.origins, self.quests, self.factions)
+
+
+def load_content(campaign_path, *, validate: bool = True) -> Content:
+    """Load a whole campaign directory (the file plus its sibling folders).
+
+    THE boot sequence — every entry point (host, sim, scripts, tests) calls
+    this instead of hand-assembling the seven loaders, so none can drift."""
+    campaign_path = Path(campaign_path)
+    content = campaign_path.parent
+    campaign = load_campaign(campaign_path)
+    bestiary = load_bestiary(content / "bestiary")
+    adventures = load_adventures(content / "adventures", bestiary)
+    origins = load_origins(content / "origins")
+    npcs = load_npcs(content / "npcs")
+    quests = load_quests(content / "quests")
+    factions = load_factions(content / "factions")
+    if validate:
+        validate_content(campaign, adventures, npcs, origins, quests, factions)
+    return Content(campaign=campaign, origins=origins, adventures=adventures,
+                   bestiary=bestiary, npcs=npcs, quests=quests, factions=factions)
+
+
+def _all_interactions(npcs, origins, adventures) -> list:
+    """Every interaction graph the content declares, labeled for messages —
+    the one list validation and hygiene both walk (a new interaction source,
+    e.g. the planned tutorial, is added here once)."""
+    out = [(f"npc '{nid}'", n.dialogue) for nid, n in npcs.items()]
+    out += [(f"origin '{oid}'", o.graph) for oid, o in origins.items()]
+    out += [(f"adventure '{aid}' prologue", a.prologue)
+            for aid, a in adventures.items() if a.prologue]
+    return out
+
+
+def _valid_expr(expr: str) -> bool:
+    """Whether the real parser accepts one effect/dice expression."""
+    try:
+        roll_effect(expr, random.Random(0))
+        return True
+    except (ValueError, AttributeError):
+        return False
+
+
+def _check_effects(effects: dict, ctx: str) -> None:
+    """Validate an effect block by asking the REAL parser (state.roll_effect)
+    — one grammar, one implementation, no validator/runtime drift. The store
+    already validates the same way ("the real parser is the validator")."""
+    for stat, e in effects.items():
+        if stat not in STATS:
+            raise ContentError(f"{ctx}: effect on unknown stat '{stat}' "
+                               f"(valid: {list(STATS)})")
+        if not _valid_expr(str(e)):
+            raise ContentError(f"{ctx}: malformed effect '{stat}={e}' "
+                               f"(use +2, -1, +1d4)")
 
 
 # --- helpers -----------------------------------------------------------
@@ -229,15 +306,7 @@ def _validate_interaction(inter: Interaction, ctx: str) -> None:
                 raise ContentError(
                     f"{ctx} [steps.{sid}]: option has `at` without `enter` — "
                     f"`at` chooses the room of the adventure being entered")
-            for stat, e in opt.effects.items():
-                if stat not in STATS:
-                    raise ContentError(
-                        f"{ctx} [steps.{sid}]: effect on unknown stat '{stat}' "
-                        f"(valid: {list(STATS)})")
-                if not _EFFECT_RE.match(str(e)):
-                    raise ContentError(
-                        f"{ctx} [steps.{sid}]: malformed effect '{stat}={e}' "
-                        f"(use +2, -1, +1d4)")
+            _check_effects(opt.effects, f"{ctx} [steps.{sid}]")
 
     reachable = _reachable(
         inter.start, lambda n: [o.next for o in inter.steps[n].options if o.next])
@@ -586,10 +655,8 @@ def validate_content(campaign: Campaign, adventures: dict[str, Adventure],
                 raise ContentError(f"raid '{r.id}': has a stance for unknown "
                                    f"faction '{fid}'")
 
-    interactions = [(f"npc '{nid}'", n.dialogue) for nid, n in npcs.items()]
-    interactions += [(f"origin '{oid}'", o.graph) for oid, o in (origins or {}).items()]
-    interactions += [(f"adventure '{aid}' prologue", a.prologue)
-                     for aid, a in adventures.items() if a.prologue]
+    keyed = set(campaign.secret_channels) | set(campaign.settlements)
+    interactions = _all_interactions(npcs, origins or {}, adventures)
     for what, inter in interactions:
         _validate_endings(what, inter, campaign, adventures)
         for sid, st in inter.steps.items():
@@ -602,7 +669,6 @@ def validate_content(campaign: Campaign, adventures: dict[str, Adventure],
                     raise ContentError(
                         f"{what} [steps.{sid}]: joins unknown faction "
                         f"'{opt.join_faction}' (available: {sorted(factions)})")
-                keyed = set(campaign.secret_channels) | set(campaign.settlements)
                 for ch_ref in (opt.give_channel, opt.rotate_channel):
                     if ch_ref and ch_ref not in keyed:
                         raise ContentError(
@@ -717,7 +783,7 @@ def _raids_from(raw: dict, ctx: str) -> list[Raid]:
             raise ContentError(f"{ctx}: duplicate raid id '{rid}'")
         seen.add(rid)
         amount = str(r.get("amount", "1d6"))
-        if not _EFFECT_RE.match(amount):
+        if not _valid_expr(amount):
             raise ContentError(f"{rctx}: malformed amount '{amount}' (use 3, 1d6, 2d4)")
         stances = {fid: RaidStance(chance_mod=_as_int(st.get("chance_mod", 0),
                                                      "chance_mod", f"{rctx} [factions.{fid}]"))
@@ -756,10 +822,7 @@ def content_warnings(campaign: Campaign, adventures: dict[str, Adventure],
     """
     npcs, origins, quests = npcs or {}, origins or {}, quests or {}
     factions = factions or {}
-    interactions = [(f"npc '{nid}'", n.dialogue) for nid, n in npcs.items()]
-    interactions += [(f"origin '{oid}'", o.graph) for oid, o in origins.items()]
-    interactions += [(f"adventure '{aid}' prologue", a.prologue)
-                     for aid, a in adventures.items() if a.prologue]
+    interactions = _all_interactions(npcs, origins, adventures)
     warnings = _length_warnings(campaign, interactions, quests)
 
     # Every flag content can raise, by scope.
@@ -975,13 +1038,7 @@ def load_quest(path) -> Quest:
         complete_found_settlement=comp.get("found_settlement", ""),
         complete_announce=comp.get("announce", ""),
     )
-    for stat, e in quest.complete_effects.items():
-        if stat not in STATS:
-            raise ContentError(f"{ctx} [complete]: effect on unknown stat '{stat}' "
-                               f"(valid: {list(STATS)})")
-        if not _EFFECT_RE.match(str(e)):
-            raise ContentError(f"{ctx} [complete]: malformed effect '{stat}={e}' "
-                               f"(use +2, -1, +1d4)")
+    _check_effects(quest.complete_effects, f"{ctx} [complete]")
     return quest
 
 

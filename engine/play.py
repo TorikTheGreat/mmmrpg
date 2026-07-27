@@ -18,10 +18,7 @@ from transport.sim import SimTransport, format_incoming, format_outgoing, parse_
 
 from . import combat, dispatch, raids, story
 from .errors import ContentError
-from .loader import (
-    load_adventures, load_bestiary, load_campaign, load_factions, load_npcs,
-    load_origins, load_quests, validate_content,
-)
+from .loader import load_content
 from .state import WorldState
 
 _BANNER = (
@@ -41,20 +38,11 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     path = Path(argv[0])
     try:
-        campaign = load_campaign(path)
-        bestiary = load_bestiary(path.parent / "bestiary")
-        adventures = load_adventures(path.parent / "adventures", bestiary)
-        origins = load_origins(path.parent / "origins")
-        npcs = load_npcs(path.parent / "npcs")
-        quests = load_quests(path.parent / "quests")
-        factions = load_factions(path.parent / "factions")
-        validate_content(campaign, adventures, npcs, origins, quests, factions)
+        c = load_content(path)
     except ContentError as e:
         print(f"content error: {e}")
         return 1
-    _repl(WorldState.new(campaign, origins, adventures=adventures, bestiary=bestiary,
-                         npcs=npcs, quests=quests, factions=factions),
-          SimTransport())
+    _repl(WorldState.new(c.campaign, c.origins, **c.world_kwargs()), SimTransport())
     return 0
 
 

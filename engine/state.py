@@ -156,16 +156,10 @@ def apply_rolled(character: Character, rolled: dict[str, int]) -> None:
 
 
 def apply_effects(character: Character, effects: dict[str, str], rng: random.Random) -> None:
-    """Apply stat effects to `character`, rolling any dice with `rng`.
-
-    Effects are applied in sorted stat order so that reordering the keys in
-    a content file never changes the outcome for a given seed. Raises
-    ValueError on an unknown stat.
-    """
-    for stat in sorted(effects):
-        if stat not in STATS:
-            raise ValueError(f"unknown stat: {stat}")
-        setattr(character, stat, getattr(character, stat) + roll_effect(effects[stat], rng))
+    """Roll and apply stat effects in one go — literally the composition of
+    `roll_effects` + `apply_rolled` (same sorted draw order, same unknown-stat
+    ValueError), for callers with no purse check to make in between."""
+    apply_rolled(character, roll_effects(effects, rng))
 
 
 # --- Pending interactions ---------------------------------------------
@@ -558,6 +552,11 @@ class WorldState:
             return None
         return self.running.get(char.adventure)
 
+    def instance_for(self, char: Character) -> AdventureInstance | None:
+        """The adventure a character is inside — the only safe way to resolve
+        their rooms, since room ids are local to each bundle."""
+        return self.running.get(char.adventure) if char.adventure else None
+
     def instance_at(self, location: str) -> AdventureInstance | None:
         """The running adventure whose current chapter holds this location."""
         for inst in self.running.values():
@@ -570,18 +569,25 @@ class WorldState:
         inst = self.instance_at(location)
         return [m for m in inst.monsters.values() if m.location == location] if inst else []
 
+    def _stream(self, tag: str, counter_attr: str) -> random.Random:
+        """One draw's worth of seeded randomness from a named stream.
+
+        THE determinism mechanism, in one place: seed string `seed:tag:n`,
+        counter bumped exactly once per draw. Each stream's counter is its
+        own persisted field, so the save format doesn't care that the
+        mechanism is shared."""
+        n = getattr(self, counter_attr)
+        setattr(self, counter_attr, n + 1)
+        return random.Random(f"{self.world_seed}:{tag}:{n}")
+
     def combat_roll(self, sides: int) -> int:
         """A deterministic combat die roll (1..sides), advancing the combat stream."""
-        r = random.Random(f"{self.world_seed}:combat:{self.combat_counter}").randint(1, sides)
-        self.combat_counter += 1
-        return r
+        return self._stream("combat", "combat_counter").randint(1, sides)
 
     def stealth_roll(self, sides: int) -> int:
         """A deterministic perception-contest die (1..sides), advancing the
         stealth stream — one draw per observer, reproducible from the seed."""
-        r = random.Random(f"{self.world_seed}:stealth:{self.stealth_counter}").randint(1, sides)
-        self.stealth_counter += 1
-        return r
+        return self._stream("stealth", "stealth_counter").randint(1, sides)
 
     def dialogue_rng(self) -> random.Random:
         """A fresh deterministic RNG for one dialogue choice's effects.
@@ -589,11 +595,12 @@ class WorldState:
         Dialogue effects apply immediately (unlike creation, which replays its
         rolls from the character seed at finalize), so each choice draws from
         its own seeded stream — the persisted counter makes a session
-        reproducible from the world seed, same as combat.
-        """
-        rng = random.Random(f"{self.world_seed}:dialogue:{self.dialogue_counter}")
-        self.dialogue_counter += 1
-        return rng
+        reproducible from the world seed, same as combat."""
+        return self._stream("dialogue", "dialogue_counter")
+
+    def raid_rng(self) -> random.Random:
+        """One raid decision's worth of randomness (jitter, victims, dice)."""
+        return self._stream("raid", "raid_counter")
 
     def npcs_for(self, char: Character) -> list[Npc]:
         """The NPCs this character can see and talk to.

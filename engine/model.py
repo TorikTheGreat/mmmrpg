@@ -358,6 +358,12 @@ class Settlement:
     found_when: list[str] = field(default_factory=list)
     keep: list[str] = field(default_factory=list)
 
+    @property
+    def radio_name(self) -> str:
+        """A settlement goes by its id — the same convention every room
+        follows (rooms are provisioned by id)."""
+        return self.id
+
 
 @dataclass
 class SecretChannel:
@@ -376,6 +382,11 @@ class SecretChannel:
     name: str
     description: str = ""
     keep: list[str] = field(default_factory=list)
+
+    @property
+    def radio_name(self) -> str:
+        """Secret channels are typed into the app by display name."""
+        return self.name
 
 
 @dataclass

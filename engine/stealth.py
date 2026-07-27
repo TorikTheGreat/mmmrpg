@@ -53,7 +53,7 @@ def sneak_in(world: WorldState, node: str, char: Character) -> tuple[list[Reply]
     # so nobody else would need to roll. Resolved through the sneaker's OWN
     # adventure — room ids are local to each bundle, so a bare room-id lookup
     # could find some other adventure's creatures.
-    inst = world.running.get(char.adventure) if char.adventure else None
+    inst = world.instance_for(char)
     if inst is not None:
         for monster in inst.monsters.values():
             if monster.location != char.location or not monster.alive:
@@ -64,13 +64,9 @@ def sneak_in(world: WorldState, node: str, char: Character) -> tuple[list[Reply]
             if monster.on_noticing == "quiet":
                 char.noticed_by.add(monster.id)   # it knows; it keeps it narrative
                 continue
-            char.drop_stealth()
-            _seen_by_everyone(world, char, inst)  # the noise reveals you to ALL present
-            if monster.on_noticing == "attack":
-                return ([Reply("channel", char.location, vocab.SNEAK_POUNCED.format(
-                    watcher=monster.name, name=char.name))], monster.id)
-            return ([Reply("channel", char.location, vocab.SNEAK_SPOTTED.format(
-                watcher=monster.name, name=char.name))], None)
+            pounce = monster.on_noticing == "attack"
+            return ([_discovered(world, char, inst, monster.name, pounce=pounce)],
+                    monster.id if pounce else None)
 
     replies: list[Reply] = []
     for other_node, other in sorted(world.characters.items()):
@@ -85,17 +81,25 @@ def sneak_in(world: WorldState, node: str, char: Character) -> tuple[list[Reply]
             continue
         char.flags.add(f"visto_por.{npc.id}")
         if npc.on_noticing == "shout":            # a guard raises the alarm
-            char.drop_stealth()
-            _seen_by_everyone(world, char, inst)
-            # The public shout supersedes the queued private notices: on a
+            # The public shout supersedes any queued private notices: on a
             # bandwidth-starved mesh we never spend unicasts on what the
             # whole room is about to hear anyway.
-            return ([Reply("channel", char.location, vocab.SNEAK_SPOTTED.format(
-                watcher=npc.name, name=char.name))], None)
+            return ([_discovered(world, char, inst, npc.name)], None)
         char.noticed_by.add(npc.id)
         # Quiet (the default): the NPC saw you and says nothing — whether you
         # find out is for the content to reveal (a pointed line next time).
     return (replies, None)
+
+
+def _discovered(world: WorldState, char: Character, inst, watcher_name: str,
+                *, pounce: bool = False) -> Reply:
+    """The public-discovery ceremony, in one place: stop hiding, everyone
+    present learns (their visto_por marks), and the room hears about it."""
+    char.drop_stealth()
+    _seen_by_everyone(world, char, inst)
+    text = vocab.SNEAK_POUNCED if pounce else vocab.SNEAK_SPOTTED
+    return Reply("channel", char.location, text.format(watcher=watcher_name,
+                                                       name=char.name))
 
 
 def _seen_by_everyone(world: WorldState, char: Character, inst) -> None:
@@ -122,6 +126,15 @@ def reveal(world: WorldState, node: str, char: Character) -> list[Reply]:
     if not char.location:
         return []
     return [Reply("channel", char.location, vocab.SNEAK_REVEALED.format(name=char.name))]
+
+
+def is_trapped(char: Character) -> bool:
+    """Whether a content shackle (any `atrapado.*` flag) pins this character.
+
+    The single owner of the namespace check: every movement gate — `ir`,
+    `colarse`, dialogue doors — asks here, so a third kind of movement can't
+    forget the cage."""
+    return any(f.startswith("atrapado.") for f in char.flags)
 
 
 def visible_to(viewer_node: str, other: Character, other_node: str) -> bool:

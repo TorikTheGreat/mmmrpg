@@ -83,12 +83,9 @@ def held_lines(world: WorldState, node: str) -> str:
 
 
 def radio_name(declared) -> str:
-    """What the player must TYPE into the app. Secret channels are configured
-    by their display name; a settlement's radio name is its id — the same
-    convention every room follows (rooms are provisioned by id), and what the
-    DM's own slot is written with."""
-    from .model import SecretChannel
-    return declared.name if isinstance(declared, SecretChannel) else declared.id
+    """What the player must TYPE into the app — each keyed-channel type
+    declares its own convention (see the `radio_name` properties in model)."""
+    return declared.radio_name
 
 
 def _delivery(node: str, declared, state: SecretChannelState) -> Reply:

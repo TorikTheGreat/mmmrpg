@@ -44,10 +44,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from engine import dispatch                                       # noqa: E402
-from engine.loader import (                                       # noqa: E402
-    load_adventures, load_bestiary, load_campaign, load_factions, load_npcs,
-    load_origins, load_quests,
-)
+from engine.loader import load_content                            # noqa: E402
 from engine.state import WorldState, new_character                # noqa: E402
 from transport.calibration import (                               # noqa: E402
     PLAYABLE_P90_S, GapTrial, LatencyMatcher, Rung, ceiling, percentile,
@@ -96,16 +93,10 @@ def _dm_world(pnodes: list[str]) -> WorldState:
     """A minimal live world whose only job is answering `estado`: one
     pre-made character per synthetic player radio (no RF creation flow —
     this measures the pipe, not the game)."""
-    content = ROOT / "content"
-    campaign = load_campaign(content / "campaign.toml")
-    bestiary = load_bestiary(content / "bestiary")
-    world = WorldState.new(
-        campaign, load_origins(content / "origins"), bestiary=bestiary,
-        adventures=load_adventures(content / "adventures", bestiary),
-        npcs=load_npcs(content / "npcs"), quests=load_quests(content / "quests"),
-        factions=load_factions(content / "factions"), world_seed=0)
+    c = load_content(ROOT / "content" / "campaign.toml")
+    world = WorldState.new(c.campaign, c.origins, **c.world_kwargs(), world_seed=0)
     for i, node in enumerate(pnodes):
-        char = new_character(f"Sonda{i}", campaign.character_start, seed=i)
+        char = new_character(f"Sonda{i}", c.campaign.character_start, seed=i)
         char.location = world.spawn
         world.characters[node] = char
     return world
