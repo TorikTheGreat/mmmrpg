@@ -19,13 +19,13 @@ El resto de DESIGN.md es historia del PoC: útil como contexto, no como instrucc
 
 ## 2. Estado real del repositorio (verificado, no de memoria)
 
-- **PENDIENTE INMEDIATO (2026-07-26, apuntado por presupuesto de tokens):** la enmienda de
-  **progresión trenzada** (verbo `hitos.*` del DSL, `vencio.*` grupal, stances condicionales
-  en encounters/raids — ver DESIGN 14.2 «Progresión trenzada») quedó implementada y testeada
-  (329 en verde) pero **sin su pase de revisión adversarial**. Correr `/code-review` scoped a
-  ese diff al abrir la próxima sesión, antes de construir encima. También pendientes de la
-  pasada simplify: unificar el vocabulario de otorgamiento quest↔opción y retirar `dm_channel`
-  (lista completa en DESIGN §15, Hito 17, «Diferido con nota»).
+- **Revisión adversarial de la progresión trenzada: HECHA (2026-07-27, nocturna).** 15 defectos
+  distintos, 10 reportados y corregidos con regresión (los gordos: `vencio.*` cruzaba colisiones
+  de id de sala y negaba crédito a los caídos contra la regla registrada; la higiene tragaba
+  typos tras los namespaces del motor y falso-positivaba categorías anidadas y clears legítimos;
+  `hitos.<cat>.0` era vacuamente cierto sin aviso; isdigit/int podía crashear el dispatch). 336
+  tests en verde. Siguen pendientes de la pasada simplify: unificar el vocabulario de
+  otorgamiento quest↔opción y retirar `dm_channel` (lista en DESIGN §15, Hito 17, «Diferido»).
 
 - **168 tests en verde.** `python -m pytest` *(actualizado al cerrar el Hito 9; era 138 al abrir la fase)*
 - **`python -m engine content/campaign.toml`** carga y valida el contenido.

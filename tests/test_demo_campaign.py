@@ -126,7 +126,7 @@ def test_the_demo_campaign_end_to_end():
     _dm(w, "J2", "hablar tabernero")
     shown = w.pending["J2"].shown
     step = w.npcs["tabernero"].dialogue.steps["saludo"]
-    penance = next(i for i in shown if step.options[i].text.startswith("Pagar una ronda"))
+    penance = next(i for i in shown if step.options[i].text.startswith("Pagar ronda"))
     replies = _dm(w, "J2", str(shown.index(penance) + 1))
     assert bruno.quests["limpiar_tu_nombre"].done
     assert "rep.desalmado" not in bruno.flags             # clean again

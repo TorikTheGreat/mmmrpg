@@ -185,7 +185,7 @@ def test_a_silent_plain_ending_still_says_goodbye():
     """On LoRa, silence reads as a lost message; an ending must always answer."""
     w = _world_at_tavern()
     step = w.npcs["tabernero"].dialogue.steps["saludo"]
-    nada = next(o for o in step.options if o.text.startswith("Nada"))
+    nada = next(o for o in step.options if o.text.startswith("Solo miraba"))
     nada.lore = ""                          # a content author forgot the goodbye line
     _dm(w, "J1", "hablar tabernero")
     shown = w.pending["J1"].shown           # answer by its visible number, however

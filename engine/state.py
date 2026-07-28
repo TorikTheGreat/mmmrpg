@@ -485,7 +485,9 @@ class WorldState:
             return arg in self.founded
         if verb == "hitos":
             category, _, count = arg.rpartition(".")
-            if not category or not count.isdigit():
+            if not category or not count.isdecimal():
+                # isdecimal, not isdigit: '²'.isdigit() is True but int('²')
+                # raises — a pasted superscript must read false, not crash.
                 return False               # malformed reads as unknown: false
             prefix = f"hito.{category}."
             return sum(1 for f in char.flags if f.startswith(prefix)) >= int(count)

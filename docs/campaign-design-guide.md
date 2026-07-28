@@ -428,6 +428,17 @@ is grind-proof: design them as *firsts and feats*, and the pace of play
 stays honest. The loader warns when a `hitos.*` read names a category
 nothing grants.
 
+### Designer rumors
+
+Rumors don't wait for other campaigns to exist — they are content you author
+(Marco's rule: hook, context, or pure flavor), and the pattern is just a
+dialogue step whose options are threads to pull. See the tabernero's
+`mentidero` step: each rumor's `conditions` make the board **evolve** — what
+is told changes with the world (`world.*` gates), with who is asking
+(`hitos.*` gates for personalized gossip), or never (flavor, like news from
+far away). In a game with no graphics, rumors are the cheapest imagination
+fuel you can print: they suggest without showing.
+
 ## 12. The tutorial pattern
 
 `content/npcs/pregonera.toml` + `content/quests/primeros_pasos.toml` are the

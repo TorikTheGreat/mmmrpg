@@ -85,16 +85,22 @@ def test_earning_a_first_twice_changes_nothing():
 
 # --- conditional stances: standing becomes treatment --------------------
 
-def test_a_creature_avoids_the_politically_heavy(monkeypatch):
+def test_a_creature_avoids_the_politically_heavy():
     """The reverse braid: a bandit won't touch someone with weight. The rule
-    beats the faction table (specific over general)."""
+    beats the faction table (specific over general). Strong assertion: with
+    the nobody always standing, "avoid" means the heavy one is NEVER struck
+    — a rule that merely de-prioritized J1 would fail this."""
     w = new_world()
     from engine.model import StanceRule
+    w.bestiary["goblin"].hit_chance = 100          # every swing lands
     with_char(w, "J1", name="Peso", location="plaza", hit_chance=0)
     enter_adventure(w, "J1")
-    w.characters["J1"].flags.update({f"hito.politica.h{i}" for i in range(3)})
+    peso = w.characters["J1"]
+    peso.flags.update({f"hito.politica.h{i}" for i in range(3)})
     with_char(w, "J2", name="Nadie", location="plaza", hit_chance=0)
     enter_adventure(w, "J2")
+    nadie = w.characters["J2"]
+    peso.hp = peso.max_hp = nadie.hp = nadie.max_hp = 100   # nobody falls
     inst = w.running["cripta_del_goblin"]
     encounter = inst.adventure.chapters["descenso"].encounters[0]
     encounter.stances.append(StanceRule(when=["hitos.politica.3"], targeting="avoid"))
@@ -103,8 +109,8 @@ def test_a_creature_avoids_the_politically_heavy(monkeypatch):
         handle_message(w, Message("J2", "channel", "cripta", None, "!atacar goblin"))
         if "cripta" not in w.combats:
             break
-    hurt = [n for n in ("J1", "J2") if w.characters[n].hp < w.characters[n].max_hp]
-    assert "J1" not in hurt or "J2" in hurt   # the heavy one is struck last, if at all
+    assert peso.hp == peso.max_hp          # untouched: the weight protected them
+    assert nadie.hp < nadie.max_hp         # every blow fell on the nobody
 
 
 def test_a_raid_rule_spares_by_condition():
@@ -121,6 +127,45 @@ def test_a_raid_rule_spares_by_condition():
     raids.tick(w, now=w.raid_next[raid.id] + 1)
     assert intocable.gold == 50                       # weight spared them
     assert w.characters["J2"].gold < 50               # the nobody paid
+
+
+def test_the_downed_still_earn_the_first_defeat():
+    """Marco's recorded rule is ALL combatants — falling in the fight is
+    participating (review fix: an alive filter was denying the downed)."""
+    w = new_world()
+    with_char(w, "J1", location="plaza", hit_chance=100, attack=5)  # 2 hits to kill
+    enter_adventure(w, "J1")
+    with_char(w, "J2", name="Caído", location="plaza", hit_chance=0)
+    enter_adventure(w, "J2")
+    from engine import combat as combat_mod
+    handle_message(w, Message("J1", "channel", "cripta", None, "!atacar goblin"))
+    w.characters["J2"].hp = 0                      # falls mid-fight, stays in the order
+    for _ in range(4):                             # expire whoever's turn + J1 strikes
+        combat_mod.tick(w, now=10_000.0 * (_ + 1))
+        handle_message(w, Message("J1", "channel", "cripta", None, "!atacar goblin"),
+                       10_000.0 * (_ + 1))
+        if "cripta" not in w.combats:
+            break
+    assert "cripta" not in w.combats               # the goblin fell
+    assert "vencio.goblin" in w.characters["J2"].flags
+
+
+def test_a_pasted_superscript_reads_false_not_crash():
+    """'²'.isdigit() is True but int('²') raises — the guard is isdecimal."""
+    w = new_world()
+    char = with_char(w, "J1", location="plaza")
+    char.flags.add("hito.combate.x")
+    assert not w.condition_met(char, "hitos.combate.²")
+
+
+def test_nested_categories_count_by_prefix():
+    """A flag hito.a.b.c counts for BOTH hitos.a.N and hitos.a.b.N — the
+    runtime is prefix-based, and hygiene mirrors it (see below)."""
+    w = new_world()
+    char = with_char(w, "J1", location="plaza")
+    char.flags.add("hito.combate.bestias.lobo")
+    assert w.condition_met(char, "hitos.combate.1")
+    assert w.condition_met(char, "hitos.combate.bestias.1")
 
 
 # --- loader hygiene -----------------------------------------------------
@@ -143,3 +188,48 @@ def test_reading_an_engine_raised_flag_is_not_a_typo():
     warnings = content_warnings(c.campaign, c.adventures, c.npcs, c.origins,
                                 c.quests, c.factions)
     assert not any("vencio" in w for w in warnings)
+
+
+def test_a_typoed_creature_behind_the_namespace_is_still_caught():
+    """The exemption validates the id: `vencio.gobblin` names no placed
+    creature, so the read can never fire — warn (review fix: the blanket
+    exemption was swallowing exactly this typo)."""
+    c = load_content(CAMPAIGN)
+    c.npcs["pregonera"].dialogue.steps["saludo"].options[0].conditions = \
+        ["flag.vencio.gobblin"]
+    warnings = content_warnings(c.campaign, c.adventures, c.npcs, c.origins,
+                                c.quests, c.factions)
+    assert any("gobblin" in w for w in warnings)
+
+
+def test_a_zero_threshold_is_warned_as_vacuous():
+    c = load_content(CAMPAIGN)
+    c.npcs["pregonera"].dialogue.steps["saludo"].options[0].conditions = \
+        ["hitos.combate.0"]
+    warnings = content_warnings(c.campaign, c.adventures, c.npcs, c.origins,
+                                c.quests, c.factions)
+    assert any("vacuously" in w or "0" in w for w in warnings)
+
+
+def test_clearing_an_engine_raised_flag_is_not_a_typo():
+    """clear_flags = ["visto_por.x"] is §16.4's documented "lay low" move —
+    the engine sets it, the content erases it; hygiene must stay quiet."""
+    c = load_content(CAMPAIGN)
+    c.npcs["pregonera"].dialogue.steps["saludo"].options[0].clear_flags = \
+        ["visto_por.tabernero"]
+    warnings = content_warnings(c.campaign, c.adventures, c.npcs, c.origins,
+                                c.quests, c.factions)
+    assert not any("visto_por" in w for w in warnings)
+
+
+def test_an_edge_gated_on_hitos_is_warned():
+    """Chapter edges only understand instance flag.* and world.* — a `hitos`
+    gate there silently never fires; hygiene must say so."""
+    from engine.model import Edge
+    c = load_content(CAMPAIGN)
+    crypt = c.adventures["cripta_del_goblin"]
+    crypt.chapters["descenso"].paths.append(
+        Edge(to="victoria", conditions=["hitos.combate.3"]))
+    warnings = content_warnings(c.campaign, c.adventures, c.npcs, c.origins,
+                                c.quests, c.factions)
+    assert any("hitos.combate.3" in w for w in warnings)

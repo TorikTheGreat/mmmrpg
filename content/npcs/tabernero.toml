@@ -26,7 +26,7 @@ start = "saludo"
 prompt = "«¿Qué va a ser?»"
 
   [[steps.saludo.options]]
-  text = "Preguntar por los rumores."
+  text = "Preguntar por rumores."
   lore = "«Anoche asaltaron el puesto de Borin. Vieron al ladrón huir ladera arriba, hacia la cripta.»"
   set_flags = ["vio_el_robo"]
   next = "rumores"
@@ -48,14 +48,18 @@ prompt = "«¿Qué va a ser?»"
   lore = "«Al héroe no se le cobra.» La jarra llega sola."
 
   [[steps.saludo.options]]
-  text = "Pagar una ronda al pueblo entero."
+  text = "Pagar ronda al pueblo."
   conditions = ["flag.rep.desalmado"]
   lore = "Roque acepta el oro sin sonreír. «Con esto no compras memoria. Pero ayuda.»"
   effects = { gold = "-10" }
   set_flags = ["penitencia_pagada"]
 
   [[steps.saludo.options]]
-  text = "Nada, solo miraba."
+  text = "¿Qué se cuenta?"
+  next = "mentidero"
+
+  [[steps.saludo.options]]
+  text = "Solo miraba."
   lore = "Roque vuelve a sus jarras."
 
 [steps.rumores]
@@ -73,3 +77,32 @@ prompt = "«¿Y vas a hacer algo al respecto?»"
   [[steps.rumores.options]]
   text = "Mejor no meterse."
   lore = "«Sabia decisión. O cobarde. Según se mire.»"
+
+# ---------------------------------------------------------------------
+#  El mentidero: rumores PUESTOS POR EL DISEÑADOR (pedido de Marco,
+#  2026-07-27). Los rumores no esperan a la federación: son contenido —
+#  gancho, contexto o sabor — y sus `conditions` hacen que el tablón
+#  EVOLUCIONE con el mundo: cambia lo que se cuenta según lo que pasó
+#  (flags de mundo), según quién pregunta (hitos), o nunca (sabor puro,
+#  como las noticias de lejos que presagian el setting federado de 14.4).
+# ---------------------------------------------------------------------
+[steps.mentidero]
+prompt = "Roque baja la voz. «Depende de quién pregunte.»"
+
+  [[steps.mentidero.options]]
+  text = "De la banda del Cuervo"
+  lore = "«Guardan lo robado en una bodega bajo el camino viejo. Nadie sabe la entrada. Nadie sobrio, al menos.»"
+
+  [[steps.mentidero.options]]
+  text = "De la ladera"
+  conditions = ["world.cripta_limpiada"]
+  lore = "«¿La cripta? Ya nadie baja la voz al nombrarla. Ahora los valientes presumen de haber estado ahí.»"
+
+  [[steps.mentidero.options]]
+  text = "De mí"
+  conditions = ["hitos.combate.1"]
+  lore = "«¿De ti? Se cuenta más de lo que crees. Y todavía nada malo — cuídalo.»"
+
+  [[steps.mentidero.options]]
+  text = "Noticias de lejos"
+  lore = "«Un arriero jura que en la capital una banda tomó un barrio entero. Yo no lo creo. Pero el arriero no bebe.»"

@@ -1,0 +1,23 @@
+# =====================================================================
+#  Quest de RECONOCIMIENTO (progresión trenzada, DESIGN 14.2): lee las
+#  primeras-veces que gira el motor (vencio.*), y su [complete] entrega
+#  el "entrenamiento" (stats) + el hito con categoría. El sistema de
+#  quests ES la máquina de umbrales: entrenar-por-uso sin motor nuevo.
+# =====================================================================
+
+[quest]
+id = "fama_de_cazador"
+name = "Fama de cazador"
+description = "Los que vencen bestias no necesitan presentarse dos veces."
+start_when = ["flag.vencio.goblin"]      # arranca sola con tu primera bestia
+
+[[objectives]]
+id = "tres_bestias"
+description = "Vence al goblin, a un bandido y al Cuervo."
+done_when = ["flag.vencio.goblin", "flag.vencio.bandido", "flag.vencio.cuervo"]
+
+[complete]
+lore = "Ya no te miran como a un aldeano con espada. Te miran como al que vuelve."
+effects = { attack = "+1", max_hp = "+1d4" }
+set_flags = ["hito.combate.fama_de_cazador"]
+announce = "Se corre la voz: hay un cazador de verdad en el pueblo."

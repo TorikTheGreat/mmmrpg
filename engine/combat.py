@@ -264,7 +264,8 @@ def _player_hits_monster(world: WorldState, char: Character, monster: MonsterIns
         attacker=char.name, target=monster.name, damage=char.attack))]
     if not monster.alive:
         _raise_death_flag(inst, monster.id)
-        _grant_first_defeat(world, loc, monster.id)
+        _grant_first_defeat(world, loc, monster.id,
+                            adventure=inst.id if inst else "")
         replies.append(Reply("channel", loc, vocab.MONSTER_DOWN.format(target=monster.name)))
         if monster.loot_gold:
             char.gold += monster.loot_gold
@@ -273,19 +274,23 @@ def _player_hits_monster(world: WorldState, char: Character, monster: MonsterIns
     return replies
 
 
-def _grant_first_defeat(world: WorldState, loc: str, monster_id: str) -> None:
+def _grant_first_defeat(world: WorldState, loc: str, monster_id: str,
+                        adventure: str) -> None:
     """The engine's first-time event for a kill: every combatant in the fight
-    earns `vencio.<creature>` (Marco's call — participation is the credit, no
-    last-hit stealing). Silent, like `visto_por.*`: the flag is the fact;
-    what defeating your first goblin MEANS (a milestone, a recognition quest,
-    nothing) is the content's decision. A set can't be earned twice, so this
-    is grind-proof by construction."""
+    earns `vencio.<creature>` — INCLUDING the downed (Marco's recorded rule:
+    participation is the credit; falling in the fight is participating).
+    Silent, like `visto_por.*`: the flag is the fact; what defeating your
+    first goblin MEANS (a milestone, a recognition quest, nothing) is the
+    content's decision. A set can't be earned twice, so this is grind-proof
+    by construction. The adventure check guards the room-id collision: a
+    fight keyed at the same room id but belonging to another bundle must not
+    have its combatants credited for this bundle's creature."""
     combat = world.combats.get(loc)
-    if combat is None:
+    if combat is None or combat.adventure != adventure:
         return
     for cid in combat.order:
         char = world.characters.get(cid)
-        if char is not None and char.alive:
+        if char is not None:
             char.flags.add(f"vencio.{monster_id}")
 
 
