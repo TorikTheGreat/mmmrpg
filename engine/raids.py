@@ -60,6 +60,15 @@ def _interval(world: WorldState, raid: Raid) -> float:
     return raid.every * (0.5 + world.raid_rng().random())
 
 
+def force(world: WorldState, raid_id: str, now: float) -> list[Reply]:
+    """Fire one raid NOW (the GM's lever) and reschedule its next pass."""
+    raid = next((r for r in world.campaign.raids if r.id == raid_id), None)
+    if raid is None:
+        raise ValueError(f"no raid '{raid_id}' in this campaign")
+    world.raid_next[raid.id] = now + _interval(world, raid)
+    return _pass_through(world, raid)
+
+
 def _pass_through(world: WorldState, raid: Raid) -> list[Reply]:
     """One pass: pick the room, rob the present, tell the room and the robbed."""
     def robbable(loc: str) -> list[tuple[str, object]]:

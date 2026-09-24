@@ -78,7 +78,7 @@ def player_attack(world: WorldState, node: str, char: Character, cmd, now: float
     if monster.id not in combat.order:
         combat.order.append(monster.id)           # a bystander creature, now in it
     replies = revealed + _player_hits_monster(world, char, monster, loc, inst)
-    replies += _advance(world, combat, now)
+    replies += advance(world, combat, now)
     return replies
 
 
@@ -95,6 +95,40 @@ def join_if_fighting(world: WorldState, node: str, char: Character) -> list[Repl
         return []                      # the unnoticed slip past a running fight
     combat.order.append(node)
     return [Reply("channel", char.location, vocab.JOINS_FIGHT.format(name=char.name))]
+
+
+def player_left(world: WorldState, combat: CombatState) -> list[Reply] | None:
+    """The endings a departure can force, or None if the fight goes on.
+
+    A downed teammate left behind at the monsters' mercy is the defeat
+    ending, exactly as if the last blow had landed; truly nobody left means
+    the fight simply stops existing. Shared by fleeing and the GM's
+    teleport, so no exit path can leave a zombie fight ticking forever."""
+    if _live_players(world, combat):
+        return None
+    if any(cid in world.characters for cid in combat.order):
+        return _end_combat(world, combat, victory=False)
+    world.combats.pop(combat.location, None)
+    return [Reply("channel", combat.location, vocab.FIGHT_DISSOLVES)]
+
+
+def remove_combatant(combat: CombatState, cid: str) -> None:
+    """Take one combatant out of the order, keeping the turn pointer on the
+    same combatant (shared by fleeing and the GM's teleport)."""
+    i = combat.order.index(cid)
+    combat.order.remove(cid)
+    if i <= combat.current:
+        combat.current -= 1
+
+
+def expire_turn(world: WorldState, loc: str, now: float) -> list[Reply]:
+    """The GM's unstick lever: end the current turn as if its clock ran out
+    (same announce + advance as a natural expiry)."""
+    combat = world.combats.get(loc)
+    if combat is None:
+        raise ValueError(f"no fight at '{loc}'")
+    combat.deadline = now                  # remaining <= 0: _tick_one expires it
+    return _tick_one(world, combat, now)
 
 
 def tick(world: WorldState, now: float) -> list[Reply]:
@@ -129,7 +163,7 @@ def rearm(world: WorldState, now: float) -> list[Reply]:
             replies.append(Reply("channel", combat.location, vocab.TURN_ANNOUNCE.format(
                 name=char.name, secs=world.campaign.turn_limit)))
         else:
-            replies += _advance(world, combat, now)
+            replies += advance(world, combat, now)
     return replies
 
 
@@ -191,7 +225,7 @@ def _start_combat(world: WorldState, loc: str, initiator: str, adventure: str,
     return combat
 
 
-def _advance(world: WorldState, combat: CombatState, now: float) -> list[Reply]:
+def advance(world: WorldState, combat: CombatState, now: float) -> list[Reply]:
     """Move to the next live combatant, resolving monster turns automatically,
     until it's a live player's turn (announced) or combat ends."""
     replies: list[Reply] = []
@@ -229,7 +263,7 @@ def _tick_one(world: WorldState, combat: CombatState, now: float) -> list[Reply]
 
     if remaining <= 0:
         return ([Reply("channel", combat.location, vocab.TURN_EXPIRED.format(name=char.name))]
-                + _advance(world, combat, now))
+                + advance(world, combat, now))
 
     # How many thirds of the turn have elapsed (0, 1, or 2)? Derived from
     # `remaining` so a coarse tick that jumps past a threshold still fires
@@ -375,21 +409,13 @@ def attempt_flee(world: WorldState, node: str, char: Character,
     watchers = [m.perception for m in _combat_monsters(world, combat).values() if m.alive]
     if stealth.noticed(world, char, max(watchers, default=0)):
         replies = [Reply("channel", combat.location, vocab.FLEE_FAIL.format(name=char.name))]
-        return False, replies + _advance(world, combat, now)
-    i = combat.order.index(node)
-    combat.order.remove(node)
-    if i <= combat.current:
-        combat.current -= 1                # keep the pointer on the same combatant
+        return False, replies + advance(world, combat, now)
+    remove_combatant(combat, node)
     replies = [Reply("channel", combat.location, vocab.FLEE_OK.format(name=char.name))]
-    if not _live_players(world, combat):
-        if any(cid in world.characters for cid in combat.order):
-            # Someone downed was left behind at the monsters' mercy: that is
-            # the defeat ending, exactly as if the last blow had landed.
-            return True, replies + _end_combat(world, combat, victory=False)
-        # Truly nobody left to fight: the fight simply stops existing.
-        world.combats.pop(combat.location, None)
-        return True, replies + [Reply("channel", combat.location, vocab.FIGHT_DISSOLVES)]
-    return True, replies + _advance(world, combat, now)
+    ended = player_left(world, combat)
+    if ended is not None:
+        return True, replies + ended
+    return True, replies + advance(world, combat, now)
 
 
 def pounce(world: WorldState, node: str, char: Character, monster_id: str,
@@ -417,7 +443,7 @@ def pounce(world: WorldState, node: str, char: Character, monster_id: str,
         # The free strike was the pouncer's opening: the round proceeds from
         # its slot, so it doesn't act twice back-to-back.
         combat.current = combat.order.index(monster.id)
-        replies += _advance(world, combat, now)
+        replies += advance(world, combat, now)
         return replies
     if node not in combat.order:
         combat.order.append(node)

@@ -1,0 +1,39 @@
+"""The player client, headless: two sim tabs play through the app itself."""
+
+import asyncio
+
+from ui.jugador import Jugador, Pane
+from ui.links import DM_FEED, SimHub
+
+from helpers import CAMPAIGN
+
+
+def test_two_sim_players_talk_through_the_app(tmp_path):
+    hub = SimHub(CAMPAIGN, save_path=tmp_path / "s.json")
+    panes = [Pane(hub.link("J1")), Pane(hub.link("J2"))]
+    app = Jugador(panes, hub)
+
+    async def drive():
+        async with app.run_test(size=(120, 40)) as pilot:
+            await asyncio.sleep(0.2)
+            panes[0].link.dm_engine("crear Ana")       # J1 speaks to the engine
+            panes[1].link.dm_player("J1", "hola J1")   # J2 whispers J1
+            await asyncio.sleep(1.5)                   # a pump cycle
+            await pilot.press("q")
+
+    asyncio.run(drive())
+    assert any("Ana" in line for line in panes[0].feeds[DM_FEED])   # engine answered
+    assert any("hola J1" in line for line in panes[0].feeds[DM_FEED])  # p2p arrived
+    assert "J1" in hub.session.world.pending
+
+
+def test_unread_badges_and_status_capture(tmp_path):
+    hub = SimHub(CAMPAIGN, save_path=tmp_path / "s.json")
+    pane = Pane(hub.link("J1"))
+    from ui.links import Feed
+    pane.deliver(Feed("plaza", "DM", "Ana llega."))
+    assert pane.unread["plaza"] == 1                   # DM_FEED was selected
+    pane.deliver(Feed(DM_FEED, "DM",
+                      "Ana — PV 20/20 · ATQ 3 · PREC 70% · SIG 20 · PCP 30 · INI 5 · Oro 15"))
+    assert "PV 20/20" in pane.status_line
+    hub.close()

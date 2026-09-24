@@ -19,4 +19,6 @@ mesh_host.stdout
 telemetry.csv
 # calibration runs: per-bench field data (the numbers live in DESIGN.md)
 calibration/
+# player-local free notes from ui/jugador.py
+notas/
 calib.log

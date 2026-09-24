@@ -273,117 +273,46 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     campaign_path, port = Path(argv[0]), argv[1]
     content = campaign_path.parent
+    telemetry = Telemetry(TELEMETRY_PATH) if TELEMETRY_ON else None
+    on_rx = ((lambda m: print(f"<- {m.kind} from {m.sender} ch={m.channel} {m.text!r}",
+                              flush=True)) if DEBUG else None)
+    on_tx = ((lambda r: print(f"-> {r.kind}->{r.target} {r.text!r}", flush=True))
+             if DEBUG else None)
     try:
-        content_bundle = load_content(campaign_path)
+        session = HostSession.boot(campaign_path, port=port, telemetry=telemetry,
+                                   on_rx=on_rx, on_tx=on_tx, on_note=print)
     except ContentError as e:
         print(f"content error: {e}")
         return 1
-    campaign, origins = content_bundle.campaign, content_bundle.origins
-    for warning in content_bundle.warnings():
-        print(f"WARNING: {warning}", file=sys.stderr)
-
-    store = JsonStore(SAVES_DIR / f"{campaign.id}.json")
-    saved = store.load()
-    try:
-        if saved is not None:
-            world = restore(saved, campaign, origins, **content_bundle.world_kwargs())
-            print(f"restored save {store.path.name}: {len(world.characters)} characters, "
-                  f"{len(world.running)} adventures running")
-        else:
-            world = WorldState.new(campaign, origins, **content_bundle.world_kwargs(),
-                                   world_seed=0)
     except SaveError as e:
-        print(f"save error: {e}\n(fix or remove {store.path} and relaunch)")
+        print(f"save error: {e}\n(fix or remove the save and relaunch)")
         return 1
-
-    # Stat before reading: if the file changes while we boot (serial init and
-    # the rearm transmissions take seconds), the stale mtime forces a reload on
-    # the first loop pass — the harmless direction of that race.
-    blocklist_mtime = _mtime(BLOCKLIST_PATH)
-    world.blocked = load_blocklist(BLOCKLIST_PATH, set())
-    telemetry = Telemetry(TELEMETRY_PATH) if TELEMETRY_ON else None
-    channels = channel_map(world)
-    refresh_labels(world, channels)
-    transport = MeshtasticTransport(port, channels, dm_channel=DM_CHANNEL,
-                                    send_gap=SEND_GAP, debug=DEBUG, telemetry=telemetry)
+    for warning in session.content.warnings():
+        print(f"WARNING: {warning}", file=sys.stderr)
+    world = session.world
+    if world.characters or world.running:
+        print(f"restored save {session.store.path.name}: {len(world.characters)} "
+              f"characters, {len(world.running)} adventures running")
     if telemetry:
-        telemetry.log("session_start", detail=f"node={transport.node} world={world.world_locations}")
-    print(f"DM node {transport.node} up on {port}  (debug={DEBUG}, "
+        telemetry.log("session_start",
+                      detail=f"node={session.transport.node} world={world.world_locations}")
+    print(f"DM node {session.transport.node} up on {port}  (debug={DEBUG}, "
           f"telemetry={TELEMETRY_PATH.name if telemetry else 'OFF'})")
-    print(f"world: {channels}  |  adventures available: {sorted(adventures)}  "
-          f"|  save: {store.path.name}  |  blocked: {len(world.blocked)}")
-
-    log_send = (lambda r: print(f"-> {r.kind}->{r.target} {r.text!r}", flush=True)) if DEBUG else None
-
-    def send_and_track(replies) -> None:
-        nonlocal channels
-        prev = channels
-        channels = transition_aware_send(transport, replies, world, channels, on_send=log_send)
-        if channels != prev:
-            refresh_labels(world, channels)
-            if telemetry:
-                telemetry.log("channels", detail=str(channels))
+    print(f"world: {session.channels}  |  adventures available: "
+          f"{sorted(session.content.adventures)}  |  save: {session.store.path.name}  "
+          f"|  blocked: {len(world.blocked)}")
 
     # Interrupted turns restart at the full limit, re-announced — a node crash
     # must never cost a player their turn (see combat.rearm).
-    send_and_track(combat.rearm(world, time.monotonic()))
-    raids.rearm(world, time.monotonic())
-    provisioned: dict = {}
-    # Settlement slots last written to the radio (id -> psk). Empty at boot on
-    # purpose: the first pass re-verifies idempotently, which also covers the
-    # save having moved to a different radio.
-
+    session.rearm(time.monotonic())
     try:
         while True:
-            now = time.monotonic()
-            mtime = _mtime(BLOCKLIST_PATH)
-            if mtime != blocklist_mtime:       # hot-reload: blocking mid-playtest must not
-                blocklist_mtime = mtime        # need a restart (and lose every combat's turn)
-                world.blocked = load_blocklist(BLOCKLIST_PATH, world.blocked)
-                print(f"blocklist reloaded: {len(world.blocked)} nodes")
-            # Save BEFORE transmitting, and before the reply/gap sleeps: once a
-            # reply is on the air the players saw it happen, and a power cut
-            # (§7: a field node dies without warning) must not rewind what they
-            # watched — disk stays ahead of the radio, never behind.
-            for msg in transport.receive():
-                if DEBUG:
-                    print(f"<- {msg.kind} from {msg.sender} ch={msg.channel} {msg.text!r}", flush=True)
-                replies = dispatch.handle_message(world, msg, now)   # may jump chapters
-                if replies:
-                    # Every state-mutating path replies; chat, blocked and
-                    # ignored messages return [] untouched — so this gate skips
-                    # the fsync for them (SD wear; and a blocked spammer must
-                    # not cost us a disk write per message). The rare mutation
-                    # with no replies is caught by the shutdown save.
-                    store.save(snapshot(world))
-                    time.sleep(REPLY_DELAY)   # let the sender's radio free up before we answer
-                send_and_track(replies)
-            timed = combat.tick(world, now) + raids.tick(world, now)
-            if timed:
-                # Only the two ticks mutate state between messages, and every
-                # message path already settles its own aftermath — so on a
-                # quiet second there is nothing for the story/quest sweep to
-                # find, and the SBC skips it instead of re-proving it.
-                timed += dispatch.aftermath(world)   # expiry/raids/defeat/quests
-            if timed:
-                store.save(snapshot(world))
-            send_and_track(timed)
-            # A founding (or a key rotation) makes the radio stale: write the
-            # settlement slots and swap in the reopened transport.
-            new_transport = provision_settlements(world, transport, port, provisioned)
-            if new_transport is not transport:
-                transport = new_transport
-                channels = channel_map(world)
-                refresh_labels(world, channels)
+            session.pump_once(time.monotonic())
             time.sleep(POLL_SECONDS)
     except KeyboardInterrupt:
         print("\nbye")
     finally:
-        store.save(snapshot(world))
-        if telemetry:
-            telemetry.log("session_end")
-            telemetry.close()
-        transport.close()
+        session.close()
     return 0
 
 
@@ -392,6 +321,130 @@ def _mtime(path: Path) -> float | None:
         return path.stat().st_mtime
     except OSError:
         return None
+
+
+class HostSession:
+    """One live DM-node session: world + store + transport + channel map,
+    with the loop body as a callable step.
+
+    Extracted from `main()` so a front-end (the Textual cockpit) can embed
+    the SAME loop instead of reimplementing it: `pump_once(now)` is one
+    iteration — messages, ticks, provisioning — and `gm_apply(replies)` runs
+    a GM mutation through the same save-then-send discipline every other
+    mutation follows. `port=None` means simulated: no radio, no settlement
+    provisioning, everything else identical."""
+
+    def __init__(self, world: WorldState, store: JsonStore, transport, *,
+                 port: str | None = None, telemetry=None,
+                 on_rx=None, on_tx=None, on_note=None) -> None:
+        self.world, self.store, self.transport = world, store, transport
+        self.port, self.telemetry = port, telemetry
+        self.on_rx = on_rx          # hooks: the cockpit's live log (or DEBUG prints)
+        self.on_tx = on_tx
+        self.on_note = on_note      # session events: remaps, blocklist reloads
+        self.channels = channel_map(world)
+        refresh_labels(world, self.channels)
+        self.provisioned: dict = {}
+        self._blocklist_mtime = _mtime(BLOCKLIST_PATH)
+        world.blocked = load_blocklist(BLOCKLIST_PATH, set())
+
+    @classmethod
+    def boot(cls, campaign_path, *, port: str | None = None, transport=None,
+             telemetry=None, world_seed: int = 0, save_path=None,
+             **hooks) -> "HostSession":
+        """Load content, restore (or create) the world, open the transport.
+
+        Raises ContentError/SaveError with readable messages — the caller
+        decides how to show them. Pass `transport` explicitly for the
+        simulator; with a `port`, the real radio is opened."""
+        bundle = load_content(campaign_path)
+        store = JsonStore(save_path or SAVES_DIR / f"{bundle.campaign.id}.json")
+        saved = store.load()
+        if saved is not None:
+            world = restore(saved, bundle.campaign, bundle.origins,
+                            **bundle.world_kwargs())
+        else:
+            world = WorldState.new(bundle.campaign, bundle.origins,
+                                   **bundle.world_kwargs(), world_seed=world_seed)
+        if transport is None:
+            if port is None:
+                raise ValueError("boot needs a port (radio) or a transport (sim)")
+            channels = channel_map(world)
+            refresh_labels(world, channels)
+            transport = MeshtasticTransport(port, channels, dm_channel=DM_CHANNEL,
+                                            send_gap=SEND_GAP, debug=DEBUG,
+                                            telemetry=telemetry)
+        session = cls(world, store, transport, port=port, telemetry=telemetry, **hooks)
+        session.content = bundle
+        return session
+
+    def _note(self, text: str) -> None:
+        if self.on_note:
+            self.on_note(text)
+
+    def send(self, replies) -> None:
+        prev = self.channels
+        self.channels = transition_aware_send(self.transport, replies, self.world,
+                                              self.channels, on_send=self.on_tx)
+        if self.channels != prev:
+            refresh_labels(self.world, self.channels)
+            self._note(f"canales: {self.channels}")
+            if self.telemetry:
+                self.telemetry.log("channels", detail=str(self.channels))
+
+    def gm_apply(self, replies) -> None:
+        """A GM mutation: save FIRST (even reply-less ops changed the world),
+        then transmit — disk stays ahead of the radio, as always."""
+        self.store.save(snapshot(self.world))
+        self.send(replies)
+
+    def rearm(self, now: float) -> None:
+        """Restart interrupted turns and schedule raids (once, after boot)."""
+        self.send(combat.rearm(self.world, now))
+        raids.rearm(self.world, now)
+
+    def pump_once(self, now: float) -> None:
+        """One host-loop iteration: hot-reload, messages, ticks, provisioning."""
+        mtime = _mtime(BLOCKLIST_PATH)
+        if mtime != self._blocklist_mtime:     # hot-reload: blocking mid-playtest
+            self._blocklist_mtime = mtime      # must not need a restart
+            self.world.blocked = load_blocklist(BLOCKLIST_PATH, self.world.blocked)
+            self._note(f"blocklist: {len(self.world.blocked)} nodos")
+        for msg in self.transport.receive():
+            if self.on_rx:
+                self.on_rx(msg)
+            replies = dispatch.handle_message(self.world, msg, now)
+            if replies:
+                # Save BEFORE transmitting: once a reply is on the air the
+                # players saw it happen; disk stays ahead of the radio.
+                self.store.save(snapshot(self.world))
+                if self.port is not None:
+                    time.sleep(REPLY_DELAY)   # let the sender's radio free up
+            self.send(replies)
+        timed = combat.tick(self.world, now) + raids.tick(self.world, now)
+        if timed:
+            # Only the ticks mutate between messages; on a quiet second the
+            # story/quest sweep has nothing to find and the SBC skips it.
+            timed += dispatch.aftermath(self.world)
+        if timed:
+            self.store.save(snapshot(self.world))
+        self.send(timed)
+        if self.port is not None:
+            # A founding (or key rotation) makes the radio stale: write the
+            # settlement slots and swap in the reopened transport.
+            new_transport = provision_settlements(self.world, self.transport,
+                                                  self.port, self.provisioned)
+            if new_transport is not self.transport:
+                self.transport = new_transport
+                self.channels = channel_map(self.world)
+                refresh_labels(self.world, self.channels)
+
+    def close(self) -> None:
+        self.store.save(snapshot(self.world))
+        if self.telemetry:
+            self.telemetry.log("session_end")
+            self.telemetry.close()
+        self.transport.close()
 
 
 if __name__ == "__main__":

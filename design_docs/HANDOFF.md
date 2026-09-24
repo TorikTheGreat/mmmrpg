@@ -19,6 +19,7 @@ El resto de DESIGN.md es historia del PoC: útil como contexto, no como instrucc
 
 ## 2. Estado real del repositorio (verificado, no de memoria)
 
+- **Interfaces Textual: HECHAS (2026-07-30)** — `engine/gm.py`, `HostSession`, `ui/cabina.py`, `ui/jugador.py`, con revisión adversarial aplicada (ver DESIGN 14.2 «Interfaces de terminal»). Dependencias opcionales declaradas en pyproject: extras `ui` (textual) y `radio` (meshtastic). **Sin probar sobre radio real todavía** — el modo `--sim` de ambas apps sí está ejercitado por tests headless; la primera corrida con radios queda para cuando Marco las conecte.
 - **Revisión adversarial de la progresión trenzada: HECHA (2026-07-27, nocturna).** 15 defectos
   distintos, 10 reportados y corregidos con regresión (los gordos: `vencio.*` cruzaba colisiones
   de id de sala y negaba crédito a los caídos contra la regla registrada; la higiene tragaba

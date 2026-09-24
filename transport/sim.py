@@ -33,6 +33,16 @@ class SimTransport(Transport):
         self.dm_node = dm_node
         self.outbox: list[Message] = []      # captured outgoing (tests / display)
         self._inbox: deque[Message] = deque()
+        self.location_channels: dict[str, int] = {}
+
+    def set_channels(self, location_channels: dict[str, int]) -> None:
+        """Track the live map like the radio does (a no-op beyond memory:
+        simulated rooms need no physical slots), so the host's remap path
+        runs unchanged over the simulator."""
+        self.location_channels = dict(location_channels)
+
+    def close(self) -> None:
+        pass
 
     # --- contract ------------------------------------------------------
     def broadcast(self, location: str, text: str) -> None:

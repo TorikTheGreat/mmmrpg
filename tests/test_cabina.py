@@ -1,0 +1,39 @@
+"""The cockpit: the pure dashboard renderer, plus one headless smoke run.
+
+UI behavior beyond this (modals, keybindings) is exercised by hand — the
+load-bearing logic (session, gm ops) already has its own tests; what these
+pin is that the app boots, pumps the simulated session, and shows the world.
+"""
+
+import asyncio
+
+from engine.mesh_host import HostSession
+from transport.base import Message
+from transport.sim import SimTransport
+from ui.cabina import Cabina, estado_lines
+
+from helpers import CAMPAIGN, new_world, with_char
+
+
+def test_estado_lines_show_the_glanceable_world():
+    w = new_world()
+    with_char(w, "J1", name="Ana", location="plaza")
+    w.characters["J1"].sneaking = True
+    text = estado_lines(w)
+    assert "Ana" in text and "plaza" in text and "oculto" in text
+    assert "COMBATES" in text and "SETTLEMENTS" in text
+
+
+def test_the_cockpit_boots_pumps_and_quits(tmp_path):
+    session = HostSession.boot(CAMPAIGN, transport=SimTransport(),
+                               save_path=tmp_path / "s.json")
+    session.transport.inject(Message("J1", "dm", None, "DM", "crear Ana"))
+    app = Cabina(session, sim=True)
+
+    async def drive():
+        async with app.run_test() as pilot:
+            await asyncio.sleep(1.5)        # one pump cycle
+            await pilot.press("q")
+
+    asyncio.run(drive())
+    assert "J1" in session.world.pending    # the worker pumped the message

@@ -51,6 +51,8 @@ python -m venv .venv && .venv/bin/pip install -e . # or: pip install meshtastic
 .venv/bin/python -m pytest                         # the whole suite, no hardware
 .venv/bin/python -m engine content/campaign.toml   # load + validate + summarize content
 .venv/bin/python -m engine.play content/campaign.toml   # play in a terminal simulator
+.venv/bin/python -m ui.cabina content/campaign.toml --sim   # GM cockpit (TUI), no radio needed
+.venv/bin/python -m ui.jugador --sim J1 --sim J2            # multiplayer client (TUI), simulated
 ```
 
 The simulator REPL lets you act as several players at once:
@@ -68,6 +70,8 @@ With real radios (two serial nodes — a DM and a player):
 .venv/bin/python scripts/calibrate.py probe        # link quality + field calibration
 .venv/bin/python -m engine.mesh_host content/campaign.toml /dev/ttyUSB0   # the DM node
 .venv/bin/python -m transport.client /dev/ttyACM0                        # a player CLI
+.venv/bin/python -m ui.cabina content/campaign.toml /dev/ttyUSB0         # GM cockpit over the radio
+.venv/bin/python -m ui.jugador --radio /dev/ttyACM0                      # player TUI over a radio
 .venv/bin/python scripts/rf_playtest.py    # or: the scripted full-campaign RF run
 ```
 

@@ -5,6 +5,10 @@ description = "Massively Multiplayer Meshed RPG — motor determinista de texto 
 requires-python = ">=3.11"
 dependencies = []          # el runtime del motor no depende de nada externo (tomllib es stdlib)
 
+[project.optional-dependencies]
+radio = ["meshtastic"]     # transporte real (serial LoRa)
+ui = ["textual"]           # las interfaces de terminal (ui/cabina.py, ui/jugador.py)
+
 # Dev: pytest (tests), graphviz (visualizador de sandbox.ipynb). Instalar aparte.
 
 [tool.pytest.ini_options]
