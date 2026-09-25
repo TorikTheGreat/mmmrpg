@@ -34,7 +34,7 @@ def test_load_adventure_bundles_its_own_graph_and_placement():
     bestiary = load_bestiary(CONTENT / "bestiary")
     adventures = load_adventures(CONTENT / "adventures", bestiary)
     a = adventures["cripta_del_goblin"]
-    assert a.key_phrase and a.entry                       # its own key, and a hook to open it
+    assert a.entry                                        # a hook to open it
     assert a.start_chapter in a.chapters
     enc = a.chapters["descenso"].encounters
     assert [(e.monster, e.location, e.on_death) for e in enc] == [

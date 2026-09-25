@@ -109,7 +109,7 @@ max_hp = 20
 gold = 15
 attack = 3
 hit_chance = 70
-default_description = "No se dignó a describirse. Un misterio — o pereza."
+default_description = "No se dignó a describirse. Un misterio... o pereza."
 
 # ---------------------------------------------------------------------
 #  Shop (bound to a location)

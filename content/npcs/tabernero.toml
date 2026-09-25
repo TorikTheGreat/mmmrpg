@@ -49,7 +49,7 @@ prompt = "«¿Qué va a ser?»"
 
   [[steps.saludo.options]]
   text = "Pagar ronda al pueblo."
-  conditions = ["flag.rep.desalmado"]
+  conditions = ["flag.rep.abandono_al_aprendiz"]
   lore = "Roque acepta el oro sin sonreír. «Con esto no compras memoria. Pero ayuda.»"
   effects = { gold = "-10" }
   set_flags = ["penitencia_pagada"]
@@ -101,7 +101,7 @@ prompt = "Roque baja la voz. «Depende de quién pregunte.»"
   [[steps.mentidero.options]]
   text = "De mí"
   conditions = ["hitos.combate.1"]
-  lore = "«¿De ti? Se cuenta más de lo que crees. Y todavía nada malo — cuídalo.»"
+  lore = "«¿De ti? Se cuenta más de lo que crees. Y todavía nada malo: cuídalo.»"
 
   [[steps.mentidero.options]]
   text = "Noticias de lejos"

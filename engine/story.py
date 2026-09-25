@@ -9,6 +9,7 @@ Edge conditions are deliberately minimal — the engine understands two:
 
     flag.<name>     that flag is raised on this adventure's instance
     world.<name>    that flag is raised on the persistent world
+    not.<cond>      the negation of either
 
 Everything the engine *knows* mechanically (a creature died, everyone is down)
 is turned into a flag the **content named** (`on_death`, `on_all_down`). That
@@ -25,6 +26,7 @@ becomes part of the overarching, emergent story (and what quests/NPCs read).
 from __future__ import annotations
 
 from . import render
+from . import vocab_es as vocab
 from .model import Edge
 from .reply import Reply
 from .state import AdventureInstance, WorldState, monsters_for_chapter
@@ -73,6 +75,8 @@ def _condition_met(world: WorldState, inst: AdventureInstance, cond: str) -> boo
     transition is about the adventure, not any one member); `world.*` reads the
     shared world, same as everywhere else."""
     verb, _, arg = cond.partition(".")
+    if verb == "not":
+        return not _condition_met(world, inst, arg)
     if verb == "flag":
         return arg in inst.flags
     if verb == "world":
@@ -85,14 +89,15 @@ def _enter_chapter(world: WorldState, inst: AdventureInstance, target: str) -> l
     it is leaving, relocate **its members** (never the whole world), and announce.
     A terminal chapter ends the adventure and sends everyone back to the room
     they entered from, freeing its channel slots."""
-    for loc in inst.locations():                 # the rooms we are leaving
+    leaving = inst.locations()
+    for loc in leaving:                          # the rooms we are leaving
         world.combats.pop(loc, None)
     inst.current_chapter = target
     inst.monsters = monsters_for_chapter(inst.adventure, target, world.bestiary)
 
     chapter = inst.chapter()
     world.flags.update(chapter.set_world_flags)  # the outcome marks the world
-    banner = f"{chapter.title}: {chapter.description}"
+    banner = chapter.announce or f"{chapter.title}: {chapter.description}"
     dest = chapter.locations[0] if chapter.locations else None
 
     # An ending is what the content *declared*, not merely a chapter that happens
@@ -118,9 +123,20 @@ def _enter_chapter(world: WorldState, inst: AdventureInstance, target: str) -> l
             char.location = dest
             char.drop_stealth()         # relocated by the story: openly
 
-    replies = [Reply("channel", dest, banner)]          # scene-set on the new channel
+    # The news goes out on EVERY frequency the adventure was using, so whoever
+    # was in any room hears it; a frequency now carrying a new room is
+    # addressed by that room (delivery maps rooms to slots, old and new).
+    where = ", ".join(vocab.CHAPTER_ROOM.format(name=render.loc_name(world, loc),
+                                                channel=world.channel_label(loc))
+                      for loc in chapter.locations)
+    news = f"{banner}\n{vocab.CHAPTER_WHERE.format(where=where)}"
+    by_frequency = dict(enumerate(leaving))
+    by_frequency.update(enumerate(chapter.locations))
+    replies = [Reply("channel", room, news) for room in by_frequency.values()]
     for node in inst.roster:
         char = world.characters.get(node)
         if char is not None and char.alive:
+            # By DM too: some players never look at the channels.
+            replies.append(Reply("dm", node, banner))
             replies.append(Reply("dm", node, render.look_text(world, node, char)))
     return replies

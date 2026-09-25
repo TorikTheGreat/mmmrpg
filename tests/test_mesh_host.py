@@ -51,6 +51,7 @@ class FakeWorld:
         self.campaign = self._Campaign(world_rooms)
         self.founded = founded or []
         self.running = {"adv": self._Inst(adventure_rooms)} if adventure_rooms else {}
+        self.last_burst = {}               # delivery remembers DM bursts here
 
 
 def test_ending_still_delivers_the_old_rooms_replies():
@@ -69,8 +70,8 @@ def test_ending_still_delivers_the_old_rooms_replies():
 
     dropped = [e for e in t.sent if e[0] == "channel" and e[2] is None]
     assert not dropped, f"old-room replies were dropped: {dropped}"
-    assert ("channel", "cripta", 4, "Goblin cae") in t.sent
-    assert ("channel", "cripta", 4, "Victoria!") in t.sent
+    crypt = [e[3] for e in t.sent if e[:3] == ("channel", "cripta", 4)]
+    assert crypt and "Goblin cae" in crypt[0] and "Victoria!" in crypt[0]   # one packet
     # ...and the transport settles on the new map, so future receives route right.
     assert now_map == {"plaza": 1}
     assert t.location_channels == {"plaza": 1}
@@ -112,22 +113,24 @@ def test_refresh_labels_maps_rooms_to_provisioned_slot_names():
     enter_adventure(w, "J1")
     channels = channel_map(w)
     refresh_labels(w, channels)
-    # world rooms ride slots named after themselves; so does the start chapter
+    # world rooms ride slots named after themselves; adventure rooms ride the
+    # adventure's neutral frequencies (Marco, playtest 2026-09-24)
     assert w.location_labels["plaza"] == "plaza"
-    assert w.location_labels["cripta"] == "cripta"
+    assert w.location_labels["cripta"] == "aventura1"
+    assert w.channel_label("cripta") == "aventura1"       # the engine derives the same
 
 
-def test_refresh_labels_recycled_slot_keeps_the_provisioned_name():
-    """A later chapter's room rides a slot whose radio-side name (what the
-    player's app shows) is still the start chapter's room."""
+def test_refresh_labels_recycled_slot_keeps_the_neutral_name():
+    """A later chapter's room rides a recycled slot; its radio-side name is the
+    adventure's frequency, which never lies about which room it carries."""
     from engine.mesh_host import refresh_labels
     from helpers import enter_adventure, new_world, with_char
 
     w = new_world()
     with_char(w, "J1", location="plaza")
     enter_adventure(w, "J1")
-    refresh_labels(w, {"cripta_profunda": 4})   # slot 4 was provisioned as 'cripta'
-    assert w.location_labels == {"cripta_profunda": "cripta"}
+    refresh_labels(w, {"cripta_profunda": 4})   # slot 4 is provisioned as 'aventura1'
+    assert w.location_labels == {"cripta_profunda": "aventura1"}
 
 
 def test_load_blocklist_reads_missing_and_bad_files_safely(tmp_path):

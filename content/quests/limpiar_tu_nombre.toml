@@ -3,7 +3,7 @@
 #  reputación. Ejercita:
 #    - start_when: arranca SOLA en cuanto el personaje carga la marca
 #    - un objetivo cumplido por una opción de NPC (Roque cobra la ronda,
-#      condicionada a rep.desalmado)
+#      condicionada a rep.abandono_al_aprendiz)
 #    - [complete] con clear_flags: completarla BORRA la marca
 # =====================================================================
 
@@ -11,7 +11,7 @@
 id = "limpiar_tu_nombre"
 name = "Limpiar tu nombre"
 description = "El pueblo murmura sobre lo que hiciste. Haz algo al respecto."
-start_when = ["flag.rep.desalmado"]
+start_when = ["flag.rep.abandono_al_aprendiz"]
 
 [[objectives]]
 id = "penitencia"
@@ -20,4 +20,4 @@ done_when = ["flag.penitencia_pagada"]
 
 [complete]
 lore = "Los murmullos amainan. Nadie olvida, pero vuelven a mirarte a la cara."
-clear_flags = ["rep.desalmado", "penitencia_pagada"]
+clear_flags = ["rep.abandono_al_aprendiz", "penitencia_pagada"]

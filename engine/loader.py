@@ -11,13 +11,15 @@ import random
 import re
 import tomllib
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, fields, is_dataclass
 from pathlib import Path
 
+from transport.channels import ADVENTURE_CHANNELS
 from .errors import ContentError
+from .delivery import HEADER_RESERVE, PACKET_BUDGET
 from .state import roll_effect
 from .model import (
-    STATS, Adventure, Campaign, Chapter, CharacterStart, Edge, Encounter, Faction,
+    EQUIPMENT_SLOTS, STATS, Adventure, Campaign, Chapter, CharacterStart, Edge, Encounter, Faction,
     FactionStance, Interaction, InteractionOption, InteractionStep, Location, Monster,
     RaidRule, StanceRule,
     Npc, NpcPlacement, Origin, Quest, QuestObjective, Raid, RaidStance, SecretChannel,
@@ -239,34 +241,40 @@ def _noticing(raw: dict, ctx: str, *, allowed: tuple, default: str) -> str:
 
 # --- The interaction graph (shared by origins, NPCs and prologues) -----
 
+def _option_from(opt: dict, ctx: str, *, text_required: bool = True) -> InteractionOption:
+    """One option in the shared vocabulary (dialogue options, and blocks that
+    speak it: an adventure's `[abandon]`)."""
+    return InteractionOption(
+        text=_require(opt, "text", f"{ctx} option") if text_required else opt.get("text", ""),
+        lore=opt.get("lore", ""),
+        effects=dict(opt.get("effects", {})),
+        conditions=_str_list(opt, "conditions", ctx),
+        set_flags=_str_list(opt, "set_flags", ctx),
+        clear_flags=_str_list(opt, "clear_flags", ctx),
+        set_world_flags=_str_list(opt, "set_world_flags", ctx),
+        give_items=_str_list(opt, "give_items", ctx),
+        give_quest=opt.get("give_quest", ""),
+        give_channel=opt.get("give_channel", ""),
+        rotate_channel=opt.get("rotate_channel", ""),
+        found_settlement=opt.get("found_settlement", ""),
+        join_faction=opt.get("join_faction", ""),
+        leave_faction=bool(opt.get("leave_faction", False)),
+        announce=opt.get("announce", ""),
+        next=opt.get("next"),
+        enter=opt.get("enter", ""), at=opt.get("at", ""),
+        prologue=opt.get("prologue", ""),
+        move_to=str(opt.get("move_to", "")),
+    )
+
+
 def _interaction_from(steps_raw: dict, start: str, ctx: str) -> Interaction:
     """Parse a `[steps.*]` table into an Interaction graph."""
     steps: dict[str, InteractionStep] = {}
     for sid, s in steps_raw.items():
-        options = [
-            InteractionOption(
-                text=_require(opt, "text", f"{ctx} [steps.{sid}] option"),
-                lore=opt.get("lore", ""),
-                effects=dict(opt.get("effects", {})),
-                conditions=_str_list(opt, "conditions", f"{ctx} [steps.{sid}]"),
-                set_flags=_str_list(opt, "set_flags", f"{ctx} [steps.{sid}]"),
-                clear_flags=_str_list(opt, "clear_flags", f"{ctx} [steps.{sid}]"),
-                set_world_flags=_str_list(opt, "set_world_flags", f"{ctx} [steps.{sid}]"),
-                give_items=_str_list(opt, "give_items", f"{ctx} [steps.{sid}]"),
-                give_quest=opt.get("give_quest", ""),
-                give_channel=opt.get("give_channel", ""),
-                rotate_channel=opt.get("rotate_channel", ""),
-                found_settlement=opt.get("found_settlement", ""),
-                join_faction=opt.get("join_faction", ""),
-                leave_faction=bool(opt.get("leave_faction", False)),
-                announce=opt.get("announce", ""),
-                next=opt.get("next"),
-                enter=opt.get("enter", ""), at=opt.get("at", ""),
-                prologue=opt.get("prologue", ""),
-            )
-            for opt in s.get("options", [])
-        ]
-        steps[sid] = InteractionStep(id=sid, prompt=s.get("prompt", ""), options=options)
+        options = [_option_from(opt, f"{ctx} [steps.{sid}]") for opt in s.get("options", [])]
+        steps[sid] = InteractionStep(id=sid, prompt=s.get("prompt", ""), options=options,
+                                     decision=bool(s.get("decision", False)),
+                                     private_choice=bool(s.get("private_choice", False)))
     return Interaction(start=start, steps=steps)
 
 
@@ -366,6 +374,13 @@ def load_campaign(path) -> Campaign:
         for it in s.get("items", []):
             iid = _require(it, "id", f"{ctx} [[shop.items]]")
             props = {k: v for k, v in it.items() if k not in ("id", "name", "price", "stock")}
+            if "heal" in props:
+                # `usar` applies it: validate now, not mid-fight.
+                heal = _as_int(props["heal"], "heal", f"{ctx} shop item '{iid}'")
+                if heal <= 0:
+                    raise ContentError(f"{ctx} shop item '{iid}': heal must be positive")
+                props["heal"] = heal
+            _check_equipment(props, f"{ctx} shop item '{iid}'")
             stock = (_as_int(it["stock"], "stock", f"{ctx} shop item '{iid}'")
                      if "stock" in it else None)
             items.append(ShopItem(
@@ -426,10 +441,43 @@ def load_campaign(path) -> Campaign:
         world=world, locations=locations, character_start=character_start,
         shop=shop, npcs=_placements_from(raw, ctx), raids=_raids_from(raw, ctx),
         secret_channels=secret_channels, settlements=settlements,
-        turn_limit=turn_limit,
+        turn_limit=turn_limit, welcome=str(camp.get("welcome", "")),
+        adventure_channel=str(camp.get("adventure_channel", "aventura")),
     )
+    base = campaign.adventure_channel
+    if not re.fullmatch(r"[a-z0-9]+", base):
+        raise ContentError(f"{ctx} [campaign]: adventure_channel '{base}' must be lowercase "
+                           f"letters and digits only — players type it into their radio app")
+    _check_channel_name(f"{base}9", f"{ctx} [campaign] adventure_channel (+ number)")
     _validate_campaign(campaign, ctx)
     return campaign
+
+
+def _check_equipment(props: dict, ctx: str) -> None:
+    """Equipment (`slot`) and usables (`heal`) are distinct kinds (Marco,
+    2026-09-24): an item is one or the other, and a slot's bonus prop is only
+    meaningful on an item worn in that slot."""
+    slot = props.get("slot")
+    if slot is None:
+        stray = [p for p in EQUIPMENT_SLOTS.values() if p in props]
+        if stray:
+            raise ContentError(f"{ctx}: `{stray[0]}` only works on equipment — add "
+                               f"`slot` ({sorted(EQUIPMENT_SLOTS)})")
+        return
+    if slot not in EQUIPMENT_SLOTS:
+        raise ContentError(f"{ctx}: unknown slot '{slot}' (known: {sorted(EQUIPMENT_SLOTS)})")
+    if "heal" in props:
+        raise ContentError(f"{ctx}: an item is equipment (`slot`) or usable (`heal`), "
+                           f"not both")
+    bonus = EQUIPMENT_SLOTS[slot]
+    if bonus in props:
+        value = _as_int(props[bonus], bonus, ctx)
+        if value <= 0:
+            raise ContentError(f"{ctx}: {bonus} must be positive")
+        props[bonus] = value
+    for other_slot, other in EQUIPMENT_SLOTS.items():
+        if other_slot != slot and other in props:
+            raise ContentError(f"{ctx}: `{other}` belongs to slot '{other_slot}', not '{slot}'")
 
 
 def _check_channel_name(name, ctx: str) -> None:
@@ -529,6 +577,7 @@ def load_adventure(path, bestiary: dict[str, Monster] | None = None) -> Adventur
         ]
         chapters[cid] = Chapter(
             id=cid, title=c.get("title", cid), description=c.get("description", ""),
+            announce=str(c.get("announce", "")),
             locations=list(c.get("locations", [])), paths=paths, encounters=encounters,
             npcs=_placements_from(c, cctx),
             set_world_flags=_str_list(c, "set_world_flags", cctx),
@@ -543,10 +592,42 @@ def load_adventure(path, bestiary: dict[str, Monster] | None = None) -> Adventur
                                      _require(pr, "start", pctx), pctx)
         _validate_interaction(prologue, pctx)
 
+    if "channel_base" in ad:
+        # Said loudly, not ignored: the pre-2026-09-24 spelling.
+        raise ContentError(f"{actx}: `channel_base` is gone — name the adventure's own "
+                           f"frequencies with `channels = [...]`, or omit it to play on "
+                           f"the campaign's generic ones")
+    channels = _str_list(ad, "channels", actx)
+    key_phrase = str(ad.get("key_phrase", ""))
+    if channels:
+        if len(channels) != len(ADVENTURE_CHANNELS):
+            raise ContentError(f"{actx}: `channels` names {len(channels)} frequencies; "
+                               f"it must name exactly {len(ADVENTURE_CHANNELS)}")
+        if len(set(channels)) != len(channels):
+            raise ContentError(f"{actx}: `channels` repeats a name")
+        for name in channels:
+            _check_channel_name(name, f"{actx} channels")
+    elif key_phrase:
+        # Own key on the generic names: two channels called `aventura1` with
+        # different keys — the radio can't tell which one it holds.
+        raise ContentError(f"{actx}: an own `key_phrase` needs own `channels` names")
+    on_abandon = None
+    if "abandon" in raw:
+        abctx = f"{ctx} [abandon]"
+        on_abandon = _option_from(raw["abandon"], abctx, text_required=False)
+        unsupported = [k for k in raw["abandon"]
+                       if k not in ("lore", "effects", "set_flags", "clear_flags",
+                                    "set_world_flags", "announce")]
+        if unsupported:
+            raise ContentError(f"{abctx}: unsupported field(s) {sorted(unsupported)} — "
+                               f"an abandon block takes lore, effects, set_flags, "
+                               f"clear_flags, set_world_flags, announce")
+        _check_effects(on_abandon.effects, abctx)
+
     adventure = Adventure(
         id=aid, title=ad.get("title", aid), description=ad.get("description", ""),
-        key_phrase=_require(ad, "key_phrase", actx), entry=_str_list(ad, "entry", actx),
-        prologue=prologue, on_all_down=ad.get("on_all_down", ""),
+        channels=channels, key_phrase=key_phrase, entry=_str_list(ad, "entry", actx),
+        prologue=prologue, on_all_down=ad.get("on_all_down", ""), on_abandon=on_abandon,
         start_chapter=_require(ad, "start_chapter", actx), chapters=chapters,
         locations=_locations_from(raw), monsters=_monsters_from(raw, ctx),
     )
@@ -595,6 +676,13 @@ def _validate_adventure(a: Adventure, ctx: str, bestiary: dict[str, Monster]) ->
                     f"{ctx} [chapters.{cid}]: places npc '{p.npc}' in '{p.location}', "
                     f"which is not active in this chapter")
 
+        if len(ch.locations) > len(ADVENTURE_CHANNELS):
+            # One frequency per room, and the radios carry exactly this many
+            # adventure slots: a third room would be announced on a
+            # frequency no one has (`<base>3`).
+            raise ContentError(
+                f"{ctx} [chapters.{cid}]: {len(ch.locations)} rooms, but an adventure "
+                f"has only {len(ADVENTURE_CHANNELS)} radio frequencies per chapter")
         if not ch.terminal and not ch.locations:
             raise ContentError(
                 f"{ctx} [chapters.{cid}]: a non-terminal chapter needs at least one room "
@@ -657,7 +745,30 @@ def validate_content(campaign: Campaign, adventures: dict[str, Adventure],
                 raise ContentError(f"raid '{r.id}': has a stance for unknown "
                                    f"faction '{fid}'")
 
+    # Every radio name must be unique: two channels sharing a name (with
+    # different keys) look identical in the stock app, and the wrong key WILL
+    # get pasted.
+    taken = {loc: "world room" for loc in campaign.world.locations}
+    taken.update({st: "settlement" for st in campaign.settlements})
+    taken.update({sc.name: "secret channel" for sc in campaign.secret_channels.values()})
+    for i in range(len(ADVENTURE_CHANNELS)):
+        freq = campaign.frequency(i)
+        if freq in taken:
+            raise ContentError(
+                f"campaign: adventure frequency '{freq}' clashes with {taken[freq]} "
+                f"'{freq}' — choose another `adventure_channel`")
+        taken[freq] = "the campaign's adventure frequency"
+    for aid, a in sorted(adventures.items()):
+        for freq in a.channels:
+            if freq in taken:
+                raise ContentError(
+                    f"adventure '{aid}': frequency '{freq}' clashes with {taken[freq]} "
+                    f"'{freq}'")
+            taken[freq] = f"adventure '{aid}'"
+
     keyed = set(campaign.secret_channels) | set(campaign.settlements)
+    known_rooms = (set(campaign.world.locations) | set(campaign.settlements)
+                   | {loc for a in adventures.values() for loc in a.locations})
     interactions = _all_interactions(npcs, origins or {}, adventures)
     for what, inter in interactions:
         _validate_endings(what, inter, campaign, adventures)
@@ -676,6 +787,14 @@ def validate_content(campaign: Campaign, adventures: dict[str, Adventure],
                         raise ContentError(
                             f"{what} [steps.{sid}]: references unknown keyed channel "
                             f"'{ch_ref}' (available: {sorted(keyed)})")
+                if opt.move_to and opt.next is not None:
+                    raise ContentError(
+                        f"{what} [steps.{sid}]: option has `move_to` and `next` — "
+                        f"a conversation can't follow you to another room; "
+                        f"move on an ending")
+                if opt.move_to and opt.move_to not in known_rooms:
+                    raise ContentError(
+                        f"{what} [steps.{sid}]: moves to unknown room '{opt.move_to}'")
                 if opt.found_settlement and opt.found_settlement not in campaign.settlements:
                     raise ContentError(
                         f"{what} [steps.{sid}]: founds unknown settlement "
@@ -851,7 +970,8 @@ def content_warnings(campaign: Campaign, adventures: dict[str, Adventure],
     npcs, origins, quests = npcs or {}, origins or {}, quests or {}
     factions = factions or {}
     interactions = _all_interactions(npcs, origins, adventures)
-    warnings = _length_warnings(campaign, interactions, quests)
+    warnings = _length_warnings(campaign, interactions, quests, npcs, adventures)
+    warnings += _charset_warnings(campaign, adventures, npcs, origins, quests, factions)
 
     # Every flag content can raise, by scope.
     char_flags: set[str] = set()
@@ -867,6 +987,9 @@ def content_warnings(campaign: Campaign, adventures: dict[str, Adventure],
     for a in adventures.values():
         for ch in a.chapters.values():
             world_flags.update(ch.set_world_flags)
+        if a.on_abandon:
+            char_flags.update(a.on_abandon.set_flags)
+            world_flags.update(a.on_abandon.set_world_flags)
 
     #  Milestone flags any content grants (`hito.<categoría>.<id>`, Marco's
     #  braided-progression convention). Category matching mirrors the
@@ -878,18 +1001,26 @@ def content_warnings(campaign: Campaign, adventures: dict[str, Adventure],
     #  namespaces of §16.4. Reads of these are the system working — but the
     #  id AFTER the namespace must name something that can actually raise it,
     #  or the typo'd read never fires, silently (the very thing this hunts).
-    ENGINE_RAISED = ("visto_por.", "vencio.")
+    ENGINE_RAISED = ("visto_por.", "vencio.", "abandono.")
+    abandonable = set(adventures) | set(quests)
     beatable = {e.monster for a in adventures.values()
                 for ch in a.chapters.values() for e in ch.encounters}
     noticers = beatable | set(npcs)
 
     def check(where: str, cond: str) -> None:
         verb, _, arg = cond.partition(".")
+        if verb == "not":
+            check(where, arg)          # the negated read must itself be able to fire
+            return
         if verb == "flag":
             if arg.startswith("vencio."):
                 if arg[len("vencio."):] not in beatable:
                     warnings.append(f"{where}: reads '{cond}' but no encounter "
                                     f"places that creature — it can never fire (typo?)")
+            elif arg.startswith("abandono."):
+                if arg[len("abandono."):] not in abandonable:
+                    warnings.append(f"{where}: reads '{cond}' but no adventure or quest "
+                                    f"has that id — it can never fire (typo?)")
             elif arg.startswith("visto_por."):
                 if arg[len("visto_por."):] not in noticers:
                     warnings.append(f"{where}: reads '{cond}' but no NPC or placed "
@@ -946,7 +1077,10 @@ def content_warnings(campaign: Campaign, adventures: dict[str, Adventure],
         for cid, ch in a.chapters.items():
             for edge in ch.paths:
                 for c in edge.conditions:
-                    verb, _, arg = c.partition(".")
+                    inner = c
+                    while inner.startswith("not."):
+                        inner = inner[len("not."):]
+                    verb, _, arg = inner.partition(".")
                     if verb == "flag" and arg not in instance_flags:
                         warnings.append(
                             f"adventure '{aid}' [chapters.{cid}]: edge reads '{c}' but "
@@ -1021,40 +1155,101 @@ def content_warnings(campaign: Campaign, adventures: dict[str, Adventure],
 # depend on fragmentation). The transport chunks longer texts rather than
 # crash, but every extra packet is airtime and a fresh chance to be lost —
 # a message the medium has to split is a message worth rewriting shorter.
-MESSAGE_BYTES_BUDGET = 180
+MESSAGE_BYTES_BUDGET = PACKET_BUDGET
 
 
-def _length_warnings(campaign: Campaign, interactions, quests: dict[str, Quest]) -> list[str]:
-    """Composed player-facing messages that exceed a single packet."""
-    def over(text: str) -> bool:
-        return len(text.encode("utf-8")) > MESSAGE_BYTES_BUDGET
+def _length_warnings(campaign: Campaign, interactions, quests: dict[str, Quest],
+                     npcs: dict[str, Npc], adventures: dict) -> list[str]:
+    """Composed player-facing messages that won't fit the way they are sent.
 
+    Delivery (engine/delivery.py) sends a dialogue step as the narrative (the
+    NPC's introduction on the opening step, then the prompt) followed by the
+    option list as ONE block that is never split. So the rules are: the
+    option list MUST fit a packet (with room for a `[n/N]` number) — it can't
+    be cut, and a player must see every option or none; a narrative that
+    doesn't fit is merely split (worth shortening)."""
+    def size(text: str) -> int:
+        return len(text.encode("utf-8"))
+
+    options_budget = MESSAGE_BYTES_BUDGET - HEADER_RESERVE
+    intros = {f"npc '{nid}'": (n.dialogue.start, f"{n.name}: {n.description}"
+                               if n.description else n.name)
+              for nid, n in npcs.items()}
     warnings = []
     for what, inter in interactions:
         for sid, st in inter.steps.items():
-            composed = "\n".join([st.prompt] + [f"{i}) {o.text}"
-                                                for i, o in enumerate(st.options, 1)])
-            if over(composed):
-                warnings.append(f"{what} [steps.{sid}]: prompt+options compose to "
-                                f"{len(composed.encode('utf-8'))} bytes — over the "
-                                f"~{MESSAGE_BYTES_BUDGET}-byte packet; the radio will "
-                                f"split it (worth shortening)")
+            options = "\n".join(f"{i}) {o.text}" for i, o in enumerate(st.options, 1))
+            if size(options) > options_budget:
+                warnings.append(f"{what} [steps.{sid}]: the option list is "
+                                f"{size(options)} bytes; it is never split, so it "
+                                f"must fit {options_budget} (shorten the options)")
+            narrative = st.prompt
+            start, intro = intros.get(what, (None, ""))
+            if sid == start and intro:
+                narrative = f"{intro}\n{st.prompt}"
+            if size(narrative) > MESSAGE_BYTES_BUDGET:
+                warnings.append(f"{what} [steps.{sid}]: the narrative (intro+prompt) is "
+                                f"{size(narrative)} bytes, over the "
+                                f"~{MESSAGE_BYTES_BUDGET}-byte packet; it will be split "
+                                f"(worth shortening)")
             for o in st.options:
-                if over(o.lore):
+                if size(o.lore) > MESSAGE_BYTES_BUDGET:
                     warnings.append(f"{what} [steps.{sid}]: a lore line is "
-                                    f"{len(o.lore.encode('utf-8'))} bytes — over the "
-                                    f"packet budget")
+                                    f"{size(o.lore)} bytes, over the packet budget")
     for lid, loc in campaign.locations.items():
-        if over(f"{loc.name}: {loc.description}"):
+        if size(f"{loc.name}: {loc.description}") > MESSAGE_BYTES_BUDGET:
             warnings.append(f"[locations.{lid}]: name+description exceed the "
                             f"packet budget")
+    if size(campaign.welcome) > MESSAGE_BYTES_BUDGET:
+        warnings.append("[campaign] welcome: exceeds the packet budget")
+    for aid, a in adventures.items():
+        for cid, ch in a.chapters.items():
+            # The arrival news: the narration plus where each room is played
+            # (a frequency name per room, ~30 bytes each).
+            banner = ch.announce or f"{ch.title}: {ch.description}"
+            where = sum(len(loc) + 20 for loc in ch.locations)
+            if ch.locations and size(banner) + where > MESSAGE_BYTES_BUDGET:
+                warnings.append(f"adventure '{aid}' [chapters.{cid}]: the arrival news "
+                                f"(announce + where each room is played) likely "
+                                f"exceeds the packet budget")
     for qid, q in quests.items():
         first = q.objectives[0].description if q.objectives else ""
         composed = f"{q.name}: {q.description}\n{first}"
-        if over(composed):
+        if size(composed) > MESSAGE_BYTES_BUDGET:
             warnings.append(f"quest '{qid}': the start message (name+description+"
                             f"first objective) exceeds the packet budget")
     return warnings
+
+
+def _charset_warnings(*content) -> list[str]:
+    """Player-facing text outside Latin-1.
+
+    The 2026-09-24 radio playtest: the T-Deck's font has no em dash (—) —
+    Latin-1 (accents, ñ, «», ·) renders, the rest may not. The lowest common
+    screen sets the rule, so every string any content carries is checked
+    (ids included: they are shown too, as channel names and in `mirar`)."""
+    found: dict[str, set[str]] = {}
+
+    def walk(value, path: str) -> None:
+        if isinstance(value, str):
+            bad = {c for c in value if ord(c) > 0xFF}
+            if bad:
+                found.setdefault(path, set()).update(bad)
+        elif is_dataclass(value):
+            for f in fields(value):
+                walk(getattr(value, f.name), f"{path}.{f.name}")
+        elif isinstance(value, dict):
+            for k, v in value.items():
+                walk(v, f"{path}[{k}]")
+        elif isinstance(value, (list, tuple)):
+            for i, v in enumerate(value):
+                walk(v, f"{path}[{i}]")
+
+    for i, root in enumerate(content):
+        walk(root, "")
+    return [f"text at {path.lstrip('.')} uses {''.join(sorted(chars))!r}, outside "
+            f"Latin-1 — some radios (the T-Deck) can't show it"
+            for path, chars in sorted(found.items())]
 
 
 # --- Sidequests --------------------------------------------------------
@@ -1199,4 +1394,5 @@ def load_npc(path) -> Npc:
                #  NPCs don't fight, so "attack" is monsters-only.
                on_noticing=_noticing(np, f"{ctx} [npc]", allowed=("shout", "quiet"),
                                      default="quiet"),
+               private=bool(np.get("private", False)),
                dialogue=dialogue)

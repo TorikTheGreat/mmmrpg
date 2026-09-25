@@ -101,7 +101,7 @@ def test_the_demo_campaign_end_to_end():
     assert "liberaste_a_tolo" in ana.flags
     _dm(w, "J2", "hablar prisionero")
     replies = _dm(w, "J2", "2")
-    assert "rep.desalmado" in bruno.flags
+    assert "rep.abandono_al_aprendiz" in bruno.flags
     assert any(r.kind == "channel" and r.target == "guarida" and "Tolo" in r.text
                for r in replies)                          # the room witnessed it
     assert "limpiar_tu_nombre" in bruno.quests            # the redemption quest auto-started
@@ -119,7 +119,8 @@ def test_the_demo_campaign_end_to_end():
     # --- the world remembers: Borin's dialogue changed ---
     _dm(w, "J1", "ir tienda")
     replies = _dm(w, "J1", "hablar borin")
-    assert "aprendiz" in _texts(replies).lower()          # world.* condition now shows it
+    assert "cuervos" in _texts(replies).lower()           # world.* condition now shows it
+    assert "robo" not in _texts(replies).lower()           # and the job is gone (not.)
 
     # --- redemption: Bruno pays his penance and the mark is erased ---
     _dm(w, "J2", "ir taberna")
@@ -129,12 +130,12 @@ def test_the_demo_campaign_end_to_end():
     penance = next(i for i in shown if step.options[i].text.startswith("Pagar ronda"))
     replies = _dm(w, "J2", str(shown.index(penance) + 1))
     assert bruno.quests["limpiar_tu_nombre"].done
-    assert "rep.desalmado" not in bruno.flags             # clean again
+    assert "rep.abandono_al_aprendiz" not in bruno.flags             # clean again
     assert "vuelven a mirarte" in _texts(replies)
 
     # --- factions: the town splits, and the world treats them apart ---
     _dm(w, "J1", "hablar borin")                          # Ana joins the militia
-    _answer(w, "J1", "borin", "mostrador", "Preguntar por la Milicia")
+    _answer(w, "J1", "borin", "mostrador", "¿Y la Milicia?")
     _answer(w, "J1", "borin", "milicia", "Unirse")
     _dm(w, "J2", "hablar encapuchado")                    # Bruno takes the mark
     _answer(w, "J2", "encapuchado", "sombra", "Escuchar")

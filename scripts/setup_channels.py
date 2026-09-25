@@ -8,15 +8,18 @@ channel from the content:
 
   - **world rooms** -> slots 1..3, all sharing the campaign's readable PSK, so a
     player pastes one key and then only edits the room name to move.
-  - **an adventure's rooms** -> slots 4..5, under *that adventure's* own key, so
-    recycling the slots doesn't let the last adventure's players listen in.
+  - **the adventure frequencies** -> slots 4..5, `aventura1`/`aventura2` (the
+    campaign's `adventure_channel`), under the campaign key too: every
+    adventure plays on them, so a radio is provisioned once for all of them.
+    An adventure that names its OWN frequencies (`channels`, maybe its own
+    `key_phrase`) needs `--adventure <id>` to put those in slots 4..5.
 
 It never touches channel 0 (LongFast / primary) and refuses to clobber a foreign
 channel it finds in a game slot. Writes can be dropped by a serial glitch, so it
 verifies name **and** PSK, and retries.
 
     python scripts/setup_channels.py /dev/ttyUSB0
-    python scripts/setup_channels.py /dev/ttyUSB0 --adventure cripta_del_goblin
+    python scripts/setup_channels.py /dev/ttyUSB0 --adventure <id>   # own frequencies
     python scripts/setup_channels.py --psk "criptaDelGoblin"     # just print a key
 """
 
@@ -52,15 +55,19 @@ LEGACY_NAMES = {"test_comms", "mmm-a", "mmm-b", "mmm-c", "mmm-d"}
 def our_room_names() -> set[str]:
     """Every channel name this project could legitimately have put in a slot.
 
-    Slots 4-5 are *designed* to be recycled between adventures, so a slot holding
-    the previous adventure's room is ours to overwrite — only a name we do not
+    Slots 4-5 held per-adventure names before (room names, then `cuervo1`-style
+    frequencies), so those are ours to overwrite — only a name we do not
     recognise at all is someone else's channel worth refusing.
     """
     campaign = load_campaign(CONTENT / "campaign.toml")
     names = set(campaign.world.locations) | set(LEGACY_NAMES)
+    names |= {campaign.frequency(i) for i in range(len(ADVENTURE_CHANNELS))}
     bestiary = load_bestiary(CONTENT / "bestiary")
     for adventure in load_adventures(CONTENT / "adventures", bestiary).values():
-        names |= set(adventure.locations)
+        names |= set(adventure.channels)
+        names |= set(adventure.locations)     # the pre-2026-09 room-named slots
+        stem = adventure.id.rsplit("_", 1)[-1][:10]
+        names |= {f"{stem}{i + 1}" for i in range(len(ADVENTURE_CHANNELS))}  # cuervo1…
     return names
 
 
@@ -72,6 +79,9 @@ def planned_channels(adventure_id: str | None = None) -> list[tuple[int, str, by
     plan = [(slot, room, world_key)
             for room, slot in allocate(campaign.world.locations, WORLD_CHANNELS).items()]
 
+    # Neutral frequencies, never room or adventure names: the slots are
+    # recycled per chapter and per adventure, and a named channel would lie.
+    adventure = None
     if adventure_id:
         bestiary = load_bestiary(CONTENT / "bestiary")
         adventures = load_adventures(CONTENT / "adventures", bestiary)
@@ -79,11 +89,9 @@ def planned_channels(adventure_id: str | None = None) -> list[tuple[int, str, by
             raise ContentError(f"unknown adventure '{adventure_id}' "
                                f"(available: {sorted(adventures)})")
         adventure = adventures[adventure_id]
-        key = base64.b64decode(readable_psk(adventure.key_phrase))
-        rooms = adventure.chapters[adventure.start_chapter].locations
-        warn_unallocated(f"adventure '{adventure_id}'", rooms, ADVENTURE_CHANNELS)
-        plan += [(slot, room, key)
-                 for room, slot in allocate(rooms, ADVENTURE_CHANNELS).items()]
+    key = base64.b64decode(readable_psk(campaign.adventure_key(adventure)))
+    plan += [(slot, campaign.frequency(i, adventure), key)
+             for i, slot in enumerate(ADVENTURE_CHANNELS)]
     return plan
 
 

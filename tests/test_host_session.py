@@ -44,3 +44,65 @@ def test_gm_ops_flow_through_the_session(tmp_path):
     last = s.transport.outbox[-1]
     assert last.kind == "channel" and last.channel == "plaza"
     s.close()
+
+
+class _Radio(SimTransport):
+    """A simulated radio that can drop off like the T-Beam did."""
+    def __init__(self):
+        super().__init__()
+        self.lost = False
+        self.closed = False
+
+    def close(self):
+        self.closed = True
+
+
+def test_a_lost_radio_is_reopened_and_its_inbox_survives(tmp_path, monkeypatch):
+    """Playtest 2026-09-24: the T-Beam dropped off USB 8 s after boot and the
+    host stayed up but deaf. Now it reopens by itself."""
+    import engine.mesh_host as host
+    monkeypatch.setattr(host, "REPLY_DELAY", 0)   # no airtime courtesy in a test
+    old = _Radio()
+    s = HostSession.boot(CAMPAIGN, transport=old, save_path=tmp_path / "s.json")
+    s.port = "/dev/fake"                     # behave like a radio session
+    fresh = _Radio()
+    s.opener = lambda: fresh
+    old.inject(Message("J1", "dm", None, "DM", "crear Ana"))   # arrived before the drop
+    old.lost = True
+    s.pump_once(now=1.0)
+    assert old.closed and s.transport is fresh
+    s.pump_once(now=2.0)                      # the salvaged message is processed
+    assert "J1" in s.world.pending
+
+
+def test_a_failed_reopen_keeps_the_salvaged_inbox(tmp_path, monkeypatch):
+    """Review: the drained inbox was a local, lost if the first reopen failed."""
+    import engine.mesh_host as host
+    monkeypatch.setattr(host, "REPLY_DELAY", 0)
+    old = _Radio()
+    s = HostSession.boot(CAMPAIGN, transport=old, save_path=tmp_path / "s.json")
+    s.port = "/dev/fake"
+    fresh = _Radio()
+    answers = [None, fresh]                  # still rebooting, then back
+    s.opener = lambda: answers.pop(0)
+    old.inject(Message("J1", "dm", None, "DM", "crear Ana"))
+    old.lost = True
+    s.pump_once(now=0.0)                      # reopen fails
+    s.pump_once(now=100.0)                    # reopen works
+    assert s.transport is fresh
+    s.pump_once(now=101.0)
+    assert "J1" in s.world.pending
+
+
+def test_a_radio_that_wont_come_back_is_retried_with_backoff(tmp_path):
+    old = _Radio()
+    s = HostSession.boot(CAMPAIGN, transport=old, save_path=tmp_path / "s.json")
+    s.port = "/dev/fake"
+    tries = []
+    s.opener = lambda: tries.append(1)       # returns None: still unplugged
+    old.lost = True
+    s.pump_once(now=0.0)
+    s.pump_once(now=1.0)                      # too soon: no new attempt
+    assert len(tries) == 1
+    s.pump_once(now=10.0)                     # past the first wait: try again
+    assert len(tries) == 2

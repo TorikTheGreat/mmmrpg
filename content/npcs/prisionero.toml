@@ -1,26 +1,36 @@
 # =====================================================================
 #  NPC dentro de una aventura (placement en [chapters.la_guarida.npcs]).
-#  El dilema moral que arranca el arco de reputación: la opción cruel
-#  marca rep.desalmado Y lo anuncia a la sala (announce) — el resto del
-#  arco lo llevan la quest de auto-inicio `limpiar_tu_nombre` y Roque.
+#  El dilema moral que arranca el arco de reputación. Reescrito tras el
+#  playtest del 2026-09-24: dejarlo atado era crueldad sin motivo («un
+#  testigo menos»); ahora es un DILEMA — desconfianza razonable (dice ser
+#  el aprendiz de Borin, pero ¿y si es un señuelo del Cuervo?). Y la marca
+#  sigue al hecho, no al motivo: el pueblo no conoce tus razones, solo
+#  sabe que abandonaste al aprendiz de Borin (rep.abandono_al_aprendiz,
+#  anunciado a la sala). El resto del arco lo llevan la quest de
+#  auto-inicio `limpiar_tu_nombre` y Roque.
 # =====================================================================
 
 [npc]
 id = "prisionero"
 name = "Tolo, el aprendiz"
-description = "Atado a un barril. El aprendiz de Borin, más asustado que herido."
+description = "Atado a un barril. Dice ser el aprendiz de Borin; no te mira a los ojos."
 start = "atado"
 
+# Punto de DECISIÓN (playtest 2026-09-24): si el grupo habla con Tolo en
+# escena pública («!hablar tolo» en el canal de la aventura), cada jugador
+# presente elige por su cuenta y carga con su elección; la sala ve lo que
+# eligió cada uno. Por mensaje directo es una conversación normal.
 [steps.atado]
-prompt = "«¡Sácame de aquí antes de que vuelva el Cuervo! Sé dónde esconden el hierro.»"
+decision = true
+prompt = "«¡Sácame antes de que vuelva el Cuervo! Sé dónde está el hierro, lo juro.»"
 
   [[steps.atado.options]]
   text = "Cortarle las cuerdas."
-  lore = "Tolo se frota las muñecas. «Detrás del trono, bajo la lona. Te debo una.»"
+  lore = "Tolo se frota las muñecas. «El hierro está bajo la lona, tras el trono. Pero el Cuervo duerme encima: tendrás que vencerlo.»"
   set_flags = ["liberaste_a_tolo"]
 
   [[steps.atado.options]]
-  text = "Dejarlo atado — un testigo menos."
-  lore = "Tolo te mira sin entender. Luego entiende."
-  set_flags = ["rep.desalmado"]
-  announce = "Un grito ahogado corta el aire: alguien dejó a Tolo atado a su suerte."
+  text = "Dejarlo atado: no te fías de él."
+  lore = "«¡Soy inocente!», grita. Quizá. Quizá no. Sigues adelante sin mirar atrás."
+  set_flags = ["rep.abandono_al_aprendiz"]
+  announce = "Los gritos de Tolo llenan la guarida: alguien lo dejó atado a su suerte."

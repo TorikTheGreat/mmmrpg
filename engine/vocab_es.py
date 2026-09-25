@@ -27,6 +27,10 @@ KEYWORDS = {
     "canales": "channels",
     "ayuda": "help",
     "help": "help",
+    "repetir": "repeat",
+    "usar": "use",
+    "equipar": "equip",
+    "abandonar": "abandon",
 }
 
 # Player-facing messages (Spanish). Two rules bind every string here:
@@ -45,6 +49,8 @@ USAGE = {
     "buy": "uso: comprar <objeto>",
     "attack": "uso: !atacar <objetivo>",
     "talk": "uso: hablar <alguien>",
+    "use": "uso: usar <objeto>",
+    "equip": "uso: equipar <objeto>",
 }
 
 # --- Dispatcher / gameplay messages ---
@@ -52,11 +58,13 @@ NO_CHARACTER = "aún no tienes personaje. Escribe «crear <nombre>» para empeza
 NOT_IMPLEMENTED = "«{verb}» todavía no está disponible."
 USE_ON_CHANNEL = "«{verb}» se hace en el canal del lugar (con !)."
 USE_BY_DM = "«{verb}» se hace por privado (DM al motor)."
-STATUS = ("{name} — PV {hp}/{max_hp} · ATQ {attack} · PREC {hit_chance}% "
+STATUS = ("{name}: PV {hp}/{max_hp} · ATQ {attack} · PREC {hit_chance}% "
           "· SIG {stealth} · PCP {perception} · INI {initiative} · Oro {gold}")
 STATUS_FACTION = " · {faction}"    # appended when the character belongs to one
+STATUS_PLACE = " · en {place}"     # where you are: a DM-only player never sees channels
 LOOK_HERE = "Contigo aquí: {who}."
 LOOK_ALONE = "Estás solo aquí."
+LOOK_CREATURES = "Hay aquí: {who}."
 HELP_LIST_HEADER = "Comandos"
 HELP_DETAIL_HINT = "Detalle: «ayuda <comando>»."
 HELP_UNKNOWN = "no existe el comando «{name}». Escribe «ayuda»."
@@ -77,10 +85,14 @@ COMMAND_HELP = {
     "sneak":     ("colarse <lugar>", "entrar sin anunciarte; te nota quien te percibe"),
     "buy":       ("comprar <objeto>", "comprar en la tienda"),
     "attack":    ("atacar <objetivo>", "atacar en combate"),
-    "talk":      ("hablar <alguien>", "conversar con quien esté aquí"),
-    "quests":    ("misiones", "tus misiones y en qué vas"),
+    "talk":      ("hablar <alguien>", "conversar con quien esté aquí; en una aventura, «!hablar» en el canal abre la escena al grupo"),
+    "quests":    ("misiones", "tus misiones activas; «misiones cumplidas» para las terminadas"),
     "channels":  ("canales", "tus canales secretos y sus claves"),
     "help":      ("ayuda", "lista de comandos; «ayuda <comando>» para detalle"),
+    "use":       ("usar <objeto>", "usar algo que llevas (una poción cura); en combate gasta tu turno"),
+    "equip":     ("equipar <objeto>", "ponerte equipo (un arma suma su daño a tu ATQ); uno por tipo; en combate gasta tu turno"),
+    "abandon":   ("abandonar [misión]", "dejar la aventura en la que estás, o una misión"),
+    "repeat":    ("repetir", "el DM te reenvía su último mensaje; «!!» repite tu último comando"),
 }
 
 # --- Character creation ---
@@ -88,8 +100,8 @@ STAT_LABELS = {"max_hp": "PV máx", "gold": "Oro", "attack": "ATQ", "hit_chance"
                "stealth": "SIG", "perception": "PCP", "initiative": "INI"}
 ALREADY_HAS_CHARACTER = "ya tienes un personaje: {name}."
 CREATING = "Creando a {name}."
-ASK_DESCRIPTION = "Por último, describe a {name} en una línea — qué lo mueve, qué ama, qué odia. O «-» para omitir."
-CHOOSE_ORIGIN = "Elige tu origen:\n{options}"
+ASK_DESCRIPTION = "Por último, describe a {name} en una línea: qué lo mueve, qué ama, qué odia. O «-» para omitir."
+CHOOSE_ORIGIN = "Elige tu origen:"
 INVALID_CHOICE = "Elige un número de la lista."
 CHOICE_MADE = "{lore}  ({effects})"
 BORN_SUFFIX = "Llegas a {location}."
@@ -113,6 +125,7 @@ SNEAK_OK = "Te cuelas en {location}."
 
 # --- Shop ---
 SHOP_HEADER = "En venta:"
+BUY_EQUIP_HINT = "Es equipo: escribe «equipar {item}» para que cuente."
 BUY_OK = "Compras {item} por {price}o. Te quedan {gold}o."
 BUY_NO_SHOP_HERE = "aquí no hay tienda."
 BUY_NO_ITEM = "no existe «{item}» en la tienda."
@@ -124,13 +137,43 @@ LOOK_NPCS = "Puedes hablar con: {who}."
 NO_NPC = "aquí no hay nadie que se llame «{npc}»."
 DIALOGUE_LEFT = "Dejas la conversación atrás."
 DIALOGUE_OVER = "No hay más que decir."
+STILL_TALKING = "Sigues hablando con {who}. Responde con un número:"
+NOTHING_TO_REPEAT = "No hay nada que repetir todavía."
+NO_OPEN_QUESTION = "No tienes ninguna pregunta abierta. Para hablar con alguien: «hablar <nombre>»."
+SCENE_LISTENING = "Tu personaje escucha la conversación de {name}."
+SCENE_SILENT = "{name} se queda callado. Cualquiera puede responder (!número)."
+SCENE_TAKEOVER = "{name} toma la palabra."
+SCENE_ONLY_ADVENTURE = "Las escenas en grupo son solo en aventuras. Habla por mensaje directo: «hablar {npc}»."
+SCENE_PRIVATE_NPC = "{name} prefiere hablar a solas: escríbele por mensaje directo."
+DECISION_WAITING = "{who} espera tu decisión. Responde con un número:"
+DECISION_OPEN = "Cada uno decide por su cuenta: responde !número aquí, o por mensaje directo."
+DECISION_CHOICE = "{name}: {choice}"
 CANT_AFFORD = "No te alcanza: cuesta {cost}o y tienes {gold}o. Reúne más e inténtalo."
 RECEIVED = "Recibes: {items}."
+USE_NOT_CARRIED = "no llevas «{item}»."
+ABANDON_WHAT = "No estás en ninguna aventura. Para dejar una misión: «abandonar <misión>»."
+ABANDON_NOTHING = "no tienes ninguna misión ni aventura llamada «{what}»."
+ABANDON_IN_COMBAT = "no puedes abandonar en pleno combate: primero huye («ir <lugar>»)."
+ABANDONED_QUEST = "Dejas la misión {name}."
+ABANDONED_ADVENTURE = "Abandonas {title}."
+USE_IS_EQUIPMENT = "{item} no se usa: se equipa. Escribe «equipar {item}»."
+EQUIP_NOT_EQUIPMENT = "{item} no es equipo."
+EQUIP_ALREADY = "Ya tienes equipado: {item}."
+EQUIP_DONE = "Te equipas con {item} ({bonus}). Antes: {old}."
+EQUIP_DONE_FIRST = "Te equipas con {item} ({bonus})."
+EQUIP_PUBLIC = "{name} se equipa con {item}."
+EQUIP_BONUS = {"damage": "daño +{n}"}
+STATUS_EQUIPPED = " · {slot}: {item}"
+INVENTORY_IN_USE = "{item} (en uso)"
+USE_NO_EFFECT = "{item} no tiene un uso directo."
+USE_ALREADY_FULL = "Ya estás al máximo de PV; guardas {item}."
+USE_HEALED = "Usas {item}: recuperas {hp} PV ({now}/{max})."
+USE_HEALED_PUBLIC = "{name} usa {item} y recupera {hp} PV."
 ENTRY_LOCKED = "Todavía no ves cómo entrar ahí."
 
 # --- Secret channels ---
-CHANNEL_DELIVERED = "Canal secreto — nombre: {name}\nclave: {psk}\nAñádelo en la app con ese nombre y clave, tal cual."
-CHANNEL_LINE = "{name} — clave: {psk}"
+CHANNEL_DELIVERED = "Canal secreto. Nombre: {name}\nclave: {psk}\nAñádelo en la app con ese nombre y clave, tal cual."
+CHANNEL_LINE = "{name}, clave: {psk}"
 NO_CHANNELS = "No tienes canales secretos."
 
 # --- Settlements ---
@@ -143,13 +186,15 @@ RAID_ROBBED_PUBLIC = "Le vacían los bolsillos a {name}."
 RAID_ROBBED = "Te quitan {gold}o."
 
 # --- Sidequests ---
-QUEST_STARTED = "Nueva misión — {name}: {description}\nAhora: {objective}"
-QUEST_ADVANCED = "{name} — ahora: {objective}"
-QUEST_DONE = "Misión cumplida — {name}."
-QUEST_LINE = "{name} — {objective}"
-QUEST_LINE_DONE = "{name} — cumplida"
-NO_QUESTS = "No tienes misiones."
-NO_ADVENTURE_SLOT = "Ahora no es el momento — inténtalo más tarde."
+QUEST_STARTED = "Nueva misión: {name}. {description}\nAhora: {objective}"
+QUEST_ADVANCED = "{name}. Ahora: {objective}"
+QUEST_DONE = "Misión cumplida: {name}."
+QUEST_LINE = "{name}: {objective}"
+QUEST_LINE_DONE = "{name}: cumplida"
+NO_QUESTS = "No tienes misiones activas. Las terminadas: «misiones cumplidas»."
+NO_DONE_QUESTS = "Todavía no cumpliste ninguna misión."
+DONE_KEYWORD = "cumplidas"
+NO_ADVENTURE_SLOT = "Ahora no es el momento; inténtalo más tarde."
 ALREADY_INSIDE = "Ya estás en medio de otra aventura."
 
 # --- Combat ---
@@ -169,8 +214,12 @@ FIGHT_DISSOLVES = "La pelea se disuelve: no queda nadie que pelear."
 PLAYER_DOWN = "{name} cae."
 
 # --- Turn machine ---
-TURN_ANNOUNCE = "Turno de {name} — {secs}s."
-TURN_REMIND = "Turno de {name} — quedan {secs}s."
+TURN_ANNOUNCE = "Turno de {name}: {secs}s."
+TURN_REMIND = "Turno de {name}: quedan {secs}s."
 TURN_EXPIRED = "{name} pierde el turno."
 COMBAT_VICTORY = "¡Victoria!"
 COMBAT_DEFEAT = "Derrota. El grupo cae."
+
+# --- Story ---
+CHAPTER_WHERE = "Ahora se juega en: {where}."
+CHAPTER_ROOM = "{name}, canal {channel}"

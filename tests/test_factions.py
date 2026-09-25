@@ -38,7 +38,7 @@ def test_recruitment_is_gated_by_faction_none():
     w = new_world()
     with_char(w, "J1", location="tienda")
     _dm(w, "J1", "hablar borin")
-    _pick(w, "J1", "borin", "mostrador", "Preguntar por la Milicia")
+    _pick(w, "J1", "borin", "mostrador", "¿Y la Milicia?")
     replies = _pick(w, "J1", "borin", "milicia", "Unirse")
     assert w.characters["J1"].faction == "milicia"
     assert "Milicia" in _texts(replies)
@@ -47,7 +47,7 @@ def test_recruitment_is_gated_by_faction_none():
     _dm(w, "J1", "hablar borin")
     step = w.npcs["borin"].dialogue.steps["mostrador"]
     shown_texts = [step.options[i].text for i in w.pending["J1"].shown]
-    assert not any(t.startswith("Preguntar por la Milicia") for t in shown_texts)
+    assert not any(t.startswith("¿Y la Milicia?") for t in shown_texts)
 
 
 def test_defection_is_visible_only_to_the_rival_and_announces():

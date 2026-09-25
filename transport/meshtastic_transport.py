@@ -125,10 +125,19 @@ class MeshtasticTransport(Transport):
         self._lock = threading.Lock()   # guards the channel map: written on the main thread,
         #                                 read by _on_receive on the meshtastic reader thread
         self.set_channels(location_channels)
+        self.lost = False               # set when the library reports the link gone
         self._iface = SerialInterface(devPath=port)
         self._my_num = self._iface.myInfo.my_node_num
         self.node = node_id(self._my_num)
         pub.subscribe(self._on_receive, "meshtastic.receive")
+        pub.subscribe(self._on_lost, "meshtastic.connection.lost")
+
+    def _on_lost(self, interface) -> None:
+        """The radio vanished (USB reset, reboot, a brownout on transmit —
+        the T-Beam did it 8 s into the first real playtest). Flag it; the
+        host reopens. Without this the node stays up but deaf."""
+        if interface is self._iface:
+            self.lost = True
 
     def _throttle(self) -> None:
         """Space out our transmissions by at least `send_gap` seconds, so we

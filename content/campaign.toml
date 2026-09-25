@@ -14,6 +14,13 @@ name = "La cripta del goblin"
 description = "Un pueblo aterrorizado, y lo que se esconde en la ladera."
 key_phrase = "criptaDelGoblin"   # -> PSK legible de los canales públicos (DESIGN §6)
 turn_limit = 120                 # segundos por turno de combate
+# Los dos canales de aventura se llaman aventura1/aventura2 (todas las
+# aventuras los comparten, con la clave de arriba). Cambiable aquí.
+adventure_channel = "aventura"
+# Lo que oye todo personaje recién nacido, después de su ficha: por dónde
+# empezar (en el primer playtest real nadie le decía al jugador que había un
+# tutorial).
+welcome = "Mira, la pregonera, está en la plaza y enseña a los recién llegados: escríbele «hablar Mira» por mensaje directo."
 
 [world]
 locations = ["plaza", "tienda", "taberna"]
@@ -114,7 +121,7 @@ hit_chance = 70
 stealth = 20
 perception = 30
 initiative = 5
-default_description = "No se dignó a describirse. Un misterio — o pereza."
+default_description = "No se dignó a describirse. Un misterio... o pereza."
 
 # ---------------------------------------------------------------------
 #  Tienda (atada a una ubicación del mundo)
@@ -127,7 +134,8 @@ location = "tienda"
   id = "espada_corta"
   name = "Espada corta"
   price = 10
-  damage = 4
+  slot = "arma"      # equipo: se equipa («equipar»), no se usa
+  damage = 4         # suma al ATQ mientras está equipada
   stock = 1
 
   [[shop.items]]

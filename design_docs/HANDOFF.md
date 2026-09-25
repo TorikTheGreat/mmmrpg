@@ -19,6 +19,7 @@ El resto de DESIGN.md es historia del PoC: útil como contexto, no como instrucc
 
 ## 2. Estado real del repositorio (verificado, no de memoria)
 
+- **Primer playtest sobre radio real (2026-09-24, T-Deck + T-Beam)**: campaña demo jugada entera por Marco. Sus 25 notas están en `design_docs/playtest_notas.md`; 24 implementadas el mismo día (empaquetado de mensajes con `[n/N]` y opciones indivisibles, nombres flexibles, `repetir`, `!!`, `usar`, `abandonar`, `not.` en el DSL, frecuencias de aventura genéricas `aventura1/2` con la clave de la campaña, `equipar` (equipo ≠ usables), anuncio de capítulo, escenas públicas con decisiones por jugador, reconexión de la radio, higiene Latin-1…). **Pendiente antes del próximo playtest:** reaprovisionar T-Beam y T-Deck (`setup_channels.py <puerto>`, una vez para todas las aventuras) — Marco lo pedirá.
 - **Interfaces Textual: HECHAS (2026-07-30)** — `engine/gm.py`, `HostSession`, `ui/cabina.py`, `ui/jugador.py`, con revisión adversarial aplicada (ver DESIGN 14.2 «Interfaces de terminal»). Dependencias opcionales declaradas en pyproject: extras `ui` (textual) y `radio` (meshtastic). **Sin probar sobre radio real todavía** — el modo `--sim` de ambas apps sí está ejercitado por tests headless; la primera corrida con radios queda para cuando Marco las conecte.
 - **Revisión adversarial de la progresión trenzada: HECHA (2026-07-27, nocturna).** 15 defectos
   distintos, 10 reportados y corregidos con regresión (los gordos: `vencio.*` cruzaba colisiones

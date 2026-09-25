@@ -26,7 +26,7 @@ from transport.channels import (
 from transport.meshtastic_transport import MeshtasticTransport
 from transport.telemetry import Telemetry
 
-from . import combat, dispatch, raids, story
+from . import combat, delivery, dispatch, interaction, raids, story
 from .errors import ContentError, SaveError
 from .loader import (
     load_content,
@@ -39,6 +39,9 @@ TELEMETRY_PATH = ROOT / "telemetry.csv"   # one CSV row per rx/tx/ack/chapter, f
 SAVES_DIR = ROOT / "saves"                # one save per campaign id, gitignored
 BLOCKLIST_PATH = ROOT / "blocklist.json"  # JSON array of node ids; deployment config, not state
 POLL_SECONDS = 1.0
+SETTLEMENT_ATTEMPTS = 2                # in-loop provisioning; backoff retries later
+RECONNECT_FIRST_WAIT = 5.0   # s before retrying a lost radio; doubles per failure
+RECONNECT_MAX_WAIT = 60.0
 REPLY_DELAY = float(os.environ.get("MESH_REPLY_DELAY", "3.0"))
 # Wait this long after receiving a player's message before answering, so their radio has left its
 # transmit/ACK window (LoRa half-duplex). Telemetry: a reply landing in a free window is ACKed in
@@ -91,11 +94,12 @@ def refresh_labels(world: WorldState, channels: dict[str, int]) -> None:
     """Tell the engine which radio-channel name carries each live room.
 
     The players' radios keep the channel names they were provisioned with
-    (`setup_channels.py` writes room names: the world's rooms, and the start
-    chapter's rooms for the adventure) even as chapter transitions put other
-    rooms on those slots. So the label for a room is the *provisioned* name of
-    the slot it currently rides — that is the name the stock app shows, and
-    what a player needs to know to type `!atacar` in the right place.
+    (`setup_channels.py`: the world's rooms by id, and the adventure's neutral
+    frequencies `<base>1`, `<base>2`). So the label for a room is the
+    *provisioned* name of the slot it currently rides — the name the stock
+    app shows, and what a player needs to type `!atacar` in the right place.
+    (For adventure rooms the engine derives the same name itself:
+    `WorldState.channel_label`.)
     """
     provisioned = {slot: room
                    for room, slot in allocate(list(world.campaign.world.locations),
@@ -104,9 +108,8 @@ def refresh_labels(world: WorldState, channels: dict[str, int]) -> None:
                         for room, slot in allocate(list(world.founded),
                                                    SETTLEMENT_SLOTS).items()})
     for inst in world.running.values():
-        start_rooms = inst.adventure.chapters[inst.adventure.start_chapter].locations
-        provisioned.update(
-            {slot: room for room, slot in allocate(start_rooms, ADVENTURE_CHANNELS).items()})
+        provisioned.update({slot: world.campaign.frequency(i, inst.adventure)
+                            for i, slot in enumerate(ADVENTURE_CHANNELS)})
     world.location_labels = {room: provisioned[slot]
                              for room, slot in channels.items() if slot in provisioned}
 
@@ -157,7 +160,9 @@ def provision_settlements(world: WorldState, transport, port: str,
     try:
         raw_plan = [(slot, name, base64.b64decode(psk)) for slot, name, psk in stale]
         ours = set(world.campaign.settlements) | {name for _, name, _ in raw_plan}
-        if provision(port, raw_plan, ours):
+        # Few attempts: this runs inside the game loop (nothing else is
+        # served meanwhile), and a failure is retried later with backoff.
+        if provision(port, raw_plan, ours, attempts=SETTLEMENT_ATTEMPTS):
             for _, name, psk in stale:
                 provisioned[name] = psk
             provisioned.pop("__failures__", None)
@@ -171,22 +176,27 @@ def provision_settlements(world: WorldState, transport, port: str,
     # The reopen sits in the same danger window (the radio may still be
     # rebooting from the writes) — retry briefly rather than die holding
     # everyone's undelivered messages.
-    fresh = None
-    for attempt in range(5):
-        try:
-            fresh = MeshtasticTransport(port, channel_map(world), dm_channel=DM_CHANNEL,
-                                        send_gap=SEND_GAP, debug=DEBUG,
-                                        telemetry=transport.telemetry)
-            break
-        except Exception as e:                  # noqa: BLE001
-            print(f"WARNING: radio not back yet ({e}); retrying", file=sys.stderr)
-            time.sleep(3)
+    fresh = open_radio(port, world, transport.telemetry, attempts=5)
     if fresh is None:
         raise RuntimeError(f"the radio on {port} did not come back after "
                            f"provisioning — check the hardware and relaunch")
     for msg in pending_msgs:
         fresh.inject(msg)
     return fresh
+
+
+def open_radio(port: str, world: WorldState, telemetry=None, *, attempts: int = 1,
+               wait: float = 3.0):
+    """Open the DM radio on the live channel map; None if it won't come up."""
+    for attempt in range(attempts):
+        try:
+            return MeshtasticTransport(port, channel_map(world), dm_channel=DM_CHANNEL,
+                                       send_gap=SEND_GAP, debug=DEBUG, telemetry=telemetry)
+        except Exception as e:                  # noqa: BLE001 — a rebooting radio throws
+            print(f"WARNING: radio not up yet ({e})", file=sys.stderr)
+            if attempt + 1 < attempts:
+                time.sleep(wait)
+    return None
 
 
 def _provision_backoff(provisioned: dict[str, str], now: float) -> None:
@@ -235,6 +245,7 @@ def transition_aware_send(transport, replies, world, prev_map, on_send=None):
     then settle on the new map so incoming traffic routes to the new rooms.
     Returns the map now in force, to be threaded back in on the next call.
     """
+    replies = delivery.pack(world, replies)   # packets, numbering, question last
     new_map = channel_map(world)
     if new_map != prev_map:
         transport.set_channels({**prev_map, **new_map})  # old feedback + new scene-set both land
@@ -307,7 +318,11 @@ def main(argv: list[str] | None = None) -> int:
     session.rearm(time.monotonic())
     try:
         while True:
-            session.pump_once(time.monotonic())
+            try:
+                session.pump_once(time.monotonic())
+            except Exception as e:              # noqa: BLE001 — a serial hiccup mid-send
+                # must not kill the node: the next pass reconnects if needed.
+                print(f"WARNING: host loop: {type(e).__name__}: {e}", file=sys.stderr)
             time.sleep(POLL_SECONDS)
     except KeyboardInterrupt:
         print("\nbye")
@@ -345,6 +360,11 @@ class HostSession:
         self.channels = channel_map(world)
         refresh_labels(world, self.channels)
         self.provisioned: dict = {}
+        # Reconnection: how to reopen the radio, and when to try next.
+        self.opener = (lambda: open_radio(port, world, telemetry)) if port else None
+        self._reopen_at = 0.0
+        self._reopen_wait = RECONNECT_FIRST_WAIT
+        self._salvaged: list = []            # inbox rescued from a lost link
         self._blocklist_mtime = _mtime(BLOCKLIST_PATH)
         world.blocked = load_blocklist(BLOCKLIST_PATH, set())
 
@@ -403,8 +423,44 @@ class HostSession:
         self.send(combat.rearm(self.world, now))
         raids.rearm(self.world, now)
 
+    def _reconnect(self, now: float) -> bool:
+        """Reopen a radio the library reported lost. True once linked again.
+
+        Retries spaced out (doubling up to a minute): a radio mid-reboot
+        refuses for a few seconds, one unplugged refuses until it's back —
+        either way the node keeps its world and its unsent inbox, and the
+        game resumes by itself instead of staying up but deaf."""
+        if now < self._reopen_at:
+            return False
+        try:
+            # Kept on the session, not in a local: a failed reopen must not
+            # lose what the dead link had already heard.
+            self._salvaged += list(self.transport.receive())
+            self.transport.close()
+        except Exception:                         # noqa: BLE001 — it's already gone
+            pass
+        fresh = self.opener() if self.opener else None
+        if fresh is None:
+            self._reopen_at = now + self._reopen_wait
+            self._reopen_wait = min(self._reopen_wait * 2, RECONNECT_MAX_WAIT)
+            self._note(f"radio perdida; reintento en {int(self._reopen_at - now)}s")
+            return False
+        for msg in self._salvaged:
+            fresh.inject(msg)
+        self._salvaged = []
+        self.transport = fresh
+        self.channels = channel_map(self.world)
+        refresh_labels(self.world, self.channels)
+        self._reopen_wait = RECONNECT_FIRST_WAIT
+        self._note("radio reconectada")
+        if self.telemetry:
+            self.telemetry.log("reconnected", detail=f"port={self.port}")
+        return True
+
     def pump_once(self, now: float) -> None:
         """One host-loop iteration: hot-reload, messages, ticks, provisioning."""
+        if getattr(self.transport, "lost", False) and not self._reconnect(now):
+            return                              # nothing to do until the radio is back
         mtime = _mtime(BLOCKLIST_PATH)
         if mtime != self._blocklist_mtime:     # hot-reload: blocking mid-playtest
             self._blocklist_mtime = mtime      # must not need a restart
@@ -421,7 +477,8 @@ class HostSession:
                 if self.port is not None:
                     time.sleep(REPLY_DELAY)   # let the sender's radio free up
             self.send(replies)
-        timed = combat.tick(self.world, now) + raids.tick(self.world, now)
+        timed = (combat.tick(self.world, now) + raids.tick(self.world, now)
+                 + interaction.tick_scenes(self.world, now))
         if timed:
             # Only the ticks mutate between messages; on a quiet second the
             # story/quest sweep has nothing to find and the SBC skips it.

@@ -9,7 +9,7 @@ player-to-player DM — node to node, the engine never sees it.
 
     python -m ui.jugador --radio /dev/ttyACM0 --radio /dev/ttyUSB1
     python -m ui.jugador --sim J1 --sim J2
-    python -m ui.jugador --radio /dev/ttyACM0 --adventure la_bodega_del_cuervo
+    python -m ui.jugador --radio /dev/ttyACM0
 
 Same threading contract as the cockpit: links are touched only by the pump
 worker; the UI enqueues sends and receives feed lines via call_from_thread.
@@ -254,8 +254,6 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--sim", action="append", default=[],
                     help="a simulated player's node id (repeatable)")
     ap.add_argument("--campaign", default="content/campaign.toml")
-    ap.add_argument("--adventure", default=None,
-                    help="also map this adventure's start rooms (serial tabs)")
     ap.add_argument("--dm", default="", help="the DM node id (serial; else learned)")
     args = ap.parse_args(argv)
     if not args.radio and not args.sim:
@@ -266,7 +264,7 @@ def main(argv: list[str] | None = None) -> int:
     for node in args.sim:
         panes.append(Pane(hub.link(node)))
     if args.radio:
-        rooms = radio_rooms(args.campaign, args.adventure)
+        rooms = radio_rooms(args.campaign)
         for port in args.radio:
             panes.append(Pane(SerialLink(port, rooms, dm_node=args.dm)))
     Jugador(panes, hub).run()

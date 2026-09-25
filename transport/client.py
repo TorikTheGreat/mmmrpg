@@ -23,12 +23,13 @@ from .channels import (
 from .meshtastic_transport import MeshtasticTransport
 
 
-def _rooms(adventure_id: str | None = None) -> dict[str, int]:
-    """The room->slot map, so `/c <room>` takes real room names.
+def _rooms() -> dict[str, int]:
+    """The channel->slot map, so `/c <channel>` takes the names on the radio.
 
-    Includes the chosen adventure's rooms as well as the world's: mapping only
-    the world would leave a player standing in a crypt unable to say anything —
-    `broadcast` drops an unmapped room in silence.
+    Includes the adventure frequencies (`aventura1`, `aventura2`) as well as
+    the world's rooms: mapping only the world would leave a player in a
+    crypt unable to say anything — `broadcast` drops an unmapped name in
+    silence.
     """
     from pathlib import Path
 
@@ -36,10 +37,11 @@ def _rooms(adventure_id: str | None = None) -> dict[str, int]:
 
     c = load_content(Path(__file__).resolve().parent.parent / "content" / "campaign.toml")
     rooms = allocate(c.campaign.world.locations, WORLD_CHANNELS)
-    if adventure_id:
-        adventure = c.adventures[adventure_id]
-        start = adventure.chapters[adventure.start_chapter].locations
-        rooms.update(allocate(start, ADVENTURE_CHANNELS))
+    # The generic frequencies, plus any adventure's own (same slots: the
+    # radio holds whichever set it was provisioned with).
+    for adventure in [None, *c.adventures.values()]:
+        rooms.update({c.campaign.frequency(i, adventure): slot
+                      for i, slot in enumerate(ADVENTURE_CHANNELS)})
     return rooms
 
 
@@ -53,12 +55,11 @@ def _printer(transport: MeshtasticTransport, stop: threading.Event) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
-    if len(argv) not in (2, 3):
-        print("usage: python -m transport.client <serial-port> <dm-node-id> [<adventure-id>]")
+    if len(argv) != 2:
+        print("usage: python -m transport.client <serial-port> <dm-node-id>")
         return 2
     port, dm_node = argv[0], argv[1]
-    adventure_id = argv[2] if len(argv) == 3 else None
-    rooms = _rooms(adventure_id)
+    rooms = _rooms()
     transport = MeshtasticTransport(port, rooms, dm_channel=DM_CHANNEL, send_gap=SEND_GAP)
     print(f"rooms: {rooms}")
     print(f"player {transport.node} up on {port}; DM node {dm_node}")

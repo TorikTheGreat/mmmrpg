@@ -68,7 +68,7 @@ def _print_summary(c: Campaign, origins: dict[str, Origin], bestiary: dict[str, 
     print(f"\nAdventures ({len(adventures)}):")
     for aid, a in adventures.items():
         hook = " ∧ ".join(a.entry) or "— (no hook declared: unreachable)"
-        print(f"  - {a.title} ({aid})   key phrase: {a.key_phrase}")
+        print(f"  - {a.title} ({aid})")
         print(f"      hook: {hook}")
         for cid, ch in a.chapters.items():
             marks = ("  [start]" if cid == a.start_chapter else "") + \

@@ -28,10 +28,20 @@ def grant(world: WorldState, node: str, char: Character, quest_id: str) -> list[
     quest = world.quests.get(quest_id)
     if quest is None or quest_id in char.quests:
         return []               # loader-validated; a re-grant just isn't news
-    char.quests[quest_id] = QuestProgress()
-    first = quest.objectives[0]
+    progress = QuestProgress()
+    # Objectives already met at the moment of granting (the tutorial's first
+    # one is met by the very answer that grants it) are skipped silently, so
+    # the start message names the goal that is actually next — not a stale
+    # one immediately followed by "now: ..." (playtest 2026-09-24). The last
+    # objective is left for the sweep, which completes the quest properly.
+    while (progress.objective < len(quest.objectives) - 1
+           and all(world.condition_met(char, c)
+                   for c in quest.objectives[progress.objective].done_when)):
+        progress.objective += 1
+    char.quests[quest_id] = progress
+    current = quest.objectives[progress.objective]
     return [Reply("dm", node, vocab.QUEST_STARTED.format(
-        name=quest.name, description=quest.description, objective=first.description))]
+        name=quest.name, description=quest.description, objective=current.description))]
 
 
 def advance(world: WorldState) -> list[Reply]:
@@ -53,6 +63,7 @@ def _auto_start(world: WorldState, node: str, char: Character) -> list[Reply]:
     replies: list[Reply] = []
     for quest_id, quest in world.quests.items():
         if (quest.start_when and quest_id not in char.quests
+                and f"abandono.{quest_id}" not in char.flags     # they said no
                 and all(world.condition_met(char, c) for c in quest.start_when)):
             replies += grant(world, node, char, quest_id)
     return replies
@@ -104,17 +115,22 @@ def _complete(world: WorldState, node: str, char: Character, quest) -> list[Repl
     return replies
 
 
-def status_lines(world: WorldState, char: Character) -> str:
-    """The `misiones` view: every active quest and the objective it is on."""
+def status_lines(world: WorldState, char: Character, *, done: bool = False) -> str:
+    """The `misiones` view: the ACTIVE quests and the objective each is on —
+    or, with `done`, the finished ones (`misiones cumplidas`). Split on
+    Marco's call: the finished list only grows, and the everyday view must
+    stay short enough to read (and to fit a packet)."""
     lines = []
     for quest_id, progress in char.quests.items():
         quest = world.quests.get(quest_id)
-        if quest is None:
+        if quest is None or progress.done != done:
             continue
-        if progress.done:
+        if done:
             lines.append(vocab.QUEST_LINE_DONE.format(name=quest.name))
         else:
             objective = quest.objectives[progress.objective]
             lines.append(vocab.QUEST_LINE.format(name=quest.name,
                                                  objective=objective.description))
-    return "\n".join(lines) if lines else vocab.NO_QUESTS
+    if lines:
+        return "\n".join(lines)
+    return vocab.NO_DONE_QUESTS if done else vocab.NO_QUESTS

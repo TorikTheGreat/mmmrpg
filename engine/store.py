@@ -87,6 +87,7 @@ def _character_data(c: Character, world: WorldState) -> dict:
         "attack": c.attack, "hit_chance": c.hit_chance,
         "stealth": c.stealth, "perception": c.perception, "initiative": c.initiative,
         "location": c.location, "inventory": list(c.inventory),
+        "equipped": dict(sorted(c.equipped.items())),
         "sneaking": c.sneaking, "noticed_by": sorted(c.noticed_by),
         "creation_seed": c.creation_seed, "adventure": c.adventure,
         "flags": sorted(c.flags),
@@ -111,7 +112,7 @@ def _pending_data(p: PendingCreation | PendingDialogue) -> dict:
     # without it rather than guess.
     if isinstance(p, PendingDialogue):
         return {"kind": p.kind, "source": p.source, "step": p.step,
-                "shown": list(p.shown), "location": p.location}
+                "shown": list(p.shown), "location": p.location, "mode": p.mode}
     return {
         "kind": "creation",
         "name": p.name, "seed": p.seed, "stage": p.stage,
@@ -316,6 +317,17 @@ def _restore_character(node: str, raw: dict, world: WorldState) -> Character:
     for item in char.inventory:
         if item not in known_items:
             raise SaveError(f"{ctx}: inventory item '{item}' is not in the loaded content")
+    # Optional (saves before 2026-09-24 had no equipment): absent = nothing on.
+    equipped = raw.get("equipped", {})
+    if not isinstance(equipped, dict):
+        raise SaveError(f"{ctx}: field 'equipped' must be a table, got {equipped!r}")
+    catalog = world.campaign.shop.by_id() if world.campaign.shop else {}
+    for slot, item in equipped.items():
+        if item not in char.inventory:
+            raise SaveError(f"{ctx}: equips '{item}', which it does not carry")
+        if catalog[item].slot != slot:
+            raise SaveError(f"{ctx}: '{item}' is not worn in slot '{slot}'")
+    char.equipped = {str(k): str(v) for k, v in equipped.items()}
     for qid, raw_p in raw.get("quests", {}).items():
         quest = world.quests.get(qid)
         if quest is None:
@@ -412,8 +424,10 @@ def _restore_dialogue(node: str, kind: str, raw: dict, world: WorldState) -> Pen
     p = PendingDialogue(
         kind=kind, source=_str(raw, "source", ctx), step=_str(raw, "step", ctx),
         shown=[_as_int(i, f"{ctx} shown") for i in raw.get("shown", [])],
-        location=raw.get("location", ""),
+        location=raw.get("location", ""), mode=raw.get("mode", ""),
     )
+    if p.mode not in ("", "scene", "decision"):
+        raise SaveError(f"{ctx}: mode must be '', 'scene' or 'decision', got {p.mode!r}")
     if kind == "npc":
         npc = world.npcs.get(p.source)
         if npc is None:

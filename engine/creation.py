@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from . import quests, render, secret_channels
 from . import vocab_es as vocab
-from .interaction import parse_choice, present_step, visible_options
+from .interaction import parse_choice, step_replies, visible_options
 from .render import format_effects
 from .model import Origin
 from .reply import Reply
@@ -33,7 +33,8 @@ def start_creation(world: WorldState, node: str, name: str) -> list[Reply]:
         return [Reply("dm", node, vocab.ALREADY_HAS_CHARACTER.format(name=existing.name))]
     world.pending[node] = PendingCreation(name=name, seed=world.next_seed())
     intro = vocab.CREATING.format(name=name)
-    return [Reply("dm", node, f"{intro}\n{vocab.CHOOSE_ORIGIN.format(options=_list_origins(world))}")]
+    return [Reply("dm", node, f"{intro}\n{vocab.CHOOSE_ORIGIN}"),
+            Reply("dm", node, _list_origins(world), block=True)]
 
 
 def advance_creation(world: WorldState, node: str, text: str) -> list[Reply]:
@@ -49,7 +50,7 @@ def advance_creation(world: WorldState, node: str, text: str) -> list[Reply]:
         origin = world.origins[order[idx]]
         pending.origin = origin.id
         pending.stage = "step"
-        return [Reply("dm", node, f"{origin.intro}\n{_stand_on(world, pending, origin, origin.graph.start)}")]
+        return _stand_on(world, node, pending, origin, origin.graph.start, lead=origin.intro)
 
     if pending.stage == "step":
         origin = world.origins[pending.origin]
@@ -70,7 +71,7 @@ def advance_creation(world: WorldState, node: str, text: str) -> list[Reply]:
             pending.channel_ids.append(option.give_channel)
         confirm = vocab.CHOICE_MADE.format(lore=option.lore, effects=format_effects(option.effects))
         if option.next is not None:
-            return [Reply("dm", node, f"{confirm}\n{_stand_on(world, pending, origin, option.next)}")]
+            return _stand_on(world, node, pending, origin, option.next, lead=confirm)
         # Backstory done -> ask for the free description last, so it can be
         # inspired by the events the player just chose.
         pending.stage = "describe"
@@ -81,9 +82,9 @@ def advance_creation(world: WorldState, node: str, text: str) -> list[Reply]:
     return _finalize(world, node, pending)
 
 
-def _stand_on(world: WorldState, pending: PendingCreation, origin: Origin,
-              step_id: str) -> str:
-    """Put the draft on a step and render its prompt.
+def _stand_on(world: WorldState, node: str, pending: PendingCreation, origin: Origin,
+              step_id: str, *, lead: str = "") -> list[Reply]:
+    """Put the draft on a step and render it (narrative, then option block).
 
     Origins carry no conditions (the loader rejects them: there is no
     character yet to evaluate against), so every option is always visible —
@@ -93,7 +94,7 @@ def _stand_on(world: WorldState, pending: PendingCreation, origin: Origin,
     step = origin.graph.steps[step_id]
     pending.step = step_id
     pending.shown = visible_options(world, step, None)
-    return present_step(step, pending.shown)
+    return step_replies(node, step, pending.shown, lead=lead)
 
 
 def _finalize(world: WorldState, node: str, pending: PendingCreation) -> list[Reply]:
@@ -122,6 +123,8 @@ def _finalize(world: WorldState, node: str, pending: PendingCreation) -> list[Re
         replies.append(Reply("channel", char.location, vocab.BORN_PUBLIC.format(name=char.name)))
     born = vocab.BORN_SUFFIX.format(location=render.loc_ref(world, char.location))
     replies.append(Reply("dm", node, f"{render.status_line(world, char)}\n{born}"))
+    if world.campaign.welcome:
+        replies.append(Reply("dm", node, world.campaign.welcome))
     for quest_id in pending.quest_ids:      # a starter quest arrives with the birth notice
         replies += quests.grant(world, node, char, quest_id)
     for channel_id in pending.channel_ids:  # ...and so does an origin's secret channel

@@ -2,7 +2,6 @@
 [adventure]
 id = "rota"
 title = "Rota"
-key_phrase = "rotaAventuraAAAAAAAAAA=="
 start_chapter = "a"
 
 [chapters.a]

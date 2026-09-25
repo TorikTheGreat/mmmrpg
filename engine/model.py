@@ -101,6 +101,11 @@ class Chapter:
     paths: list[Edge] = field(default_factory=list)
     encounters: list[Encounter] = field(default_factory=list)
     npcs: list["NpcPlacement"] = field(default_factory=list)
+    announce: str = ""
+    #  The narration heard when the story ARRIVES here (Marco, playtest
+    #  2026-09-24: beating the bandit moved everyone to the lair in near
+    #  silence). Broadcast on the adventure's frequencies and DMed to members,
+    #  followed by where each room is now played. Empty = title + description.
     set_world_flags: list[str] = field(default_factory=list)
     #  World flags raised when this chapter is entered — the event function
     #  that lets an adventure's outcome mark the persistent world (a victory
@@ -122,6 +127,19 @@ class ShopItem:
     price: int
     stock: int | None = None      # None = unlimited
     props: dict = field(default_factory=dict)
+
+    @property
+    def slot(self) -> str:
+        """The equipment slot this item occupies ("" = not equipment)."""
+        return str(self.props.get("slot", ""))
+
+
+EQUIPMENT_SLOTS = {"arma": "damage"}
+#  Equipment vs usables (Marco, 2026-09-24): an item with a `slot` is WORN —
+#  `equipar` puts it on, one per slot, and it acts while equipped; an item
+#  with an effect like `heal` is USED — `usar` spends it. Each slot names the
+#  one prop it grants: a weapon's `damage` ADDS to the wielder's ATQ.
+#  Armour and the like are new entries here (and their combat hook).
 
 
 @dataclass
@@ -193,14 +211,26 @@ class Adventure:
     id: str
     title: str
     description: str = ""
-    key_phrase: str = ""              # -> this adventure's own readable PSK, so recycling
-    #                                   the channel slots doesn't let past players listen in
+    channels: list[str] = field(default_factory=list)
+    #  OPTIONAL own frequencies (Marco, 2026-09-24): by default an adventure
+    #  plays on the campaign's generic ones (`aventura1`, `aventura2`), but a
+    #  designer may name its own — a frequency whose NAME is a secret to be
+    #  learnt (the post-apocalyptic "tune in to this" mechanic) — and key it
+    #  with its own `key_phrase` (else the campaign's). Radios must then be
+    #  provisioned for this adventure (`setup_channels.py --adventure <id>`).
+    key_phrase: str = ""
     entry: list[str] = field(default_factory=list)   # conditions that open the hook (AND)
     prologue: "Interaction | None" = None
     #  The entry microadventure: a DM-guided interaction whose endings admit the
     #  player (`enter`/`at`), deciding which room — which channel — they start
     #  on. Optional: a hook may also admit directly from an NPC option.
     on_all_down: str = ""             # instance flag raised when every member present is down
+    on_abandon: "InteractionOption | None" = None
+    #  `[abandon]`: what walking out mid-adventure costs — the DESIGNER's call
+    #  (Marco, 2026-09-24: it depends on the narrative). Speaks the option
+    #  vocabulary (lore, effects, flags, world flags, announce). Absent = free.
+    #  Either way the engine marks the leaver `abandono.<adventure>`, so any
+    #  NPC or quest can react later.
     start_chapter: str = ""
     chapters: dict[str, Chapter] = field(default_factory=dict)
     locations: dict[str, Location] = field(default_factory=dict)
@@ -230,6 +260,29 @@ class Campaign:
     secret_channels: dict[str, "SecretChannel"] = field(default_factory=dict)
     settlements: dict[str, "Settlement"] = field(default_factory=dict)
     turn_limit: int = 120     # seconds a combat turn lasts before it expires
+    welcome: str = ""
+    adventure_channel: str = "aventura"
+    #  The adventure slots' radio names are `<adventure_channel>1`, `…2`,
+    #  shared by EVERY adventure and keyed with the campaign's own key (Marco,
+    #  2026-09-24): a radio is provisioned once and plays any adventure. Never
+    #  named after a room (slots are recycled per chapter: `patio` would carry
+    #  the guarida and lie) nor after an adventure (`cuervo1` means nothing
+    #  in the next quest). The cost, accepted: a past party can listen in.
+
+    def frequency(self, index: int, adventure: "Adventure | None" = None) -> str:
+        """The radio name of the `index`-th adventure frequency (0-based):
+        the adventure's own if it names them, else the campaign's generic."""
+        if adventure is not None and adventure.channels:
+            return adventure.channels[index]
+        return f"{self.adventure_channel}{index + 1}"
+
+    def adventure_key(self, adventure: "Adventure | None" = None) -> str:
+        """The key phrase the adventure frequencies are provisioned with."""
+        if adventure is not None and adventure.key_phrase:
+            return adventure.key_phrase
+        return self.key_phrase
+    #  Said to every character at birth, after the sheet: where to start (the
+    #  2026-09-24 playtest: nothing told a new player the tutorial existed).
 
     def item_ids(self) -> set[str]:
         """Every item id that exists in this campaign. Today the shop is the
@@ -332,6 +385,11 @@ class InteractionOption:
     at: str = ""           # ...and the room to enter by — the prologue's real payoff:
     #                        which of the adventure channels you start on
     prologue: str = ""     # ending: start this adventure's entry prologue instead
+    move_to: str = ""
+    #  After this choice, the chooser walks to that room (announced like `ir`).
+    #  The bifurcation of Marco's group decisions (playtest 2026-09-24): who
+    #  frees Tolo goes one way, who doesn't goes another — disagreement
+    #  becomes two paths, never players arguing over one outcome.
 
 
 @dataclass
@@ -340,6 +398,14 @@ class InteractionStep:
     id: str
     prompt: str
     options: list[InteractionOption] = field(default_factory=list)
+    decision: bool = False
+    #  In a public scene, EACH player present answers this step for
+    #  themselves, and its consequences are each one's own — nobody earns fame
+    #  (or blame) for typing fastest. No timer: the decision waits for whoever
+    #  hasn't made it. Outside a scene it is just a step.
+    private_choice: bool = False
+    #  By default the room sees what each player chose (group drama); set to
+    #  keep the choices private.
 
 
 @dataclass
@@ -461,6 +527,9 @@ class Npc:
     #  "quiet" (default: people remember and say nothing — the flag is the
     #  memory) or "shout" (a guard raises the alarm: public discovery).
     #  NPCs don't fight, so "attack" is not valid here.
+    private: bool = False
+    #  Refuses public scenes (`!hablar` on a channel): some conversations must
+    #  never be overheard. `hablar` by DM always works.
     dialogue: Interaction = field(default_factory=lambda: Interaction(start=""))
 
 

@@ -160,14 +160,16 @@ class SimLink:
         pass
 
 
-def radio_rooms(campaign_path, adventure_id: str | None = None) -> dict[str, int]:
-    """The room->slot map a player radio was provisioned with (world rooms,
-    plus the chosen adventure's start rooms) — what `SerialLink` listens by."""
+def radio_rooms(campaign_path) -> dict[str, int]:
+    """The channel->slot map a player radio was provisioned with (world rooms
+    by id, plus the shared adventure frequencies `aventura1`, `aventura2`) —
+    what `SerialLink` listens and shows feeds by."""
     from engine.loader import load_content
     c = load_content(campaign_path)
     rooms = allocate(c.campaign.world.locations, WORLD_CHANNELS)
-    if adventure_id:
-        adventure = c.adventures[adventure_id]
-        start = adventure.chapters[adventure.start_chapter].locations
-        rooms.update(allocate(start, ADVENTURE_CHANNELS))
+    # The generic frequencies, plus any adventure's own (same slots: the
+    # radio holds whichever set it was provisioned with).
+    for adventure in [None, *c.adventures.values()]:
+        rooms.update({c.campaign.frequency(i, adventure): slot
+                      for i, slot in enumerate(ADVENTURE_CHANNELS)})
     return rooms

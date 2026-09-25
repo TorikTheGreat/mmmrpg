@@ -5,14 +5,13 @@
 #    - prólogo con botín en una puerta (give_items en un final `enter`)
 #    - AMBOS finales marcan el mundo (set_world_flags): victoria Y derrota
 #      dejan huella persistente — la historia overarching emergente
-#    - el arco de reputación arranca aquí (opción de Tolo -> rep.desalmado)
+#    - el arco de reputación arranca aquí (opción de Tolo -> rep.abandono_al_aprendiz)
 # =====================================================================
 
 [adventure]
 id = "la_bodega_del_cuervo"
 title = "La bodega del Cuervo"
 description = "El hierro de Borin acabó en la bodega de una banda con nombre de pájaro."
-key_phrase = "bodegaDelCuervo"
 start_chapter = "el_patio"
 entry = ["flag.acepte_el_encargo"]     # lo gira aceptar el encargo de Borin
 on_all_down = "grupo_caido"
@@ -81,6 +80,9 @@ locations = ["patio", "bodega"]
 [chapters.la_guarida]
 title = "La guarida"
 description = "Bajo la bodega, el Cuervo cuenta lo que no es suyo."
+# Lo que se oye al LLEGAR aquí (playtest 2026-09-24: vencer al bandido movía
+# a todos a la guarida casi en silencio). El motor le suma dónde se juega.
+announce = "El bandido cae y el patio calla. Bajo la bodega alguien cuenta monedas: el Cuervo los espera en su guarida."
 locations = ["guarida"]
 set_world_flags = ["la_banda_sabe_de_ti"]   # llegar hasta aquí ya deja huella
 

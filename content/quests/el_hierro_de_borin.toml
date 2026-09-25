@@ -18,7 +18,7 @@ done_when = ["world.la_banda_sabe_de_ti"]
 
 [[objectives]]
 id = "recuperar_el_hierro"
-description = "Recupera el hierro."
+description = "Vence al Cuervo y recupera el hierro."
 done_when = ["world.hierro_recuperado"]
 
 [complete]

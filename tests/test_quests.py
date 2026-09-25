@@ -77,7 +77,9 @@ def test_the_full_quest_rides_the_adventure_to_completion():
     assert "rep.heroe_del_pueblo" in char.flags        # reputation is just a flag
     assert any(r.kind == "channel" and r.target == "plaza" and "ronda" in r.text.lower()
                for r in replies)                       # the room hears the announcement
-    assert "cumplida" in _texts(_dm(w, "J1", "misiones")).lower()
+    # Finished quests live in their own view (Marco, playtest 2026-09-24):
+    assert "roque" not in _texts(_dm(w, "J1", "misiones")).lower()
+    assert "cumplida" in _texts(_dm(w, "J1", "misiones cumplidas")).lower()
 
 
 def test_progress_survives_a_restart():

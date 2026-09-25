@@ -66,6 +66,9 @@ class Character:
     #  design (§6: one settlement slot forces choosing); joined, left and
     #  switched only through content (`join_faction`/`leave_faction` options,
     #  gated by whatever conditions the designer wrote).
+    equipped: dict[str, str] = field(default_factory=dict)
+    #  slot -> item id (see model.EQUIPMENT_SLOTS). Equipping never removes
+    #  the item from the inventory: it stays carried, marked as in use.
     sneaking: bool = False
     noticed_by: set[str] = field(default_factory=set)
     #  The awareness layer, soft by design: sneaking hides you from broadcasts,
@@ -236,6 +239,10 @@ class PendingDialogue:
     step: str
     shown: list[int] = field(default_factory=list)
     location: str = ""
+    mode: str = ""
+    #  "" = private (by DM, the default); "scene" = a public scene this player
+    #  is voicing (narration on the room's channel); "decision" = this player's
+    #  own answer to a scene's decision point (Marco, playtest 2026-09-24).
 
 
 @dataclass
@@ -417,6 +424,17 @@ class WorldState:
     #  stock app has no idea which channel a room rides, so the DM says it);
     #  only the host knows real channels, and refreshes this on every remap.
 
+    # --- conversational memory, NOT game state (a restart losing it is fine) ---
+    last_burst: dict[str, list[str]] = field(default_factory=dict)
+    #  node -> the packets of the last DM burst sent to it, for `repetir`.
+    last_command: dict[tuple[str, str], str] = field(default_factory=dict)
+    #  (node, medium) -> the last command text it sent that way, for `!!`.
+    scene_deadlines: dict[str, float] = field(default_factory=dict)
+    #  room -> when its public scene's voice lapses (then anyone may answer).
+    #  Wall-clock, so never saved: a restored scene gets a fresh clock.
+    scene_lapsed: set[str] = field(default_factory=set)
+    #  rooms whose lapse was already announced (said once, not every second).
+
     @classmethod
     def new(cls, campaign: Campaign, origins: dict[str, Origin] | None = None, *,
             adventures: dict[str, Adventure] | None = None,
@@ -463,8 +481,15 @@ class WorldState:
         the world reacts to accumulated WEIGHT per category, so thresholds
         tier content by stage: 3 reads "novice", 20 reads "veteran"). An
         unknown verb is false, so content may carry aspirational conditions
-        (`settlement.*` before settlements exist) that simply never fire."""
+        (`settlement.*` before settlements exist) that simply never fire.
+
+        `not.<condition>` negates any of them (`not.flag.acepte_el_encargo`):
+        the playtest needed "offer the job only to who hasn't taken it" and
+        "play the main adventure once". Note the asymmetry: an unknown verb is
+        false, so `not.<unknown>` is TRUE — the loader warns on both."""
         verb, _, arg = cond.partition(".")
+        if verb == "not":
+            return not self.condition_met(char, arg)
         if verb == "world":
             return arg in self.flags
         if char is None:
@@ -540,6 +565,21 @@ class WorldState:
         inst.roster[node] = RosterEntry(home=home, door=char.location)
         return inst
 
+    def leave_adventure(self, node: str) -> str:
+        """One member walks out of their adventure (`abandonar`): off the
+        roster, back to the world room they entered from. The instance is
+        torn down if nobody is left in it. Returns that home room."""
+        char = self.characters[node]
+        inst = self.running.get(char.adventure)
+        entry = inst.roster.pop(node, None) if inst else None
+        home = entry.home if entry and entry.home else self.spawn
+        char.adventure = ""
+        char.location = home
+        char.drop_stealth()
+        if inst is not None and not inst.roster:
+            self.running.pop(inst.id, None)
+        return home
+
     def send_home(self, inst: AdventureInstance, *, to: str = "") -> None:
         """End an adventure: its members return to the world and the instance is
         torn down (freeing its channel slots).
@@ -563,6 +603,20 @@ class WorldState:
         if char is None or not char.adventure:
             return None
         return self.running.get(char.adventure)
+
+    def channel_label(self, location: str) -> str | None:
+        """The radio name a player must use to act in `location`.
+
+        An active adventure room rides the frequency matching its position in
+        the current chapter (the same order the host allocates slots in), named
+        `<adventure_channel><n>`: derivable from content alone, so it can never disagree
+        with what the radios were provisioned with. Everything else (world
+        rooms, settlements) keeps the host-provided label."""
+        for inst in self.running.values():
+            rooms = inst.locations()
+            if location in rooms:
+                return self.campaign.frequency(rooms.index(location), inst.adventure)
+        return self.location_labels.get(location)
 
     def instance_for(self, char: Character) -> AdventureInstance | None:
         """The adventure a character is inside — the only safe way to resolve
@@ -591,6 +645,20 @@ class WorldState:
         n = getattr(self, counter_attr)
         setattr(self, counter_attr, n + 1)
         return random.Random(f"{self.world_seed}:{tag}:{n}")
+
+    def equipped_item(self, char: Character, slot: str):
+        """The shop item `char` has on in `slot`, or None. Only while still
+        carried: an item that left the inventory stops counting, whatever
+        took it."""
+        item_id = char.equipped.get(slot)
+        if not item_id or item_id not in char.inventory or not self.campaign.shop:
+            return None
+        return self.campaign.shop.by_id().get(item_id)
+
+    def attack_of(self, char: Character) -> int:
+        """The damage a blow deals: ATQ plus the equipped weapon's `damage`."""
+        weapon = self.equipped_item(char, "arma")
+        return char.attack + (int(weapon.props.get("damage", 0)) if weapon else 0)
 
     def combat_roll(self, sides: int) -> int:
         """A deterministic combat die roll (1..sides), advancing the combat stream."""

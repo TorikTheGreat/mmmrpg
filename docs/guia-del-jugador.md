@@ -30,17 +30,34 @@ una acción pública):
 | Comando | Qué hace |
 |---|---|
 | `crear <nombre>` | crea tu personaje (una sola vez) |
-| `mirar` | dónde estás, quién está, con quién se puede hablar |
-| `estado` | tu ficha: PV, ATQ, PREC, SIG, PCP, INI, oro, facción |
+| `mirar` | dónde estás (y en qué canal), quién está, qué criaturas, con quién hablar y a dónde podés ir |
+| `estado` | tu ficha: PV, ATQ, PREC, SIG, PCP, INI, oro, facción y dónde estás |
 | `inventario` | lo que llevás |
 | `ir <lugar>` | moverte; tu salida y llegada se anuncian en los canales |
 | `colarse <lugar>` | moverte SIN anunciarte (solo por DM; ver Sigilo) |
 | `comprar <objeto>` | comprar donde haya tienda |
 | `!atacar <objetivo>` | atacar (en el canal del lugar) |
 | `hablar <alguien>` | conversar con un NPC presente; respondés con números |
-| `misiones` | tus misiones y en qué vas |
+| `!hablar <alguien>` | en una aventura, en el canal: la conversación la escucha todo el grupo |
+| `usar <objeto>` | usar algo que llevás (una poción cura); en combate gasta tu turno |
+| `equipar <objeto>` | ponerte equipo: un arma suma su daño a tu ATQ; uno por tipo; en combate gasta tu turno |
+| `misiones` | tus misiones activas; `misiones cumplidas` para las terminadas |
 | `canales` | tus canales secretos, con nombre y clave para la radio |
+| `abandonar [misión]` | dejar la aventura en la que estás, o una misión |
+| `repetir` | el DM te reenvía su último mensaje, por si algo no llegó |
+| `!!` | repite tu último comando (ideal para `!atacar` una y otra vez) |
 | `ayuda` | la lista; `ayuda <comando>` para el detalle |
+
+Los nombres se escriben como los ves: `hablar Tolo`, `comprar Pocion`,
+`ir Plaza` — mayúsculas y tildes dan igual.
+
+Mientras hablás con alguien podés mirar tu `estado`, `inventario`,
+`misiones`, `ayuda` o `canales` sin cortar la conversación: el DM te
+responde y te vuelve a mostrar las opciones.
+
+Cuando el DM te manda varios mensajes seguidos que no entran en uno, llegan
+numerados: `[1/3]`, `[2/3]`, `[3/3]`. Si te falta alguno, `repetir`. Las
+opciones de una conversación siempre llegan enteras y al final.
 
 ## Combate
 
@@ -49,10 +66,37 @@ una criatura abre la pelea; **estar en la sala es estar en la pelea**. El
 orden lo decide una tirada de iniciativa (d20 + tu INI). En tu turno, actuá
 — si te dormís, el turno expira (hay avisos).
 
+**Curarte**: `usar pocion` en tu turno. Te cura, pero ese es tu turno:
+¿curás o pegás?
+
+**Armarte**: una espada comprada no hace nada en la mochila: `equipar espada`
+y suma su daño a cada golpe (tu `estado` muestra el ATQ total y el arma).
+Mejor hacerlo antes de la pelea: en combate, equiparte es tu turno.
+
 **Huir**: `ir <lugar>` en plena pelea es un intento de fuga — solo en tu
 turno, gasta el turno salga o no, y es una tirada de tu sigilo contra la
 percepción más aguda de las criaturas. Ojo con lo que dejás atrás: abandonar
 a un compañero caído es una derrota.
+
+## Aventuras en grupo
+
+Cada uno entra a la aventura a su ritmo (por su propio encargo o gancho);
+todos caen en la misma. Las salas de la aventura se juegan en **frecuencias**
+de aventura, `aventura1` y `aventura2` (las mismas para todas las
+aventuras). El DM siempre te dice en cuál está cada sala («La guarida del
+Cuervo (canal aventura1)»), y cuando la
+historia avanza de capítulo lo anuncia, con dónde se juega ahora.
+
+Si en una sala de aventura alguien escribe `!hablar <alguien>` en el canal,
+la conversación es **pública**: la escucha todo el grupo. Habla el primero;
+si se queda callado un buen rato, cualquiera puede tomar la palabra
+respondiendo `!1`, `!2`… Cuando llega una **decisión importante**, cada uno
+decide por su cuenta y carga con lo que eligió — nadie gana fama por
+escribir más rápido. A veces elegir distinto te lleva a otra sala: el grupo
+se separa, y quizás compitan por llegar primero.
+
+Si no te gusta a dónde fue la historia, siempre podés `abandonar`. Lo que
+eso cueste depende de la campaña.
 
 ## Sigilo
 

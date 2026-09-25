@@ -96,7 +96,7 @@ def test_a_new_member_is_keyed_on_joining():
     _found_el_faro(w)
     with_char(w, "J3", name="Nueva", location="tienda")
     _dm(w, "J3", "hablar borin")
-    _pick(w, "J3", "borin", "mostrador", "Preguntar por la Milicia")
+    _pick(w, "J3", "borin", "mostrador", "¿Y la Milicia?")
     replies = _pick(w, "J3", "borin", "milicia", "Unirse")
     assert "J3" in w.secrets["el_faro"].holders
     assert w.secrets["el_faro"].psk in _texts(replies)  # the key came with the welcome

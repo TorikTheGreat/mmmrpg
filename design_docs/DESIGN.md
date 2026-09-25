@@ -560,6 +560,12 @@ Una variante de `ir` en la que la llegada **no se difunde** al canal del lugar. 
 - ¿Re-percepción por turno mientras el sigiloso permanece?
 - **RESUELTO por Marco (2026-07-24): la reacción al notar es vocabulario de contenido — `on_noticing`.** Cada monstruo/NPC declara cómo reacciona al pasar percepción contra un sigiloso: `shout` (grita: descubrimiento público en el canal; default de monstruos — una bestia chilla), `quiet` (te vio y calla: solo queda la marca; default de NPCs — la gente recuerda), `attack` (solo monstruos: se te echa encima — descubrimiento público + **golpe de sorpresa gratis**, la emboscada del jugador invertida; sin modificadores de stance: es reflejo, no política). En TODOS los casos el que nota deja `visto_por.<id>` en el personaje: una sola función-evento uniforme, legible por contenido. La invariante sobrevive a todas las reacciones: la conciencia que queda privada es NARRATIVA (flag, nunca turno) — oculto ⇔ fuera del orden — y quien actúa sobre lo que vio te revela primero, públicamente. La emboscada sigue igual: el oculto que ataca recluta solo a su víctima. `SAVE_FORMAT` 3→4 (on_noticing en instancias de monstruo, migrado a "shout").
 
+#### Escenas públicas y decisiones de grupo en aventuras — *decisión de Marco (2026-09-24, playtest en T-Deck)*
+`!hablar` en un canal de aventura abre una escena pública (una transmisión para todos; solo aventura — el mundo queda como espacio de lo privado). Tiene la palabra el primero que habla, con timer como en combate. Los **puntos de decisión con consecuencias los decide cada jugador**, no el más rápido, y cada opción puede llevar a quien la elige a su propia sala: el desacuerdo se vuelve bifurcación, nunca pelea entre jugadores. Quien no decide no es forzado por un timer. Tras bifurcar, **los subgrupos pueden perseguir objetivos distintos u opuestos; el primero que cumple decide el capítulo siguiente para todos** — soportado por las salidas con condición del grafo de capítulos. Detalle en `design_docs/playtest_notas.md`.
+
+#### Canales de aventura con nombre neutro — *decisión de Marco (2026-09-24, playtest en T-Deck)*
+Los slots de aventura se reciclan por capítulo, así que un canal con nombre de sala miente en cuanto el capítulo cambia (en el primer playtest real, el canal `patio` pasó a llevar la guarida, y el jugador no tenía forma de saberlo). **Regla:** los canales del mundo conservan nombre de sala (nunca se reciclan); los dos slots de aventura se nombran como *frecuencias de la aventura* (p.ej. `cuervo1`/`cuervo2`, ≤11 bytes; el sabor diegético es contenido) y el DM siempre dice en qué frecuencia está cada sala. Descartado: un canal por sala sin reciclar (tope de 2 salas por aventura) y reaprovisionar radios de jugadores por capítulo. **REVISADO por Marco (2026-09-24):** los nombres son **genéricos de la campaña** (`aventura1`/`aventura2`, configurable con `adventure_channel`) y llevan **la clave de la campaña**: con más de un quest, `cuervo1` pierde el sentido, y una radio aprovisionada una vez sirve para todas las aventuras. Costo aceptado: la party anterior puede escuchar. **Opción abierta (Marco, mismo día):** renombrar canales es una mecánica importante del setting post-apocalíptico (frecuencias secretas cuyo nombre hay que descubrir), así que una aventura PUEDE declarar sus propias frecuencias (`channels = ["eco7", "bunker"]`) y su propia clave (`key_phrase`, solo junto con `channels`); lo genérico es el default. Detalle y pendientes en `design_docs/playtest_notas.md`.
+
 #### Progresión trenzada: hitos por categoría — *diseño de Marco (2026-07-26)*
 La resolución del debate niveles-vs-social: **ni niveles ni sistemas separados — dos ramas trenzadas que el diseñador agarra a la vez.** Cada acción deja huella; el mundo reacciona al peso acumulado.
 - **Un hito es un flag con convención de nombres**: `hito.<categoría>.<id>` (`hito.combate.espada_de_la_piedra`). Otorgar = `set_flags` de siempre (opciones, quests, orígenes) — el diseñador declara hitos arbitrarios de SU diseño, sin registro ni schema nuevo (decisión de Marco: solo convención). Los sets son anti-grind por construcción: un hito no se gana dos veces.
@@ -831,24 +837,35 @@ Tres carriles que avanzan en paralelo después del Hito 10:
 
 ### 16.1 Comandos de jugador
 
-Todo llega por texto: `!comando` por el canal de la sala, o el comando pelado por DM al nodo-DM. `ayuda` da la lista; `ayuda <comando>`, el detalle.
+Todo llega por texto: `!comando` por el canal de la sala, o el comando pelado por DM al nodo-DM. `ayuda` da la lista; `ayuda <comando>`, el detalle. Los argumentos que nombran cosas (NPCs, criaturas, salas, objetos, misiones) se reconocen por id o por nombre, sin distinguir mayúsculas ni tildes (`hablar Tolo`, `comprar Pocion`); una palabra del nombre alcanza si no es ambigua (playtest 2026-09-24).
 
 | Comando | Qué hace |
 |---|---|
 | `crear <nombre>` | inicia la creación guiada (origen + decisiones con tiradas + descripción libre) |
-| `mirar` | dónde estás, quiénes están (filtrado por sigilo: ves solo a quien sabés que está), NPCs, y la tienda si la hay |
-| `estado` | tu línea de personaje: PV, ATQ, PREC, SIG, PCP, INI, oro y facción |
+| `mirar` | dónde estás (con su canal), quiénes están (filtrado por sigilo), qué criaturas, con quién hablar, **a dónde podés ir**, y la tienda si la hay — una cosa por línea |
+| `estado` | tu línea de personaje: PV, ATQ, PREC, SIG, PCP, INI, oro, facción y **dónde estás** |
 | `inventario` | lo que llevás |
 | `ir <lugar>` | moverte a una ubicación activa; salida y llegada se anuncian por canal. **En combate = intento de fuga**: solo en tu turno, consume el turno, tirada SIG vs percepción más alta |
 | `colarse <lugar>` | moverte SIN anunciar la llegada (solo por DM); cada presente tira percepción |
 | `comprar <objeto>` | comprar en la tienda (falla con mensaje si no te alcanza el oro — regla de solvencia) |
 | `atacar <objetivo>` | atacar; abre combate o consume tu turno |
 | `hablar <npc>` | entrar al diálogo del NPC presente (por DM, opciones numeradas) |
-| `misiones` | tus quests y el objetivo en curso |
+| `!hablar <npc>` | **en un canal de aventura**: abre una escena pública (16.2b); en un canal del mundo se rechaza |
+| `!<número>` | en un canal de aventura: responder en la escena de esa sala, o tu propia decisión |
+| `misiones` | tus quests **activas** y el objetivo en curso; `misiones cumplidas`, las terminadas |
+| `usar <objeto>` | aplicar lo que un objeto declara (hoy: `heal`, la poción cura) y gastarlo; **en combate gasta tu turno** |
+| `equipar <objeto>` | ponerse equipo en su slot (hoy `arma`: su `damage` suma a ATQ); uno por slot, el anterior queda en el inventario; **en combate gasta tu turno** |
+| `abandonar [misión]` | dejar la aventura en la que estás (volvés a donde entraste) o una misión; lo que cuesta es contenido (16.7) |
+| `repetir` | el DM te reenvía, tal cual, su última ráfaga de mensajes (por si algo no llegó) |
+| `!!` | repite tu último comando por el mismo medio (canal o DM); sin personaje o en plena creación no repite nada (y en un canal, calla) |
 | `canales` | tus canales secretos con nombre y clave (para escribirlos en la radio) |
 | `ayuda` | esta lista |
 
 No hay verbo `unirse`: la entrada a aventuras es diegética (hook + prólogo o NPC), test-enforced.
+
+**Durante una conversación**, `estado`, `inventario`, `misiones`, `ayuda` y `canales` NO la cierran (se responde y se repite la pregunta abierta); cualquier otra acción sí. Al nacer, el personaje recibe el `welcome` de la campaña (por dónde empezar).
+
+**Entrega de mensajes** (`engine/delivery.py`): cada ráfaga se empaqueta por destinatario — textos consecutivos comparten paquete si caben (180 bytes); la **lista de opciones nunca se parte y va última** (se ve entera o no se ve, y lo que pasó llega antes que la pregunta); una ráfaga de DMs que necesita varios paquetes se **numera `[1/3]`**. La última ráfaga por jugador queda en memoria para `repetir`.
 
 ### 16.2 El grafo de interacción (una primitiva, cuatro usos)
 
@@ -866,13 +883,25 @@ Creación de personaje, tutorial, prólogos de entrada y diálogo de NPC son **l
 - `join_faction` / `leave_faction` — alta/baja de facción (los gates son contenido).
 - `announce` — una línea pública en el canal de la sala (para lo que la sala debe presenciar).
 - `lore` + `next` — texto y transición; sin `next` termina; `enter`/`at` admiten a una aventura POR SU HOOK (el contenido no puede saltarse el gate) eligiendo la sala/canal de entrada; `prologue` delega en el prólogo de una aventura.
+- `move_to` — al terminar, quien eligió camina a esa sala (anunciado como `ir`). La bifurcación de las decisiones de grupo; no se combina con `next`.
+
+Un paso puede declarar `decision = true` (en escena pública, cada presente decide por su cuenta) y `private_choice = true` (la sala no ve lo que eligió cada uno). Un NPC puede declarar `private = true` (rechaza las escenas públicas).
+
+### 16.2b Escenas públicas y decisiones de grupo (playtest 2026-09-24)
+
+- `!hablar <npc>` en un **canal de aventura** abre una escena: la narración y las opciones van al canal (una transmisión para todos, no N DMs). Tiene la voz quien habló primero; a los demás el DM les dice en privado que su personaje escucha. La voz tiene reloj (`turn_limit`, como un turno de combate): si calla, el canal lo anuncia una vez y **el primero que responda toma la voz**. Respuestas con `!1`, `!2`… (o por DM).
+- Al llegar a un paso `decision`, la sala ve la pregunta una vez y **cada jugador presente recibe su propia decisión** (con las opciones que sus condiciones le muestran): consecuencias de cada uno, sin timer (la decisión espera a quien no decidió), y la sala ve lo que eligió cada uno salvo `private_choice`. Con `move_to`, quien discrepa toma otro camino.
+- Subgrupos con objetivos distintos u opuestos: el grafo de capítulos ya lo soporta — varias salidas con condiciones distintas; la primera que se cumple cambia el capítulo para todos (interrumpiendo al otro subgrupo) con el anuncio narrativo del capítulo de destino.
+- Reglas finas (revisión de código 2026-09-24): quien habla oculto en un `!hablar` público **se revela** (como `!atacar`). Cada jugador que recibe una decisión la recibe **también por DM** («Tolo espera tu decisión» + sus opciones), porque en el T-Deck se juega desde la vista de mensajes. Quien toma la voz ve **sus propias opciones** (las opciones con condición del orador anterior no se heredan); si su lista difiere, su número no se aplica y se le muestra su lista. Nadie toma la voz con una decisión propia sin responder (se le recuerda la suya). Un orador que se fue sin disparar un hook (cambio de capítulo, enviado a casa, `abandonar`, muerte) deja de tener la voz en cuanto alguien la busca. `move_to` respeta las mismas puertas que `ir`: no saca a nadie de una pelea en la que está ni de una jaula (`atrapado.*`); las consecuencias de la opción sí se aplican.
+- Solo en aventuras: el mundo es el espacio de lo privado y lo político. El reloj de la voz vive en memoria (un save restaurado le da uno nuevo); los modos de diálogo sí se guardan.
 
 ### 16.3 Condiciones (un solo evaluador)
 
 `WorldState.condition_met` — el mismo DSL en opciones, hooks de entrada, objetivos de quest, `start_when`, `found_when` y `keep`:
 
 - `flag.<nombre>` — flag del personaje · `has.<item>` — inventario · `world.<nombre>` — flag del mundo · `quest.<id>` — quest terminada · `faction.<id>` — afiliación (`faction.none` = sin facción) · `settlement.<id>` — settlement fundado · `hitos.<categoría>.<n>` — al menos n hitos (`hito.<categoría>.*`) del personaje.
-- Verbo desconocido = falso (contenido aspiracional no rompe). **No hay negación** (gap conocido: diálogos farmeables; ver 14).
+- **`not.<condición>`** niega cualquiera de las anteriores (desde el playtest 2026-09-24: «ofrecer el encargo solo a quien no lo tomó», «la aventura principal se juega una vez»). Funciona también en las salidas de capítulo (`not.flag.*`, `not.world.*`).
+- Verbo desconocido = falso (contenido aspiracional no rompe) — ojo: por eso `not.<verbo desconocido>` es VERDADERO; la higiene del loader revisa lo que va adentro del `not.`.
 
 ### 16.4 Flags como funciones-evento (la arquitectura de extensión)
 
@@ -885,10 +914,11 @@ El motor **gira** flags con nombres que elige el contenido; el contenido los **l
 | `on_all_down` de la aventura | todos los miembros presentes caídos (party wipe) |
 | `visto_por.<id>` (personaje) | CUALQUIER entidad (NPC o monstruo) pasó percepción contra tu `colarse` — uniforme, sea cual sea su reacción `on_noticing` |
 | `vencio.<criatura>` (personaje) | la criatura murió con vos en el orden de la pelea — primera-vez, crédito a todos los combatientes |
+| `abandono.<id>` (personaje) | abandonaste esa aventura o misión (`abandonar`) — el costo lo decide el contenido que lo lea |
 | `[complete]` de una quest | terminarla (flags, world flags, items, efectos, announce, settlement) |
 | `set_flags`/`set_world_flags` de opciones | elegir la opción (creación, NPC, prólogo) |
 
-Namespaces con significado para el motor: `visto_por.*` y `vencio.*` (los gira el motor, los lee el contenido), **`atrapado.*`** (lo gira/limpia el contenido, lo LEE el motor: bloquea todo movimiento) y **`hito.<categoría>.<id>`** (convención de la progresión trenzada: puro contenido, contado por el verbo `hitos.*` del DSL — ver 14.2).
+Namespaces con significado para el motor: `visto_por.*`, `vencio.*` y `abandono.*` (los gira el motor, los lee el contenido), **`atrapado.*`** (lo gira/limpia el contenido, lo LEE el motor: bloquea todo movimiento) y **`hito.<categoría>.<id>`** (convención de la progresión trenzada: puro contenido, contado por el verbo `hitos.*` del DSL — ver 14.2).
 
 Convención de contenido: `rep.*` para marcas de reputación (el motor no las trata especial; se giran con `announce` público una vez y viven internas; se limpian por `clear_flags` o quest de redención).
 
@@ -911,6 +941,8 @@ Convención de contenido: `rep.*` para marcas de reputación (el motor no las tr
 
 - TOML en `content/quests/`: `objectives` ordenados (`done_when`, AND), avance automático al girar flags. Progreso por personaje **por id de objetivo** (insertar objetivos no corrompe saves). Quest grupal = objetivos que leen `world.*`.
 - Dos entradas (ambas válidas a la vez): `start_when` automático o `give_quest` de una opción. `[complete]` otorga en el vocabulario de opciones (16.2), incluida `complete_found_settlement` (la culminación de una cadena) y `complete_announce` público.
+- **Abandonar** (decisión de Marco: el costo es del diseñador). `abandonar <misión>` la quita y marca `abandono.<id>`; una misión abandonada no vuelve a arrancar sola por su `start_when` (el jugador dijo que no), aunque el contenido puede ofrecerla de nuevo. `abandonar` dentro de una aventura te devuelve a donde entraste (no en pleno combate: primero huir) y marca `abandono.<aventura>`; la aventura puede declarar un bloque `[abandon]` (lore, effects, set_flags, clear_flags, set_world_flags, announce) con consecuencias inmediatas. Sin bloque, abandonar no cuesta nada.
+- **Repetición periódica: después del alpha.** Documentado: la condición que reinicia una aventura será del diseñador (pasa cierto tiempo, un jugador decide algo, una facción crece…), no un temporizador fijo del motor.
 
 ### 16.8 Facciones, settlements y canales secretos
 
@@ -921,16 +953,17 @@ Convención de contenido: `rep.*` para marcas de reputación (el motor no las tr
 
 ### 16.9 Mundo, aventuras y canales
 
-- **Mundo abierto** (`[world]`): salas planas persistentes, cada una un canal fijo (slots 1–3); `spawn` de nacimiento. **Aventuras** (`content/adventures/`): instanciadas, grafo de capítulos (`paths` con condiciones sobre flags de instancia, `terminal`, `return_to`), salas propias sobre slots reciclados (4–5), `entry` (hook) + `prologue` opcional, roster con `home`/`door`. Slot 6 = settlements; slot 7 = wildcard reservado (secretos presentes en el juego). Canal 0/LongFast jamás lleva tráfico del juego.
+- **Mundo abierto** (`[world]`): salas planas persistentes, cada una un canal fijo (slots 1–3) con el nombre de la sala; `spawn` de nacimiento; `welcome` (lo que oye un recién nacido). **Aventuras** (`content/adventures/`): instanciadas, grafo de capítulos (`paths` con condiciones sobre flags de instancia, `terminal`, `return_to`), salas propias sobre slots reciclados (4–5) que en la radio se llaman como **frecuencias genéricas de la campaña** `aventura1`, `aventura2` (`adventure_channel` en `[campaign]`), con la clave de la campaña y compartidas por TODAS las aventuras — nunca como salas (reciclar haría mentir al nombre) ni como aventuras (`cuervo1` no significa nada en el próximo quest); el DM siempre dice «(canal aventura1)». Cada capítulo puede declarar `announce`: la narración de su llegada, transmitida por todas las frecuencias de la aventura y por DM a los miembros, más dónde se juega cada sala. `entry` (hook) + `prologue` opcional, roster con `home`/`door`, `[abandon]` opcional. Una radio se aprovisiona **una vez** (`setup_channels.py <puerto>`) y sirve para cualquier aventura que use las frecuencias genéricas. **Opción abierta:** una aventura puede nombrar las suyas (`channels`, exactamente 2) y darles clave propia (`key_phrase`, solo con `channels`: el mismo nombre genérico con otra clave sería indistinguible) — para frecuencias cuyo nombre es un secreto a descubrir (setting post-apocalíptico); esas radios se aprovisionan con `setup_channels.py <puerto> --adventure <id>`. Costo aceptado (Marco, 2026-09-24): quien jugó la aventura anterior puede escuchar la siguiente. Con `max_running = 1` nunca hay dos aventuras disputando los slots. Slot 6 = settlements; slot 7 = wildcard reservado (secretos presentes en el juego). Canal 0/LongFast jamás lleva tráfico del juego. El loader exige que los nombres de radio sean **únicos** en todo el contenido (salas del mundo, settlements, canales secretos, las frecuencias genéricas y las propias de cada aventura) y que un capítulo no tenga más salas que frecuencias (2).
 - **Bestiario** (`content/bestiary/`): definición separada de placement (reskin sin tocar historias); overrides inline por aventura. Monstruos: hp/damage/hit_chance/loot_gold/perception/initiative/on_noticing (shout|quiet|attack). NPCs también declaran on_noticing (shout|quiet).
 - **NPCs** (`content/npcs/`): definición (+ `perception`) separada del placement (mundo o capítulo). Diálogo = el grafo de 16.2; la presencia se rechequea (reubicarte cancela el diálogo).
-- **Tienda** (`[shop]`): atada a una sala, ítems con precio y stock opcional persistido. Los props de ítems (daño/curación) aún no tienen efecto mecánico (gap conocido).
-- **PSKs legibles**: `key_phrase` → clave AES128 canónica que se lee como palabras (publicable en un tablón). Claves de aventura propias para que reciclar slots no deje escuchar a jugadores viejos.
+- **Tienda** (`[shop]`): atada a una sala, ítems con precio y stock opcional persistido. **Equipo vs. usables (decisión de Marco, 2026-09-24):** un ítem es una cosa o la otra. *Usable*: `heal = N` (`usar`: cura N, se gasta). *Equipo*: declara `slot`; se pone con `equipar` (uno por slot, el anterior queda en el inventario) y actúa mientras está puesto y en el inventario; hoy el único slot es `arma`, cuyo `damage` **suma a ATQ**. `estado` muestra el ATQ total y el arma; `inventario` marca «(en uso)»; comprar equipo avisa cómo equiparlo. El loader rechaza ítems con ambos, `damage` sin `slot` y slots desconocidos. Armadura etc. = entradas nuevas en `EQUIPMENT_SLOTS` con su efecto en combate. El save guarda `equipped` (opcional: saves anteriores cargan sin equipo, sin subir SAVE_FORMAT).
+- **PSKs legibles**: `key_phrase` → clave AES128 canónica que se lee como palabras (publicable en un tablón). ~~Claves de aventura propias~~ — desde 2026-09-24 las frecuencias de aventura usan la clave de la campaña (ver arriba).
 
 ### 16.10 Infraestructura visible para el diseñador
 
-- **Persistencia**: snapshot JSON atómico (`SAVE_FORMAT` 3, migración automática desde 2), restore estricto con nombres de referencia en los errores. El reloj de pared nunca se persiste (deadlines re-arman al arrancar).
-- **Loader con higiene**: valida referencias cruzadas (flags que nadie gira, condiciones sobre quests inexistentes, salas fantasma, nombres de canal >11 bytes, mensajes >180 bytes de presupuesto…) y avisa por consola (`content_warnings`).
+- **Persistencia**: snapshot JSON atómico (`SAVE_FORMAT` 4, migración automática desde 2), restore estricto con nombres de referencia en los errores. El reloj de pared nunca se persiste (deadlines re-arman al arrancar).
+- **Loader con higiene**: valida referencias cruzadas (flags que nadie gira, condiciones sobre quests inexistentes, salas fantasma, nombres de canal >11 bytes…) y avisa por consola (`content_warnings`) de: listas de opciones que no caben enteras en un paquete (nunca se parten), narrativas largas (incluida la presentación del NPC), anuncios de capítulo largos, y **cualquier texto fuera de Latin-1** (el T-Deck no muestra, por ejemplo, la raya `—`).
+- **Radio del host**: si la radio del DM se cae (USB, reinicio), el host la reabre solo con reintentos espaciados, sin perder la bandeja (tampoco si el primer reintento falla). El aprovisionamiento escribe todos los canales en **una sola transacción de configuración** (escribir de a uno reiniciaba las ESP32 a mitad). En el script hay hasta 6 intentos; dentro del loop del juego (settlements) solo 2, porque mientras aprovisiona nadie es atendido — si falla, reintenta más tarde con backoff.
 - **Blocklist**: archivo de nodos bloqueados, recargable en caliente en el host.
 - **Telemetría**: CSV opcional (una fila por rx/tx/ack con hops/SNR) para calibración.
 - **Herramientas**: `tools/dialogue_graph.py` (grafo Mermaid de un diálogo, para diseñar), `scripts/rf_playtest.py` (campaña completa sobre radios reales, con paso sigiloso), `scripts/setup_channels.py` (aprovisionar radios), `scripts/calibrate.py` (calibración de campo: proximidad/RSSI con `--apply` opcional, barrido de `send_gap`, techo de jugadores concurrentes).

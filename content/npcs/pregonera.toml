@@ -22,24 +22,34 @@ perception = 50
 start = "saludo"
 
 [steps.saludo]
-prompt = "«¡Recién llegado! Se te nota en la cara. ¿Te explico cómo se vive aquí?»"
+prompt = "Mira baja el pergamino. «¿Qué se te ofrece?»"
 
+  #  `not.` (playtest 2026-09-24): la bienvenida del recién llegado solo se
+  #  ofrece a quien no empezó el tutorial — antes Mira le decía «¡Recién
+  #  llegado!» a todo el mundo, para siempre.
   [[steps.saludo.options]]
-  text = "Sí, explícame"
-  lore = "«mirar: dónde y con quién estás. estado: tu ficha. inventario: tus bolsillos. Lo privado va por mensaje directo; lo público se grita en el canal, con ! delante.»"
+  text = "Soy nuevo: ¿cómo se vive aquí?"
+  conditions = ["not.flag.tutorial_iniciado"]
+  lore = "«¡Se te nota! mirar: dónde y con quién estás. estado: tu ficha. Lo privado va por mensaje directo; lo público se grita en el canal, con ! delante.»"
   set_flags = ["tutorial_iniciado"]
   give_quest = "primeros_pasos"
   next = "moverse"
 
   [[steps.saludo.options]]
   text = "Ya compré la poción"
-  conditions = ["flag.tutorial_iniciado", "has.pocion"]
-  lore = "«¡Esa es la actitud! Última lección: misiones cuando andes perdido, ayuda cuando andes muy perdido. Lo demás se aprende viviendo.»"
+  conditions = ["flag.tutorial_iniciado", "has.pocion", "not.flag.tutorial_completo"]
+  lore = "«¡Esa es la actitud! misiones cuando andes perdido, ayuda cuando andes muy perdido.»"
   set_flags = ["tutorial_completo"]
+  next = "peligros"
+
+  [[steps.saludo.options]]
+  text = "Recuérdame cómo pelear"
+  conditions = ["flag.tutorial_completo"]
+  next = "peligros"
 
   [[steps.saludo.options]]
   text = "¿Alguna novedad?"
-  lore = "«Rumores sobran. Certezas, en la taberna — pregúntale a Roque.»"
+  lore = "«Rumores sobran. Certezas, en la taberna: pregúntale a Roque.»"
 
   #  El lector de rep.vecino: la marca del tutorial COMPRA algo (una pista),
   #  para que ningún flag quede huérfano — la higiene del loader lo vigila.
@@ -54,3 +64,22 @@ prompt = "«Primera lección: moverse.»"
   [[steps.moverse.options]]
   text = "Te escucho"
   lore = "«Cada lugar tiene su canal: estar es escuchar. Escribe ir tienda, y allí comprar pocion. Cuando la tengas, vuelve y cuéntame.»"
+
+#  Las lecciones que faltaban (playtest 2026-09-24: el jugador llegó a la
+#  primera pelea sin saber cómo se ataca ni cómo colarse).
+[steps.peligros]
+prompt = "«Última lección: afuera no todo se compra.»"
+
+  [[steps.peligros.options]]
+  text = "¿Cómo se pelea?"
+  lore = "«En el canal del lugar: !atacar <nombre>. Cada quien en su turno; !! repite tu último golpe. usar pocion te cura, pero gasta el turno.»"
+  next = "peligros"
+
+  [[steps.peligros.options]]
+  text = "¿Y si no quiero que me vean?"
+  lore = "«colarse <lugar>, por mensaje directo: entras sin anunciarte. Si nadie te nota, tu primer golpe es por sorpresa.»"
+  next = "peligros"
+
+  [[steps.peligros.options]]
+  text = "Gracias, Mira"
+  lore = "«Lo demás se aprende viviendo. Y si te arrepientes de algo: abandonar.»"

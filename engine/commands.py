@@ -34,6 +34,10 @@ TALK = "talk"
 QUESTS = "quests"
 CHANNELS = "channels"
 HELP = "help"
+REPEAT = "repeat"
+USE = "use"
+EQUIP = "equip"
+ABANDON = "abandon"
 
 # Expected route of a command (enforced later by the dispatcher).
 CHANNEL = "channel"
@@ -61,16 +65,36 @@ VERBS: dict[str, VerbSpec] = {
     #  Sneaking announced on a channel would be a contradiction in terms.
     BUY:       VerbSpec(DM, min_args=1),
     ATTACK:    VerbSpec(CHANNEL, min_args=1),
-    TALK:      VerbSpec(DM, min_args=1),
-    #  Talking is private on purpose: what an NPC tells you is YOURS to share,
+    TALK:      VerbSpec(ANY, min_args=1),
+    #  By DM, talking is private: what an NPC tells you is YOURS to share,
     #  hold back or lie about — the asymmetric information the diplomacy layer
-    #  runs on. A public `hablar` would broadcast every hook to the room.
+    #  runs on. `!hablar` on an ADVENTURE channel opens a public scene the
+    #  group shares (Marco, playtest 2026-09-24); on a world channel it is
+    #  refused — the world is where secrets live.
     QUESTS:    VerbSpec(DM),
     CHANNELS:  VerbSpec(DM),
     #  Keys by DM only, obviously: answering `canales` on a shared channel
     #  would broadcast every secret the asker holds.
     HELP:      VerbSpec(ANY),
+    REPEAT:    VerbSpec(DM),
+    #  Resends the last DM burst — by DM, where the lost message was going.
+    USE:       VerbSpec(ANY, min_args=1),
+    EQUIP:     VerbSpec(ANY, min_args=1),
+    #  Any medium: in a fight it's your turn's action (said on the channel,
+    #  like `atacar`); outside one, a private DM.
+    ABANDON:   VerbSpec(DM),
 }
+
+# Verbs that only READ the player's own state: they may run in the middle of
+# a conversation without ending it (Marco, playtest 2026-09-24: before
+# accepting a quest you must be able to check if you're ready, if you carry
+# what the NPC wants, or what else you have on).
+READ_ONLY = frozenset({STATUS, INVENTORY, QUESTS, HELP, CHANNELS})
+
+REPEAT_LAST = "!!"
+#  Typed alone, re-runs the player's last command sent the same way (channel
+#  or DM) — fighting today is `!atacar x` over and over, and the T-Deck's
+#  keyboard makes every character count.
 
 
 @dataclass
@@ -81,6 +105,7 @@ class Command:
     arg_text: str = ""                       # raw remainder (for free text, e.g. a name)
     route: str = ANY                         # expected route of this verb
     keyword: str = ""                        # the keyword the player actually typed (localized)
+    source: str = DM                         # how it arrived: "channel" or "dm"
 
 
 def parse_command(text: str, *, source: str, prefix: str = DEFAULT_PREFIX) -> tuple:
@@ -118,7 +143,7 @@ def parse_command(text: str, *, source: str, prefix: str = DEFAULT_PREFIX) -> tu
         return ("error", vocab.USAGE.get(verb, f"usage: {verb}"))
 
     return ("command", Command(verb=verb, args=args, arg_text=arg_text,
-                               route=spec.route, keyword=keyword))
+                               route=spec.route, keyword=keyword, source=source))
 
 
 # --- tiny demo: `python -m engine.commands` ---------------------------

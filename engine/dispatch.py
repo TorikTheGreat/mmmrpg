@@ -16,10 +16,11 @@ Two cross-cutting rules live here:
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 
 from transport.base import Message
 
-from . import (combat, commands, creation, interaction, quests, render,
+from . import (abandon, combat, commands, creation, interaction, items, names, quests, render,
                secret_channels, stealth, story)
 from . import vocab_es as vocab
 from .commands import Command
@@ -37,6 +38,43 @@ def handle_message(world: WorldState, msg: Message, now: float = 0.0) -> list[Re
     if msg.sender in world.blocked:
         return []
 
+    # `!!` re-runs the last command this player sent the same way (channel or
+    # DM). Replayed as if typed now, so every gate (turn, presence, medium)
+    # judges it fresh — on a channel, in whatever room the player is in NOW.
+    if (msg.text or "").strip() == commands.REPEAT_LAST:
+        if msg.sender not in world.characters or isinstance(
+                world.pending.get(msg.sender), PendingCreation):
+            # No character (a stranger — silence, like any anonymous channel
+            # command) or mid-creation (where a replay would be read as an
+            # answer): nothing here is a command to repeat.
+            return [] if msg.kind == "channel" else \
+                [Reply("dm", msg.sender, vocab.NOTHING_TO_REPEAT)]
+        last = world.last_command.get((msg.sender, msg.kind))
+        if last is None:
+            return [_reply_to_sender(msg, vocab.NOTHING_TO_REPEAT)]
+        return handle_message(world, replace(msg, text=last), now)
+
+    # `!<number>` on a channel: an answer to that room's public scene, or to
+    # one's own decision there (only the player standing in the room counts).
+    if msg.kind == "channel":
+        bare = (msg.text or "").strip()
+        if bare.startswith(commands.DEFAULT_PREFIX) and bare[1:].strip().isdecimal():
+            char = world.characters.get(msg.sender)
+            if char is not None and char.alive and char.location == msg.channel:
+                answered = interaction.answer_in_room(
+                    world, msg.sender, char, msg.channel, bare[1:].strip(), now)
+                if answered is not None:
+                    return answered + aftermath(world)
+
+    # `repetir` resends the last DM burst verbatim — before any flow claims
+    # the text, so it works mid-dialogue and before the character exists
+    # (creation's free-text description stage excepted: there it is prose).
+    tag, cmd = commands.parse_command(msg.text, source=msg.kind)
+    if tag == "command" and cmd.verb == commands.REPEAT:
+        pending = world.pending.get(msg.sender)
+        if not (isinstance(pending, PendingCreation) and pending.stage == "describe"):
+            return _resend(world, msg)
+
     # A DM from a player mid-flow (creation, an NPC talk, a prologue) is an
     # answer to that flow, not a command — with one escape hatch: during a
     # *dialogue* the only valid answers are numbers, so a recognizable command
@@ -49,7 +87,12 @@ def handle_message(world: WorldState, msg: Message, now: float = 0.0) -> list[Re
     if msg.kind == "dm" and msg.sender in world.pending:
         pending = world.pending[msg.sender]
         if not isinstance(pending, PendingCreation):
-            tag, cmd = commands.parse_command(msg.text, source="dm")
+            if tag == "command" and cmd.verb in commands.READ_ONLY:
+                # Looking at your own sheet is not walking away: answer, then
+                # put the question back in front of the player.
+                world.last_command[(msg.sender, msg.kind)] = msg.text
+                return (_dispatch(world, msg, cmd, now)
+                        + interaction.reminder(world, msg.sender))
             if tag == "command" and cmd.route != commands.CHANNEL:
                 world.pending.pop(msg.sender, None)
                 return ([Reply("dm", msg.sender, vocab.DIALOGUE_LEFT)]
@@ -57,16 +100,28 @@ def handle_message(world: WorldState, msg: Message, now: float = 0.0) -> list[Re
         if isinstance(pending, PendingCreation):
             replies = creation.advance_creation(world, msg.sender, msg.text)
         else:
-            replies = interaction.advance_dialogue(world, msg.sender, msg.text)
+            replies = interaction.advance_dialogue(world, msg.sender, msg.text, now=now)
         return replies + aftermath(world)
 
-    tag, payload = commands.parse_command(msg.text, source=msg.kind)
     if tag in ("chat", "empty", "noop"):
         return []                              # not a command — ignore
     if tag == "error":
-        return [_reply_to_sender(msg, payload)]
-    replies = _dispatch(world, msg, payload, now)
+        if (msg.text or "").strip().lstrip(commands.DEFAULT_PREFIX).strip().isdecimal():
+            # A bare number answers a question — but none is open for them.
+            # Said privately: nothing for the room to hear.
+            return [Reply("dm", msg.sender, vocab.NO_OPEN_QUESTION)]
+        return [_reply_to_sender(msg, cmd)]
+    world.last_command[(msg.sender, msg.kind)] = msg.text
+    replies = _dispatch(world, msg, cmd, now)
     return replies + aftermath(world)
+
+
+def _resend(world: WorldState, msg: Message) -> list[Reply]:
+    """`repetir`: the last DM burst, exactly as it went (already packaged)."""
+    burst = world.last_burst.get(msg.sender)
+    if not burst:
+        return [Reply("dm", msg.sender, vocab.NOTHING_TO_REPEAT)]
+    return [Reply("dm", msg.sender, packet, packed=True) for packet in burst]
 
 
 def aftermath(world: WorldState) -> list[Reply]:
@@ -169,7 +224,7 @@ def _handle_help(world: WorldState, msg: Message, cmd: Command, char) -> list[Re
         return [_reply_to_sender(msg, vocab.HELP_UNKNOWN.format(name=keyword))]
     usage, desc = vocab.COMMAND_HELP[verb]
     medium = vocab.MEDIUM[commands.VERBS[verb].route]
-    replies = [_reply_to_sender(msg, f"{usage} — {desc}. {medium}.")]
+    replies = [_reply_to_sender(msg, f"{usage}: {desc}. {medium}.")]
     if verb == commands.MOVE and char is not None:
         replies.append(_reply_to_sender(msg, render.go_options(world, char)))
     return replies
@@ -191,18 +246,21 @@ def _handle_inventory(world: WorldState, node: str, char: Character, cmd: Comman
                       now: float) -> list[Reply]:
     if not char.inventory:
         return [Reply("dm", node, vocab.INVENTORY_EMPTY)]
-    names = ", ".join(render.item_names(world, char.inventory))
+    names = ", ".join(render.inventory_names(world, char))
     return [Reply("dm", node, vocab.INVENTORY.format(items=names))]
 
 
 def _handle_talk(world: WorldState, node: str, char: Character, cmd: Command,
                  now: float) -> list[Reply]:
-    return interaction.start_talk(world, node, char, cmd.args[0])
+    return interaction.start_talk(world, node, char, cmd.arg_text,
+                                  public=cmd.source == commands.CHANNEL, now=now)
 
 
 def _handle_quests(world: WorldState, node: str, char: Character, cmd: Command,
                    now: float) -> list[Reply]:
-    return [Reply("dm", node, quests.status_lines(world, char))]
+    done = bool(cmd.args) and names.normalize(cmd.args[0]).startswith(
+        names.normalize(vocab.DONE_KEYWORD)[:6])
+    return [Reply("dm", node, quests.status_lines(world, char, done=done))]
 
 
 def _handle_channels(world: WorldState, node: str, char: Character, cmd: Command,
@@ -215,9 +273,10 @@ def _handle_buy(world: WorldState, node: str, char: Character, cmd: Command,
     shop = world.campaign.shop
     if shop is None or char.location != shop.location:
         return [Reply("dm", node, vocab.BUY_NO_SHOP_HERE)]
-    item = shop.by_id().get(cmd.args[0])
+    item_id = names.find(cmd.arg_text, [(it.id, it.name) for it in shop.items])
+    item = shop.by_id().get(item_id) if item_id else None
     if item is None:
-        return [Reply("dm", node, vocab.BUY_NO_ITEM.format(item=cmd.args[0]))]
+        return [Reply("dm", node, vocab.BUY_NO_ITEM.format(item=cmd.arg_text))]
     if item.stock is not None and world.shop_stock.get(item.id, 0) <= 0:
         return [Reply("dm", node, vocab.BUY_NO_STOCK.format(item=item.name))]
     if char.gold < item.price:
@@ -228,7 +287,25 @@ def _handle_buy(world: WorldState, node: str, char: Character, cmd: Command,
     char.inventory.append(item.id)
     if item.stock is not None:
         world.shop_stock[item.id] -= 1
-    return [Reply("dm", node, vocab.BUY_OK.format(item=item.name, price=item.price, gold=char.gold))]
+    bought = vocab.BUY_OK.format(item=item.name, price=item.price, gold=char.gold)
+    if item.slot:           # equipment does nothing until worn: say how
+        bought += " " + vocab.BUY_EQUIP_HINT.format(item=item.name)
+    return [Reply("dm", node, bought)]
+
+
+def _handle_abandon(world: WorldState, node: str, char: Character, cmd: Command,
+                    now: float) -> list[Reply]:
+    return abandon.abandon(world, node, char, cmd.arg_text)
+
+
+def _handle_use(world: WorldState, node: str, char: Character, cmd: Command,
+                now: float) -> list[Reply]:
+    return items.use(world, node, char, cmd.arg_text, now)
+
+
+def _handle_equip(world: WorldState, node: str, char: Character, cmd: Command,
+                  now: float) -> list[Reply]:
+    return items.equip(world, node, char, cmd.arg_text, now)
 
 
 def _move_gate(world: WorldState, node: str, char: Character, cmd: Command):
@@ -240,11 +317,11 @@ def _move_gate(world: WorldState, node: str, char: Character, cmd: Command):
     the cage and `clear_flags` is the key)."""
     if stealth.is_trapped(char):
         return None, [Reply("dm", node, vocab.CANT_MOVE_TRAPPED)]
-    dest = cmd.args[0] if cmd.args else ""
     active = world.locations_for(char)
-    if dest not in active:
+    dest = names.find(cmd.arg_text, [(loc, render.loc_name(world, loc)) for loc in active])
+    if dest is None:
         return None, [Reply("dm", node,
-                            vocab.CANT_GO.format(place=dest, options=", ".join(active)))]
+                            vocab.CANT_GO.format(place=cmd.arg_text, options=", ".join(active)))]
     if dest == char.location:
         return None, [Reply("dm", node,
                             vocab.ALREADY_HERE.format(place=render.loc_name(world, dest)))]
@@ -336,6 +413,9 @@ _HANDLERS: dict[str, Handler] = {
     commands.TALK: _handle_talk,
     commands.QUESTS: _handle_quests,
     commands.CHANNELS: _handle_channels,
+    commands.USE: _handle_use,
+    commands.EQUIP: _handle_equip,
+    commands.ABANDON: _handle_abandon,
 }
 
 

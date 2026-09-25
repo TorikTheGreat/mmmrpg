@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from math import ceil
 
-from . import stealth
+from . import names, stealth
 from . import vocab_es as vocab
 from .reply import Reply
 from .state import Character, CombatState, MonsterInstance, WorldState
@@ -45,12 +45,15 @@ def player_attack(world: WorldState, node: str, char: Character, cmd, now: float
     revealed = stealth.reveal(world, node, char)
 
     inst = world.instance_for(char)
-    monster = _monsters_in(inst, loc).get(cmd.args[0])
+    here = _monsters_in(inst, loc)
+    target_id = names.find(cmd.arg_text, [(mid, m.name) for mid, m in here.items()
+                                          if m.alive])
+    monster = here.get(target_id) if target_id else None
     if monster is None or not monster.alive:
         # Now visible, they stand in the fight like anyone else who is — a
         # whiffed reveal must not leave an untargetable bystander.
         return revealed + join_if_fighting(world, node, char) + \
-            [Reply("channel", loc, vocab.ATTACK_NO_TARGET.format(target=cmd.args[0]))]
+            [Reply("channel", loc, vocab.ATTACK_NO_TARGET.format(target=cmd.arg_text))]
 
     combat = world.combats.get(loc)
     if combat is None:
@@ -293,9 +296,10 @@ def _player_hits_monster(world: WorldState, char: Character, monster: MonsterIns
     never the player's own aim (14.2 reads "te roben o te ataquen")."""
     if world.combat_roll(100) > char.hit_chance:
         return [Reply("channel", loc, vocab.ATTACK_MISS.format(attacker=char.name, target=monster.name))]
-    monster.hp = max(0, monster.hp - char.attack)
+    damage = world.attack_of(char)             # ATQ + the equipped weapon
+    monster.hp = max(0, monster.hp - damage)
     replies = [Reply("channel", loc, vocab.ATTACK_HIT.format(
-        attacker=char.name, target=monster.name, damage=char.attack))]
+        attacker=char.name, target=monster.name, damage=damage))]
     if not monster.alive:
         _raise_death_flag(inst, monster.id)
         _grant_first_defeat(world, loc, monster.id,

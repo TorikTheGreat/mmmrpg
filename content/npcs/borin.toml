@@ -15,19 +15,35 @@ start = "mostrador"
 [steps.mostrador]
 prompt = "«¿Compras, o miras?»"
 
+  #  `not.` (playtest 2026-09-24): el encargo se ofrece solo a quien no lo
+  #  tomó, y solo mientras el hierro siga perdido — la aventura principal se
+  #  juega una vez; lo que queda después es su eco.
   [[steps.mostrador.options]]
   text = "Preguntar por el robo."
+  conditions = ["not.flag.acepte_el_encargo", "not.world.hierro_recuperado"]
   lore = "«La banda del Cuervo. Se llevaron hasta el yunque chico. Sé dónde paran, pero nadie quiere ir.»"
   next = "encargo"
 
   [[steps.mostrador.options]]
+  text = "Salir hacia la bodega."
+  conditions = ["flag.acepte_el_encargo", "not.world.hierro_recuperado"]
+  lore = "«Tráeme ese hierro. Y vuelve entero.»"
+  prologue = "la_bodega_del_cuervo"
+
+  [[steps.mostrador.options]]
+  text = "¿Y los Cuervos?"
+  conditions = ["world.hierro_recuperado"]
+  lore = "«Se deshicieron del jefe, sí. Pero sus mercenarios todavía rondan el camino sur, cada tanto.»"
+
+  [[steps.mostrador.options]]
   text = "«¿Y tu aprendiz?»"
-  conditions = ["world.la_banda_sabe_de_ti"]
+  conditions = ["world.la_banda_sabe_de_ti", "not.flag.acepte_el_encargo",
+                "not.world.hierro_recuperado"]
   lore = "«¿Tolo? Fue tras el hierro él solo, el muy bruto. No volvió.»"
   next = "encargo"
 
   [[steps.mostrador.options]]
-  text = "Preguntar por la Milicia."
+  text = "¿Y la Milicia?"
   conditions = ["faction.none"]
   lore = "«Vecinos con palos y turnos de guardia. Poca paga, pero duermes tranquilo.»"
   next = "milicia"
@@ -39,7 +55,7 @@ prompt = "«¿Compras, o miras?»"
   next = "faro"
 
   [[steps.mostrador.options]]
-  text = "Nada, solo miraba."
+  text = "Solo miraba."
   lore = "Borin gruñe algo sobre la juventud."
 
 [steps.faro]
@@ -91,7 +107,7 @@ prompt = "«¿Irías tú? Pago bien. El que traiga mi hierro de vuelta no vuelve
   next = "salida"
 
   [[steps.encargo.options]]
-  text = "Rechazar — demasiado riesgo."
+  text = "Rechazar: demasiado riesgo."
   lore = "«Ya. Como todos.»"
 
 [steps.salida]

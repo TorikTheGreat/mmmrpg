@@ -6,15 +6,14 @@
 #  instancia, corre y termina; los jugadores vuelven al mundo.
 #
 #  Tope: las salas activas de un capítulo = canales de aventura (hoy 2).
-#  `key_phrase` es PROPIA de esta aventura: los slots se reciclan entre
-#  aventuras, y compartir clave dejaría escuchar a los de la anterior.
+#  Las salas se juegan en las frecuencias de la campaña (aventura1/aventura2,
+#  `adventure_channel` en campaign.toml), con la clave de la campaña.
 # =====================================================================
 
 [adventure]
 id = "cripta_del_goblin"
 title = "Asalto a la cripta"
 description = "Nuestros héroes descienden a la cripta del goblin."
-key_phrase = "criptaGoblinUno"
 start_chapter = "descenso"
 # El gancho: un flag de PERSONAJE que gira el prólogo (contenido). El motor solo
 # lo lee; no sabe ni le importa cómo se ganó. Condición desconocida = falso.
