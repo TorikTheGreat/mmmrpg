@@ -26,6 +26,11 @@ from .state import Character, WorldState
 class GmError(ValueError):
     """A GM op refused: bad reference or impossible request, said plainly."""
 
+    def __init__(self, message: str) -> None:
+        if not isinstance(message, str) or not message:
+            raise TypeError(f"GmError needs a message, got {message!r}")
+        super().__init__(message)
+
 
 def _char(world: WorldState, node: str) -> Character:
     char = world.characters.get(node)
@@ -156,16 +161,17 @@ def teleport(world: WorldState, node: str, dest: str, now: float = 0.0) -> list[
 
 def force_raid(world: WorldState, raid_id: str, now: float) -> list[Reply]:
     """Fire a raid this instant (and reschedule its natural next pass)."""
-    try:
-        return raids.force(world, raid_id, now) + dispatch.aftermath(world)
-    except ValueError as e:
-        raise GmError(str(e)) from None
+    # Checked up front, not caught after: a ValueError from inside the op
+    # (a malformed Reply, say) is an engine bug and must surface as one —
+    # not as a polite refusal after the world was already half-changed.
+    if all(r.id != raid_id for r in world.campaign.raids):
+        raise GmError(f"no raid '{raid_id}' in this campaign")
+    return raids.force(world, raid_id, now) + dispatch.aftermath(world)
 
 
 def expire_turn(world: WorldState, location: str, now: float) -> list[Reply]:
     """End the current combat turn as if its clock ran out."""
-    try:
-        # An expiry can end a fight (defeat), which the story graph reads.
-        return combat.expire_turn(world, location, now) + dispatch.aftermath(world)
-    except ValueError as e:
-        raise GmError(str(e)) from None
+    if location not in world.combats:
+        raise GmError(f"no fight at '{location}'")
+    # An expiry can end a fight (defeat), which the story graph reads.
+    return combat.expire_turn(world, location, now) + dispatch.aftermath(world)

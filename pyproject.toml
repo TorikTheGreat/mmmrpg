@@ -14,3 +14,10 @@ ui = ["textual"]           # las interfaces de terminal (ui/cabina.py, ui/jugado
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]         # para que `import engine` funcione al correr pytest desde la raíz
+
+# Mutation testing (dev: `pip install mutmut`; run `mutmut run`, then
+# `mutmut results`). Mutates the engine only; the rest is copied so the
+# suite runs unchanged inside mutmut's `mutants/` sandbox.
+[tool.mutmut]
+source_paths = ["engine/"]
+also_copy = ["content/", "transport/", "scripts/", "ui/", "tools/", "tests/"]

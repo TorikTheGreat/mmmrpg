@@ -128,16 +128,21 @@ def scene_speaker(world: WorldState, room: str) -> str | None:
     transition, being sent home, abandoning, dying) leaves a stale scene
     behind: it is dropped here, on sight, so nobody "listens" to a ghost or
     inherits a conversation from a run of the adventure that is over."""
-    for n, p in list(world.pending.items()):
+    speaker, stale = None, []
+    for n, p in world.pending.items():
         if not (isinstance(p, PendingDialogue) and p.mode == "scene" and p.location == room):
             continue
         char = world.characters.get(n)
         if (char is not None and char.alive and char.location == room
                 and any(npc.id == p.source for npc in world.npcs_for(char))):
-            return n
+            speaker = n
+        else:
+            stale.append(n)
+    for n in stale:
         world.pending.pop(n, None)
-        _end_scene(world, room)
-    return None
+    if speaker is None and stale:
+        _end_scene(world, room)          # only when no live scene remains here
+    return speaker
 
 
 def _speaker_name(world: WorldState, speaker: str) -> str:
@@ -167,28 +172,42 @@ def _end_scene(world: WorldState, room: str) -> None:
 def _join_scene(world: WorldState, node: str, char: Character, speaker: str,
                 now: float) -> list[Reply]:
     """Someone else speaks up in an open scene: they listen — unless the
-    speaker went silent past the limit, in which case they take the voice."""
+    speaker went silent past the limit, in which case they take the voice
+    and the question is put to the room again, from their side."""
+    said, question = _take_voice(world, node, char, speaker, now)
+    return said + question
+
+
+def _take_voice(world: WorldState, node: str, char: Character, speaker: str,
+                now: float) -> tuple[list[Reply], list[Reply]]:
+    """(what is said about the voice, the re-presented question). Only when
+    the voice actually changes hands does `node` become the scene's pending."""
     room = char.location
     if not _lapsed(world, room, now):
         return [Reply("dm", node, vocab.SCENE_LISTENING.format(
-            name=_speaker_name(world, speaker)))]
+            name=_speaker_name(world, speaker)))], []
     mine = world.pending.get(node)
-    if isinstance(mine, PendingDialogue) and mine.mode == "decision":
-        return reminder(world, node)     # answer your own question first
+    if isinstance(mine, PendingDialogue):
+        # Their own question first (a decision, or a private talk they were
+        # having): taking the voice must never silently erase it.
+        return reminder(world, node), []
     pending = world.pending.pop(speaker)
     graph = _graph_of(world, pending)
     step = graph.steps[pending.step] if graph else None
     # The new voice sees what THEIR conditions show — the old speaker's
     # gated options are not inherited with the conversation.
     shown = visible_options(world, step, char) if step else []
-    takeover = [Reply("channel", room, vocab.SCENE_TAKEOVER.format(name=char.name))]
+    # Speaking up in public is acting in public: a hidden taker steps out
+    # (else the decision that may follow would skip its own speaker).
+    said = stealth.reveal(world, node, char)
+    said.append(Reply("channel", room, vocab.SCENE_TAKEOVER.format(name=char.name)))
     if not shown:
         _end_scene(world, room)
-        return takeover + [Reply("channel", room, vocab.DIALOGUE_OVER)]
+        return said + [Reply("channel", room, vocab.DIALOGUE_OVER)], []
     pending.shown = shown
     world.pending[node] = pending
     _hold_voice(world, room, now)
-    return takeover + step_replies(node, step, shown, kind="channel", target=room)
+    return said, step_replies(node, step, shown, kind="channel", target=room)
 
 
 def answer_in_room(world: WorldState, node: str, char: Character, room: str,
@@ -204,15 +223,12 @@ def answer_in_room(world: WorldState, node: str, char: Character, room: str,
         return None
     old = world.pending[speaker]
     old_shown = list(old.shown)
-    takeover = _join_scene(world, node, char, speaker, now)
-    taken = world.pending.get(node)
-    if not (isinstance(taken, PendingDialogue) and taken is old):
-        return takeover                  # still listening, or nothing to take
-    if taken.shown != old_shown:
-        # Their number referred to a list they can't pick from: show them
-        # their own and let them answer again.
-        return takeover
-    return takeover[:1] + advance_dialogue(world, node, text, now=now)
+    said, question = _take_voice(world, node, char, speaker, now)
+    if world.pending.get(node) is not old or old.shown != old_shown:
+        # Still listening, nothing to take — or their number referred to a
+        # list they can't pick from: show them their own to answer again.
+        return said + question
+    return said + advance_dialogue(world, node, text, now=now)
 
 
 def tick_scenes(world: WorldState, now: float) -> list[Reply]:
@@ -246,8 +262,8 @@ def _open_decision(world: WorldState, node: str, char: Character,
     _end_scene(world, room)
     world.pending.pop(node, None)
     for n, c in sorted(world.characters.items()):
-        if c.location != room or not c.alive or c.sneaking:
-            continue
+        if c.location != room or not c.alive or (c.sneaking and n != node):
+            continue                     # the speaker always decides (they spoke aloud)
         other = world.pending.get(n)
         if other is not None and n != node:
             continue                     # busy in their own conversation
@@ -471,6 +487,14 @@ def reminder(world: WorldState, node: str) -> list[Reply]:
     step = graph.steps[pending.step]
     return [Reply("dm", node, vocab.STILL_TALKING.format(who=who)),
             Reply("dm", node, options_block(step, pending.shown), block=True)]
+
+
+def close(world: WorldState, node: str) -> None:
+    """End `node`'s open conversation, if any — and the public scene with
+    it when they held the voice (else the room's clock would linger)."""
+    pending = world.pending.pop(node, None)
+    if isinstance(pending, PendingDialogue) and pending.mode == "scene":
+        _end_scene(world, pending.location)
 
 
 def cancel_if_left(world: WorldState, node: str, char: Character) -> list[Reply]:

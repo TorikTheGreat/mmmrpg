@@ -17,6 +17,7 @@ from pathlib import Path
 from transport.channels import ADVENTURE_CHANNELS
 from .errors import ContentError
 from .delivery import HEADER_RESERVE, PACKET_BUDGET
+from .quests import completion_text
 from .state import roll_effect
 from .model import (
     EQUIPMENT_SLOTS, STATS, Adventure, Campaign, Chapter, CharacterStart, Edge, Encounter, Faction,
@@ -1218,6 +1219,13 @@ def _length_warnings(campaign: Campaign, interactions, quests: dict[str, Quest],
         if size(composed) > MESSAGE_BYTES_BUDGET:
             warnings.append(f"quest '{qid}': the start message (name+description+"
                             f"first objective) exceeds the packet budget")
+        # The completion DM (bench run 2026-09-24: the reward spilled into a
+        # packet of its own, «[5/5] +25)»). A DM's budget leaves room for [n/N].
+        catalog = campaign.shop.by_id() if campaign.shop else {}
+        items = [catalog[i].name if i in catalog else i for i in q.complete_give_items]
+        if size(completion_text(q, items)) > MESSAGE_BYTES_BUDGET - HEADER_RESERVE:
+            warnings.append(f"quest '{qid}' [complete]: the completion message (lore + "
+                            f"rewards) exceeds one packet — shorten the lore")
     return warnings
 
 

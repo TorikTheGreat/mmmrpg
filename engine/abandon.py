@@ -64,7 +64,7 @@ def _abandon_adventure(world: WorldState, node: str, char: Character) -> list[Re
 
     origin = char.location
     home = world.leave_adventure(node)
-    world.pending.pop(node, None)             # no conversation survives the exit
+    interaction.close(world, node)            # no conversation survives the exit
     replies.append(Reply("channel", origin, vocab.LEAVES.format(name=char.name)))
     replies.append(Reply("channel", home, vocab.ARRIVES.format(name=char.name)))
     replies.append(Reply("dm", node, render.look_text(world, node, char)))

@@ -99,20 +99,26 @@ def _complete(world: WorldState, node: str, char: Character, quest) -> list[Repl
     if quest.complete_effects:
         apply_effects(char, quest.complete_effects, world.dialogue_rng())
         char.hp = min(char.hp, char.max_hp)
-    parts = [vocab.QUEST_DONE.format(name=quest.name)]
-    if quest.complete_lore:
-        parts.append(quest.complete_lore)
-    if quest.complete_effects:
-        parts.append(f"({render.format_effects(quest.complete_effects)})")
-    if quest.complete_give_items:
-        names = ", ".join(render.item_names(world, quest.complete_give_items))
-        parts.append(vocab.RECEIVED.format(items=names))
-    replies = [Reply("dm", node, "  ".join(parts))]
+    item_names = render.item_names(world, quest.complete_give_items)
+    replies = [Reply("dm", node, completion_text(quest, item_names))]
     if quest.complete_announce and char.location:
         replies.append(Reply("channel", char.location, quest.complete_announce))
     if quest.complete_found_settlement:
         replies += settlements.found(world, node, char, quest.complete_found_settlement)
     return replies
+
+
+def completion_text(quest, item_names: list[str]) -> str:
+    """The quest-completed DM — shared with the loader's length check, so the
+    estimate can never drift from what is actually sent."""
+    parts = [vocab.QUEST_DONE.format(name=quest.name)]
+    if quest.complete_lore:
+        parts.append(quest.complete_lore)
+    if quest.complete_effects:
+        parts.append(f"({render.format_effects(quest.complete_effects)})")
+    if item_names:
+        parts.append(vocab.RECEIVED.format(items=", ".join(item_names)))
+    return "  ".join(parts)
 
 
 def status_lines(world: WorldState, char: Character, *, done: bool = False) -> str:

@@ -252,3 +252,45 @@ Cada nota es un pendiente hasta que se implemente (o se descarte).
   reinició a los ~8 s de arrancar el motor (USB disconnect en el kernel); el
   host quedó vivo pero sordo. El nodo solar lo va a necesitar sí o sí.
   → HECHO: el transporte escucha «conexión perdida» y el host reabre con reintentos espaciados, sin perder la bandeja.
+
+## 2026-09-24 (noche) — banco técnico: T-Beam (DM) + 2 T-Echo + Heltec V3, sin Marco
+
+Corrida automática `scripts/rf_party.py`: tres jugadores guionados recorren
+la demo entera por radio (creación, `estado`, `repetir`, tienda, `equipar`,
+encargo de Borin, dos puertas, pelea compartida con `!!`, cambio de capítulo,
+escena pública con Tolo y decisión por jugador, jefe, regreso). Las cuatro
+radios se reaprovisionaron (`aventura1/2`, al primer intento: la transacción
+de canales funciona en hardware real) y se bajaron a **5 dBm** (antes: T-Beam
+10, resto 30) porque están a centímetros.
+
+- [x] **(técnico) Radios nuevas no pueden mandarle DMs al DM.** Los dos T-Echo
+  no tenían la clave pública del T-Beam: sus DMs cifrados no salían, en
+  silencio (4 min sin nada). El firmware solo anuncia NodeInfo cada varias
+  horas y por el canal 0.
+  → HECHO: el host anuncia su NodeInfo por el canal de DM del juego (slot 1)
+  al arrancar, cada 30 min, tras reconectar y —a lo sumo 1/min— cuando oye a
+  una radio presentarse. Para el playtest abierto: si un jugador «no recibe
+  respuesta», reiniciar su radio fuerza el intercambio.
+- [ ] **(observar) Comandos de canal durante la ráfaga del DM.** Un
+  `!hablar tolo` enviado justo durante el anuncio de capítulo se perdió
+  (broadcast sin ACK, colisión); el reenvío llegó. Un humano lee antes de
+  escribir, pero vale verlo en el playtest abierto.
+- [x] **Mensaje de misión cumplida partido por 4 bytes** («[5/5] +25)»).
+  → HECHO: aviso nuevo del loader para mensajes de cierre largos; el lore de
+  «El hierro de Borin» pierde «dos veces».
+- Resultado: los tres jugadores llegaron al final; decisión con Tolo correcta
+  por jugador (Ana y Bruno lo liberaron por el canal, Cai lo dejó atado por DM
+  y cargó con `rep.abandono_al_aprendiz`). Entrega de DMs: 32/32, 30/30 y
+  30/32 (los 2 «perdidos» seguían en vuelo cuando el guion cerró las radios;
+  corregido: el guion ahora espera a que se vacíe la cola).
+- [ ] **(observar / decisión de Marco) DMs duplicados en ráfagas.** 4.ª
+  corrida (con el anuncio de NodeInfo ya activo): sin un solo reenvío del
+  guion, entrega 31/31, 29/29 y 34/31. Los 3 «de más» de Cai fueron: un
+  paquete tardío de la corrida anterior, que la radio guardó y entregó al
+  reconectar (comportamiento conocido de Meshtastic), y `[2/3]`/`[3/3]` del
+  anuncio de capítulo repetidos. Esto último probablemente viene del
+  reintento del transporte: si el firmware no recibe el ACK de un DM que sí
+  llegó, lo reenvía una vez. La numeración `[n/N]` deja ver el duplicado.
+  Ajustar `dm_tries` es elegir entre duplicar a veces y perder a veces.
+- Nota: `scripts/rf_playtest.py` (un jugador) quedó desactualizado respecto
+  del contenido nuevo; `rf_party.py` lo cubre.

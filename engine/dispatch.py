@@ -94,7 +94,7 @@ def handle_message(world: WorldState, msg: Message, now: float = 0.0) -> list[Re
                 return (_dispatch(world, msg, cmd, now)
                         + interaction.reminder(world, msg.sender))
             if tag == "command" and cmd.route != commands.CHANNEL:
-                world.pending.pop(msg.sender, None)
+                interaction.close(world, msg.sender)
                 return ([Reply("dm", msg.sender, vocab.DIALOGUE_LEFT)]
                         + handle_message(world, msg, now))
         if isinstance(pending, PendingCreation):

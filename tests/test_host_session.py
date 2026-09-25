@@ -106,3 +106,104 @@ def test_a_radio_that_wont_come_back_is_retried_with_backoff(tmp_path):
     assert len(tries) == 1
     s.pump_once(now=10.0)                     # past the first wait: try again
     assert len(tries) == 2
+
+
+class _Announcing(SimTransport):
+    def __init__(self):
+        super().__init__()
+        self.announced = 0
+
+    def announce(self):
+        self.announced += 1
+
+    newcomer = False
+
+    def take_newcomer(self):
+        seen, self.newcomer = self.newcomer, False
+        return seen
+
+
+def test_the_host_announces_itself_at_boot_and_periodically(tmp_path):
+    """Bench 2026-09-24: radios that never heard the DM's key cannot DM it."""
+    import engine.mesh_host as host
+    t = _Announcing()
+    s = HostSession.boot(CAMPAIGN, transport=t, save_path=tmp_path / "s.json")
+    s.pump_once(now=0.0)
+    s.pump_once(now=10.0)
+    assert t.announced == 1
+    s.pump_once(now=host.ANNOUNCE_EVERY + 1)
+    assert t.announced == 2
+
+
+def test_a_reconnected_radio_announces_again(tmp_path):
+    old, fresh = _Radio(), _Radio()
+    fresh.announced = 0
+    fresh.announce = lambda: setattr(fresh, "announced", fresh.announced + 1)
+    s = HostSession.boot(CAMPAIGN, transport=old, save_path=tmp_path / "s.json")
+    s.pump_once(now=0.0)
+    s.opener = lambda: fresh
+    old.lost = True
+    s.pump_once(now=10.0)
+    assert fresh.announced == 1
+
+
+def test_a_newcomer_radio_gets_an_answer_within_a_minute(tmp_path):
+    import engine.mesh_host as host
+    t = _Announcing()
+    t.newcomer = False
+    s = HostSession.boot(CAMPAIGN, transport=t, save_path=tmp_path / "s.json")
+    s.pump_once(now=0.0)                       # boot announcement
+    t.newcomer = True                          # a player's radio said hello
+    s.pump_once(now=10.0)                      # too soon after the last one
+    assert t.announced == 1
+    s.pump_once(now=host.ANNOUNCE_MIN_GAP + 1)
+    assert t.announced == 2
+
+
+def test_boot_resumes_the_saved_world(tmp_path):
+    """A relaunched host (the solar node rebooting) picks the game up."""
+    save = tmp_path / "s.json"
+    first = HostSession.boot(CAMPAIGN, transport=SimTransport(), save_path=save)
+    first.transport.inject(Message("J1", "dm", None, "DM", "crear Ana"))
+    first.pump_once(now=1.0)
+    first.close()
+    second = HostSession.boot(CAMPAIGN, transport=SimTransport(), save_path=save)
+    assert "J1" in second.world.pending
+    assert second.content is not None and second.content.campaign.id == second.world.campaign.id
+
+
+def test_boot_without_radio_or_transport_is_refused(tmp_path):
+    import pytest
+    with pytest.raises(ValueError, match="port"):
+        HostSession.boot(CAMPAIGN, save_path=tmp_path / "s.json")
+
+
+def test_one_newcomer_one_answer(tmp_path):
+    import engine.mesh_host as host
+    t = _Announcing()
+    t.newcomer = False
+    s = HostSession.boot(CAMPAIGN, transport=t, save_path=tmp_path / "s.json")
+    s.pump_once(now=0.0)
+    t.newcomer = True
+    s.pump_once(now=host.ANNOUNCE_MIN_GAP + 1)
+    assert t.announced == 2
+    for k in range(2, 6):                       # nobody new since: quiet
+        s.pump_once(now=host.ANNOUNCE_MIN_GAP * k + 1)
+    assert t.announced == 2
+
+
+def test_a_failed_announcement_is_retried_soon(tmp_path):
+    import engine.mesh_host as host
+    t = _Announcing()
+    fails = [True]
+
+    def flaky():
+        if fails.pop(0) if fails else False:
+            raise OSError("radio busy")
+        t.announced += 1
+    t.announce = flaky
+    s = HostSession.boot(CAMPAIGN, transport=t, save_path=tmp_path / "s.json")
+    s.pump_once(now=0.0)                           # fails
+    assert t.announced == 0
+    s.pump_once(now=host.ANNOUNCE_MIN_GAP + 1)     # retried within a minute
+    assert t.announced == 1

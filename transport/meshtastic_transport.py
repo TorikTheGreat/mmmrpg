@@ -21,12 +21,13 @@ Safety and channels:
 
 from __future__ import annotations
 
+import base64
 import threading
 import time
 from collections import deque
 from collections.abc import Iterator
 
-from meshtastic.protobuf import portnums_pb2
+from meshtastic.protobuf import mesh_pb2, portnums_pb2
 from meshtastic.serial_interface import SerialInterface
 from pubsub import pub
 
@@ -126,6 +127,9 @@ class MeshtasticTransport(Transport):
         #                                 read by _on_receive on the meshtastic reader thread
         self.set_channels(location_channels)
         self.lost = False               # set when the library reports the link gone
+        self._newcomer = False          # heard a radio introduce itself for the first
+        #                                 time this session (see take_newcomer)
+        self._introduced: set[int] = set()   # senders already counted once
         self._iface = SerialInterface(devPath=port)
         self._my_num = self._iface.myInfo.my_node_num
         self.node = node_id(self._my_num)
@@ -157,6 +161,37 @@ class MeshtasticTransport(Transport):
         with self._lock:
             self.location_channels = location_channels
             self.channel_locations = {idx: loc for loc, idx in location_channels.items()}
+
+    def announce(self) -> None:
+        """Tell the game channel who we are: our NodeInfo, public key included.
+
+        A radio that has never heard the DM's key cannot PKC-encrypt a DM to
+        it, and the DM is silently never reached (bench run 2026-09-24: two
+        freshly provisioned T-Echos could not talk to the T-Beam). The
+        firmware only volunteers NodeInfo every few hours, and on channel 0
+        — which the game never transmits on. So the host says it here, on
+        the game's DM channel, asking listeners to answer with theirs."""
+        user = self._iface.getMyUser() or {}
+        info = mesh_pb2.User(
+            id=user.get("id", self.node), long_name=user.get("longName", ""),
+            short_name=user.get("shortName", ""),
+            public_key=base64.b64decode(user.get("publicKey", "") or ""))
+        hw = user.get("hwModel")
+        if hw in mesh_pb2.HardwareModel.keys():
+            info.hw_model = mesh_pb2.HardwareModel.Value(hw)
+        self._throttle()
+        if self.telemetry:
+            self.telemetry.log("tx_nodeinfo", direction="out", channel=str(self.dm_channel))
+        self._iface.sendData(info.SerializeToString(), destinationId="^all",
+                             portNum=portnums_pb2.PortNum.NODEINFO_APP,
+                             wantResponse=True, channelIndex=self.dm_channel)
+
+    def take_newcomer(self) -> bool:
+        """Whether a new radio introduced itself since the last call (read
+        and cleared atomically: the reader thread sets it)."""
+        with self._lock:
+            seen, self._newcomer = self._newcomer, False
+        return seen
 
     # --- Transport contract --------------------------------------------
     def broadcast(self, location: str, text: str) -> None:
@@ -232,6 +267,20 @@ class MeshtasticTransport(Transport):
         if interface is not self._iface:
             return                     # pubsub is global; only handle our own radio
         decoded = packet.get("decoded")
+        if decoded and decoded.get("portnum") == "NODEINFO_APP":
+            # Only a radio introducing itself to everyone counts: the replies
+            # to OUR announcement come addressed to us, and counting them would
+            # make the host re-announce every minute forever.
+            frm = packet.get("from")
+            if frm not in (None, self._my_num) and packet.get("to") != self._my_num:
+                with self._lock:
+                    # Once per sender per session: a radio's periodic
+                    # re-introductions, or a stranger's on the public mesh,
+                    # must not turn into an announcement every minute.
+                    if frm not in self._introduced:
+                        self._introduced.add(frm)
+                        self._newcomer = True
+            return
         if not decoded or decoded.get("portnum") != "TEXT_MESSAGE_APP":
             return                     # only text messages are game traffic
         text = decoded.get("text")

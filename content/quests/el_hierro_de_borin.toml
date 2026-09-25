@@ -22,7 +22,7 @@ description = "Vence al Cuervo y recupera el hierro."
 done_when = ["world.hierro_recuperado"]
 
 [complete]
-lore = "Borin revisa la carretilla dos veces y por primera vez en semanas se le destensa la cara. «Lo dicho: aquí no pagas más.»"
+lore = "Borin revisa la carretilla y por primera vez en semanas se le destensa la cara. «Lo dicho: aquí no pagas más.»"
 effects = { gold = "+25" }
 set_flags = ["rep.heroe_del_pueblo"]
 announce = "Borin sale de la tienda gritando: «¡Volvió mi hierro! ¡Esta vez sí que hay héroe!»"

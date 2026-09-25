@@ -216,8 +216,9 @@ class Adventure:
     #  plays on the campaign's generic ones (`aventura1`, `aventura2`), but a
     #  designer may name its own — a frequency whose NAME is a secret to be
     #  learnt (the post-apocalyptic "tune in to this" mechanic) — and key it
-    #  with its own `key_phrase` (else the campaign's). Radios must then be
-    #  provisioned for this adventure (`setup_channels.py --adventure <id>`).
+    #  with its own `key_phrase` (else the campaign's). Players' radios must
+    #  then be provisioned for it (`setup_channels.py --adventure <id>`); the
+    #  DM's radio is retuned at runtime (mesh_host.provision_live_channels).
     key_phrase: str = ""
     entry: list[str] = field(default_factory=list)   # conditions that open the hook (AND)
     prologue: "Interaction | None" = None

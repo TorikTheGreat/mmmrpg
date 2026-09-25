@@ -5,7 +5,17 @@ of these, with a message naming the file/field/reference — never a traceback.
 """
 
 
-class ContentError(Exception):
+class _HumanError(Exception):
+    """An error whose whole point is its message: a human reads it and fixes
+    something. A message-less one is useless — refuse it at construction."""
+
+    def __init__(self, message: str) -> None:
+        if not isinstance(message, str) or not message:
+            raise TypeError(f"{type(self).__name__} needs a message, got {message!r}")
+        super().__init__(message)
+
+
+class ContentError(_HumanError):
     """Error in campaign or origin content.
 
     Carries a message aimed at the content author (which file, which field,
@@ -14,7 +24,7 @@ class ContentError(Exception):
     """
 
 
-class SaveError(Exception):
+class SaveError(_HumanError):
     """Error restoring a saved game.
 
     Raised when a save belongs to a different campaign or references content

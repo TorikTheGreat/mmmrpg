@@ -320,7 +320,9 @@ channels = ["eco7", "bunker"]   # exactly 2, unique across all radio names
 key_phrase = "radioMuerta"      # optional, only with `channels`; else the campaign key
 ```
 
-Radios then need `setup_channels.py <port> --adventure <id>` to hold them. When a
+Players' radios then need `setup_channels.py <port> --adventure <id>` to hold
+them; the DM radio retunes itself when the adventure starts (and back when it
+ends). When a
 chapter is reached, its `announce` (or title + description) goes out on
 every frequency the adventure was using and by DM to each member, followed
 by where each room is now played.

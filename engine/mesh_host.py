@@ -21,7 +21,7 @@ from pathlib import Path
 
 from transport.channels import (
     ADVENTURE_CHANNELS, DM_CHANNEL, SEND_GAP, SETTLEMENT_SLOTS, WORLD_CHANNELS,
-    allocate, warn_unallocated,
+    allocate, readable_psk, warn_unallocated,
 )
 from transport.meshtastic_transport import MeshtasticTransport
 from transport.telemetry import Telemetry
@@ -39,6 +39,8 @@ TELEMETRY_PATH = ROOT / "telemetry.csv"   # one CSV row per rx/tx/ack/chapter, f
 SAVES_DIR = ROOT / "saves"                # one save per campaign id, gitignored
 BLOCKLIST_PATH = ROOT / "blocklist.json"  # JSON array of node ids; deployment config, not state
 POLL_SECONDS = 1.0
+ANNOUNCE_EVERY = 1800.0       # s between the DM's NodeInfo announcements (key for DMs)
+ANNOUNCE_MIN_GAP = 60.0       # ...and at least this apart when answering a newcomer
 SETTLEMENT_ATTEMPTS = 2                # in-loop provisioning; backoff retries later
 RECONNECT_FIRST_WAIT = 5.0   # s before retrying a lost radio; doubles per failure
 RECONNECT_MAX_WAIT = 60.0
@@ -131,9 +133,23 @@ def settlement_channel_plan(world: WorldState) -> list[tuple[int, str, str]]:
     return plan
 
 
-def provision_settlements(world: WorldState, transport, port: str,
-                          provisioned: dict) -> object:
-    """Bring the DM radio up to date with the founded settlements.
+def adventure_channel_plan(world: WorldState) -> list[tuple[int, str, str]]:
+    """(slot, channel-name, psk-base64) for the adventure slots: the running
+    adventure's own frequencies if it names them, else the campaign's generic
+    ones — which is what `setup_channels.py` writes, so it is also what the
+    DM radio is assumed to hold at boot."""
+    inst = next(iter(world.running.values()), None)
+    adventure = inst.adventure if inst else None
+    key = readable_psk(world.campaign.adventure_key(adventure))
+    return [(slot, world.campaign.frequency(i, adventure), key)
+            for i, slot in enumerate(ADVENTURE_CHANNELS)]
+
+
+def provision_live_channels(world: WorldState, transport, port: str,
+                            provisioned: dict) -> object:
+    """Bring the DM radio up to date with what play changed: founded
+    settlements, and the adventure slots when an adventure with its OWN
+    frequencies starts (or ends, back to the generic ones).
 
     `provisioned` maps settlement id -> the psk we last wrote (mutated here);
     a founding or a rotation makes it stale. Channel writes can reboot the
@@ -148,10 +164,15 @@ def provision_settlements(world: WorldState, transport, port: str,
     plan = settlement_channel_plan(world)
     stale = [(slot, name, psk) for slot, name, psk in plan
              if provisioned.get(name) != psk]
+    generic = [(slot, world.campaign.frequency(i), readable_psk(world.campaign.key_phrase))
+               for i, slot in enumerate(ADVENTURE_CHANNELS)]
+    adventure_plan = adventure_channel_plan(world)
+    if adventure_plan != provisioned.get("__adventure__", generic):
+        stale += adventure_plan
     now = time.monotonic()
     if not stale or now < provisioned.get("__next_try__", 0.0):
         return transport
-    print(f"provisioning settlement channels: {[name for _, name, _ in stale]}")
+    print(f"provisioning live channels: {[name for _, name, _ in stale]}")
     # Undrained messages must survive the swap: the reader thread kept
     # accepting while we slept and sent, and a founding is exactly when
     # players are typing.
@@ -159,12 +180,18 @@ def provision_settlements(world: WorldState, transport, port: str,
     transport.close()
     try:
         raw_plan = [(slot, name, base64.b64decode(psk)) for slot, name, psk in stale]
-        ours = set(world.campaign.settlements) | {name for _, name, _ in raw_plan}
+        # Ours to overwrite: settlements, and every adventure frequency this
+        # content can put in slots 4-5 (the generic and each adventure's own).
+        ours = (set(world.campaign.settlements) | {name for _, name, _ in raw_plan}
+                | {name for _, name, _ in generic}
+                | {f for a in world.adventures.values() for f in a.channels})
         # Few attempts: this runs inside the game loop (nothing else is
         # served meanwhile), and a failure is retried later with backoff.
         if provision(port, raw_plan, ours, attempts=SETTLEMENT_ATTEMPTS):
             for _, name, psk in stale:
                 provisioned[name] = psk
+            if adventure_plan[0] in stale:
+                provisioned["__adventure__"] = adventure_plan
             provisioned.pop("__failures__", None)
             provisioned.pop("__next_try__", None)
         else:
@@ -176,10 +203,17 @@ def provision_settlements(world: WorldState, transport, port: str,
     # The reopen sits in the same danger window (the radio may still be
     # rebooting from the writes) — retry briefly rather than die holding
     # everyone's undelivered messages.
-    fresh = open_radio(port, world, transport.telemetry, attempts=5)
+    fresh = open_radio(port, world, getattr(transport, "telemetry", None), attempts=5)
     if fresh is None:
-        raise RuntimeError(f"the radio on {port} did not come back after "
-                           f"provisioning — check the hardware and relaunch")
+        # Still not back: hand it to the host's reconnection (spaced retries)
+        # instead of dying — the undelivered messages go back where the
+        # reconnect salvages them from.
+        print(f"WARNING: the radio on {port} did not come back after provisioning; "
+              f"reconnecting", file=sys.stderr)
+        for msg in pending_msgs:
+            transport.inject(msg)
+        transport.lost = True
+        return transport
     for msg in pending_msgs:
         fresh.inject(msg)
     return fresh
@@ -365,6 +399,8 @@ class HostSession:
         self._reopen_at = 0.0
         self._reopen_wait = RECONNECT_FIRST_WAIT
         self._salvaged: list = []            # inbox rescued from a lost link
+        self._announce_at = 0.0              # first pump announces who the DM is
+        self._announced = float("-inf")      # when it last did
         self._blocklist_mtime = _mtime(BLOCKLIST_PATH)
         world.blocked = load_blocklist(BLOCKLIST_PATH, set())
 
@@ -452,6 +488,7 @@ class HostSession:
         self.channels = channel_map(self.world)
         refresh_labels(self.world, self.channels)
         self._reopen_wait = RECONNECT_FIRST_WAIT
+        self._announce_at = 0.0                   # tell the mesh again who we are
         self._note("radio reconectada")
         if self.telemetry:
             self.telemetry.log("reconnected", detail=f"port={self.port}")
@@ -461,6 +498,22 @@ class HostSession:
         """One host-loop iteration: hot-reload, messages, ticks, provisioning."""
         if getattr(self.transport, "lost", False) and not self._reconnect(now):
             return                              # nothing to do until the radio is back
+        announce = getattr(self.transport, "announce", None)
+        take = getattr(self.transport, "take_newcomer", None)
+        if take and take():
+            # A radio just introduced itself: answer soon, not in half an hour.
+            self._announce_at = min(self._announce_at, self._announced + ANNOUNCE_MIN_GAP)
+        if announce and now >= self._announce_at:
+            # New radios must learn the DM's key before their DMs can reach
+            # it; a radio that just reconnected announces again too.
+            try:
+                announce()
+                self._announced = now
+                self._announce_at = now + ANNOUNCE_EVERY
+            except Exception as e:                # noqa: BLE001 — never fatal
+                # ...but retried soon: this is what lets new players talk.
+                self._announce_at = now + ANNOUNCE_MIN_GAP
+                self._note(f"anuncio de nodo falló: {e}")
         mtime = _mtime(BLOCKLIST_PATH)
         if mtime != self._blocklist_mtime:     # hot-reload: blocking mid-playtest
             self._blocklist_mtime = mtime      # must not need a restart
@@ -489,10 +542,11 @@ class HostSession:
         if self.port is not None:
             # A founding (or key rotation) makes the radio stale: write the
             # settlement slots and swap in the reopened transport.
-            new_transport = provision_settlements(self.world, self.transport,
+            new_transport = provision_live_channels(self.world, self.transport,
                                                   self.port, self.provisioned)
             if new_transport is not self.transport:
                 self.transport = new_transport
+                self._announce_at = 0.0           # a rebooted radio: say who we are again
                 self.channels = channel_map(self.world)
                 refresh_labels(self.world, self.channels)
 

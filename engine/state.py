@@ -340,11 +340,6 @@ class AdventureInstance:
     def id(self) -> str:
         return self.adventure.id
 
-    @property
-    def members(self) -> list[str]:
-        """Node ids admitted through the hook."""
-        return list(self.roster)
-
     def chapter(self) -> Chapter:
         return self.adventure.chapters[self.current_chapter]
 
@@ -597,13 +592,6 @@ class WorldState:
                 char.drop_stealth()     # the ending stages everyone openly
         self.running.pop(inst.id, None)
 
-    def instance_of(self, node: str) -> AdventureInstance | None:
-        """The adventure a player was admitted to, if any."""
-        char = self.characters.get(node)
-        if char is None or not char.adventure:
-            return None
-        return self.running.get(char.adventure)
-
     def channel_label(self, location: str) -> str | None:
         """The radio name a player must use to act in `location`.
 
@@ -622,18 +610,6 @@ class WorldState:
         """The adventure a character is inside — the only safe way to resolve
         their rooms, since room ids are local to each bundle."""
         return self.running.get(char.adventure) if char.adventure else None
-
-    def instance_at(self, location: str) -> AdventureInstance | None:
-        """The running adventure whose current chapter holds this location."""
-        for inst in self.running.values():
-            if location in inst.locations():
-                return inst
-        return None
-
-    def monsters_at(self, location: str) -> list[MonsterInstance]:
-        """Creatures standing in a location (only adventures place creatures)."""
-        inst = self.instance_at(location)
-        return [m for m in inst.monsters.values() if m.location == location] if inst else []
 
     def _stream(self, tag: str, counter_attr: str) -> random.Random:
         """One draw's worth of seeded randomness from a named stream.

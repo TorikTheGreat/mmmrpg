@@ -18,3 +18,16 @@ class Reply:
     text: str
     block: bool = False
     packed: bool = False
+
+    def __post_init__(self) -> None:
+        # Where a message goes is as much the game as what it says: a refusal
+        # meant for one player must never go out on a room's channel, nor
+        # vanish unaddressed. A malformed Reply is a bug — fail at its birth,
+        # not in the transport (mutation testing, 2026-09-24: hundreds of
+        # misrouted replies went unnoticed by tests that read only the text).
+        if self.kind not in ("dm", "channel"):
+            raise ValueError(f"Reply kind must be 'dm' or 'channel', got {self.kind!r}")
+        if not isinstance(self.target, str) or not self.target:
+            raise ValueError(f"Reply needs a target, got {self.target!r}")
+        if not isinstance(self.text, str):
+            raise ValueError(f"Reply text must be a string, got {self.text!r}")

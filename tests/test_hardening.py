@@ -315,3 +315,57 @@ def test_the_host_announces_a_silent_speaker(tmp_path):
     s.transport.outbox.clear()
     s.pump_once(now=w.campaign.turn_limit + 1)
     assert any("se queda callado" in m.text for m in s.transport.outbox)
+
+
+# --- invariants (mutmut run 2026-09-24) ---------------------------------
+
+@pytest.mark.parametrize("kind, target, text", [
+    ("DM", "J1", "x"), (None, "J1", "x"), ("dm", "", "x"), ("dm", None, "x"),
+    ("channel", "plaza", None),
+])
+def test_a_malformed_reply_is_refused_at_birth(kind, target, text):
+    with pytest.raises(ValueError):
+        Reply(kind, target, text)
+
+
+@pytest.mark.parametrize("error", ["ContentError", "SaveError"])
+def test_human_errors_need_a_message(error):
+    import engine.errors as errors
+    cls = getattr(errors, error)
+    with pytest.raises(TypeError):
+        cls(None)
+    assert str(cls("fichero x: falta 'id'")) == "fichero x: falta 'id'"
+
+
+def test_gm_errors_need_a_message():
+    from engine.gm import GmError
+    with pytest.raises(TypeError):
+        GmError("")
+
+
+def test_gm_refuses_unknown_references_but_never_hides_engine_bugs(monkeypatch):
+    from engine import gm, raids
+    w = new_world()
+    with pytest.raises(gm.GmError, match="no raid"):
+        gm.force_raid(w, "nadie", 0.0)
+    with pytest.raises(gm.GmError, match="no fight"):
+        gm.expire_turn(w, "plaza", 0.0)
+    if w.campaign.raids:
+        def broken(*a, **k):
+            raise ValueError("Reply needs a target")
+        monkeypatch.setattr(raids, "force", broken)
+        with pytest.raises(ValueError, match="target"):
+            gm.force_raid(w, w.campaign.raids[0].id, 0.0)
+
+
+def test_the_completion_warning_measures_the_real_message():
+    import engine.loader as L
+    from engine.loader import load_content
+    c = load_content(CAMPAIGN)
+    def warned():
+        w = L.content_warnings(c.campaign, c.adventures, c.npcs, c.origins, c.quests, c.factions)
+        return [x for x in w if "completion message" in x]
+    assert warned() == []
+    quest = c.quests["el_hierro_de_borin"]
+    quest.complete_give_items = ["espada_corta"] * 12      # no effects, many items
+    assert warned()
