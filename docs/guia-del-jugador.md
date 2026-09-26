@@ -17,7 +17,9 @@ mundo. Todo pasa por mensajes de texto cortos.
 
 1. Conseguí los canales: los nombres y claves públicas se publican (o te los
    pasa quien organiza). Cargalos en tu app Meshtastic tal cual — el nombre y
-   la clave, sin inventar nada.
+   la clave, sin inventar nada. Poné también la región y el *slot* de
+   frecuencia que te indiquen (en la configuración LoRa): una radio en otro
+   slot no oye el juego.
 2. Mandale un DM al nodo-DM: `crear <nombre>`. Te guía paso a paso: elegís un
    origen y tomás decisiones que forman tus stats y tu historia.
 3. Al nacer aparecés en un lugar del mundo. Escribí `mirar` para ubicarte.
@@ -51,6 +53,13 @@ una acción pública):
 Los nombres se escriben como los ves: `hablar Tolo`, `comprar Pocion`,
 `ir Plaza` — mayúsculas y tildes dan igual.
 
+En toda conversación, la última opción es `9) Terminar`: siempre podés
+irte. Cuando una conversación termina, el DM lo marca con `[fin]`.
+
+Cómo leer los mensajes del DM: lo que va entre `[ ]` es del sistema
+(`[1/3]`, `[fin]`); lo que va entre `{ }` es una misión (`{Primeros pasos}
+Ahora: …`); lo que va entre `« »` lo dice alguien.
+
 Mientras hablás con alguien podés mirar tu `estado`, `inventario`,
 `misiones`, `ayuda` o `canales` sin cortar la conversación: el DM te
 responde y te vuelve a mostrar las opciones.
@@ -58,6 +67,15 @@ responde y te vuelve a mostrar las opciones.
 Cuando el DM te manda varios mensajes seguidos que no entran en uno, llegan
 numerados: `[1/3]`, `[2/3]`, `[3/3]`. Si te falta alguno, `repetir`. Las
 opciones de una conversación siempre llegan enteras y al final.
+
+## Hablar antes que pelear
+
+A una criatura de una aventura también se le puede hablar: `hablar bandido`.
+A veces se la soborna, se la intimida o se la engaña. Si una opción muestra
+una estadística entre paréntesis, como «Intimidarlo (ATQ)», es una tirada:
+tu estadística contra la de la criatura. Si sale bien, consigues lo que
+buscabas; si sale mal, te lo cuenta y a veces te ataca primero. No se
+puede charlar en plena pelea.
 
 ## Combate
 
@@ -120,6 +138,16 @@ quien no te notó y los monstruos no pueden elegirte de blanco.
   llaves para tu facción.
 
 ## Consejos de radio
+
+- **Ponle a tu radio el nombre de tu personaje.** Lo que escribes en un
+  canal sale firmado con el nombre de tu radio, en cualquier pantalla o
+  app. Así tu charla queda en personaje. Lo que narra el DM sale firmado
+  como «GM».
+- Ese nombre lo elige cada uno y nadie lo verifica: otra radio podría
+  llamarse igual que tu personaje y hablar «como tú» en un canal. Tus
+  comandos y tu personaje no corren peligro, porque el DM te reconoce por
+  la radio y no por el nombre. Pero desconfía de lo que «dice» alguien:
+  en un mundo de facciones, el engaño también se juega.
 
 - No transmitas por el canal 0 (LongFast): es el canal público del mesh, no
   es del juego, y el motor lo ignora.

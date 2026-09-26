@@ -54,9 +54,19 @@ python -m venv .venv && .venv/bin/pip install -e ".[dev]"   # or pip install mes
   double as documentation. New mechanic → new tests + a beat in the living
   harness (`tests/test_demo_campaign.py`), which plays the demo campaign end
   to end.
+- Content validation: `tests/content_explorer.py` answers every option of
+  every conversation and takes every chapter edge on copies of the world
+  (it also runs inside the suite).
 - Real-radio validation: `scripts/rf_playtest.py` drives the full campaign
-  over two serial radios. `scripts/calibrate.py` measures a deployment
-  (link quality, minimal send gap, concurrent-player ceiling).
+  over two serial radios; `scripts/rf_party.py` plays it with the DM and
+  three scripted players, and `scripts/rf_molino.py`, `rf_tregua.py` and
+  `rf_cripta.py` do the same for the demo's group content.
+  `scripts/calibrate.py` measures a deployment (link quality, minimal send
+  gap, concurrent-player ceiling). `scripts/setup_channels.py` provisions
+  a player radio.
+- Heavy jobs (mutation testing, long runs) go in a memory-capped unit
+  (`systemd-run --user -p MemoryMax=...`): an unbounded `mutmut` run once
+  took the desktop down.
 - Code, comments and commit messages are **English**; player-facing strings
   live in `engine/vocab_es.py` (localizable layer); game content is Spanish.
 - Every design decision goes into `design_docs/DESIGN.md` *when it is made*,

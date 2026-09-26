@@ -15,6 +15,89 @@ are English (they are code-facing).
 
 ---
 
+## 0. The designer's rules
+
+Rules learnt the hard way, mostly on real radios. Each has a reason. A rule marked
+**(checked)** is enforced or warned about by the loader; the others depend on you.
+
+**Conversations**
+
+1. **Every conversation can be left.** The engine adds «9) Terminar» as the
+   last option of every conversation list (the pace is relaxed, and no
+   question traps a player), so a step holds **at most 8 options** of your
+   own. Character creation is the exception: an origin has no «Terminar»,
+   but the cap still counts it. **(checked)**
+2. **Informational questions return to the menu.** «¿Alguna novedad?», a rumour,
+   or «¿Y los Cuervos?» should have `next` pointing back to the step that asked.
+   Only farewells, refusals and real endings (a door, a quest, a decision)
+   finish a conversation. *Why:* on the T-Deck, asking Mira for news ended the
+   talk with no warning. When an option loops back to its own step, the
+   engine sends the answer and the list, not the step's prompt again. So
+   write that prompt as the question that stays open («¿Qué quieres saber?»),
+   not as an introduction that would sound odd twice.
+3. **Don't write your own end marker.** The engine closes every conversation
+   with `[fin]`, whatever ended it.
+4. **No goodbye-only options.** «9) Terminar» is always there, so an option
+   like «Solo miraba.» that only closes the talk is a duplicate. Put its
+   flavour in the NPC's `farewell` («Roque vuelve a sus jarras.»), which
+   the engine says when the player leaves. A refusal of a concrete offer
+   («Todavía no», «Pensarlo mejor») is not a goodbye: it answers something,
+   and the NPC reacts to it.
+5. **A lesson or errand can be resumed.** If an NPC starts something that
+   takes several steps (a tutorial, an errand), give the player an option to
+   pick it up again for as long as it is unfinished. The typical form is
+   «¿Qué me tocaba?», gated on «started and not done». *Why:* a player
+   who walked away from Mira mid-tutorial had no way back into it.
+6. **Options in one list read differently.** Two options that sound alike
+   but lead to different places make the player guess. One door per kind of
+   thing: a topic belongs inside the menu that already covers it. *Why:*
+   Roque offered «Preguntar por rumores» and «¿Qué se cuenta?», one the crypt
+   hook and the other the rumour mill.
+7. **Anything that matters is a decision.** In a public scene, a choice with
+   real consequences (fame, rewards, reputation) goes on a `decision = true`
+   step, so each player decides for themselves. Nobody earns or loses
+   something for typing faster. When players disagree, send them different
+   ways with `move_to`, never against each other.
+
+**Messages on the air**
+
+8. **Every message fits one packet** (~180 bytes). An option list is never
+   split, so it must fit on its own in **172 bytes** (the packet minus room
+   for a `[1/3]` header), «9) Terminar» and a parley's «(ATQ)» included.
+   Long narration costs airtime and arrives in pieces. **(checked:
+   warnings)**
+9. **Leave `[ ]` and `{ }` to the engine.** Square brackets are system
+   codes (`[1/3]`, `[fin]`) and braces mark quests (`{Primeros pasos}`).
+   Speech goes in « ». If your text uses them for something else, players
+   can't tell the signals apart. **(checked: warnings)**
+10. **Latin-1 only.** Accents, ñ, « » and · are fine. The em dash (—), curly
+   quotes and emoji may not render on the players' screens. **(checked:
+   warnings)**
+11. **Say where things happen.** When a chapter changes, its `announce`
+   narrates what happened. The engine then adds where each room is now
+   played. A room nobody can find is a room nobody plays.
+
+**Teaching and fairness**
+
+12. **Teach a mechanic before you require it.** If an adventure expects
+   stealth or combat, something earlier must show it (the tutorial pattern,
+   §12). *Why:* the first playtester reached a fight nobody had explained.
+13. **The fiction says what the mechanic asks.** An objective's text names
+   what completes it, in so many words («Vence al Cuervo y recupera el
+   hierro»).
+14. **An item is equipment or usable, not both.** Equipment has a `slot`;
+    a usable has an effect such as `heal`. **(checked)**
+15. **Radio names are unique.** This covers world rooms, settlements, secret
+    channels and adventure frequencies. **(checked)**
+16. **Leaving has a price only if you give it one.** Players can always
+    `abandonar`; the engine marks `abandono.<id>`. Say what it costs in
+    `[abandon]`, or let an NPC remember it later.
+
+Open question (Marco, 2026-09-25): whether leaving an important question
+should sometimes carry a consequence. Today walking away is always free.
+
+---
+
 ## 1. The mental model
 
 Three ideas carry everything:
@@ -32,8 +115,9 @@ a sneaker). Your content *names* those flags and *reads* them everywhere
 gates exist (dialogue options, adventure hooks, quest objectives). You never
 tell the engine what a flag means — you wire consequences to it.
 
-**One interaction graph, four uses.** Character creation, adventure
-prologues, the tutorial and NPC dialogue are the same primitive: steps with
+**One interaction graph, five uses.** Character creation, adventure
+prologues, the tutorial, NPC dialogue and talking to creatures (the parley,
+§6) are the same primitive: steps with
 a prompt and numbered options, walked over DM. Learn it once (§4), use it
 everywhere.
 
@@ -55,7 +139,8 @@ adventure_channel = "aventura"   # the 2 adventure frequencies: aventura1, avent
                                  # (default "aventura"; lowercase + digits)
 
 [world]
-locations = ["plaza", "tienda", "taberna"]   # max 3: one channel each
+locations = ["plaza", "tienda", "taberna"]   # max 3: one channel each (not checked:
+                                             # the host drops extras with a warning)
 
 [locations.plaza]
 name = "Plaza del pueblo"
@@ -125,8 +210,19 @@ mechanics that don't exist yet.
 
 `not.` is how you offer a job only to who hasn't taken it, or play a main
 adventure once: `not.world.hierro_recuperado`. Careful with typos: an
-unknown verb is false, so `not.<unknown>` is TRUE — the loader checks what
-you negate.
+unknown verb is false, so `not.<unknown>` is TRUE. The loader warns about
+unknown names after `flag.`, `world.`, `has.`, `faction.`, `settlement.` and
+`hitos.`, negated or not — but **not** after `quest.`, and not about an
+unknown verb. Two common slips it will not catch: a reputation mark is read
+as `flag.rep.x` (there is no `rep.` verb), and an item as `has.x` (there is
+no `item.` verb).
+
+**Chapter edges speak a smaller dialect.** On a chapter's `paths`, `flag.*`
+reads the adventure *instance's* flags (what `on_death`, `on_all_down` and
+`set_adventure_flags` raise), `world.*` reads the world, and `not.` works;
+every other verb is always false there, and the loader warns. The reverse
+also holds: a dialogue option's `flag.*` reads the *character*, so an NPC
+cannot see an instance flag (see §14).
 
 Flags the engine raises for you (wire your content to them):
 
@@ -175,26 +271,27 @@ Everything an option can do:
 | `effects` | stat deltas on any of the 7 stats; dice allowed. **Solvency rule**: if rolled gold would go negative, the whole option fails with a message and can be retried |
 | `set_flags` / `clear_flags` | raise/erase character flags (this is how a `rep.*` mark is cleaned) |
 | `set_world_flags` | mark the shared world |
+| `set_adventure_flags` | raise flags on the adventure instance the chooser is in (what chapter edges read); nothing outside an adventure |
 | `give_items` | add to inventory |
 | `give_quest` | start a sidequest |
-| `give_channel` | DM them a secret channel's name + key |
-| `rotate_channel` | mint a new key; only holders passing `keep` receive it |
+| `give_channel` | DM them a secret channel's (or a founded settlement's) name + key |
+| `rotate_channel` | mint a new key; only holders passing its `keep` receive it (secret channels and settlements) |
 | `found_settlement` | activate a settlement template (§8) |
-| `join_faction` / `leave_faction` | membership changes — your conditions are the gate |
+| `join_faction = "<id>"` / `leave_faction = true` | membership changes — your conditions are the gate |
 | `announce` | one public line on the room's channel (for what the room must witness) |
 | `lore`, `next` | text shown, then the step jumped to |
-| `enter` + `at` | ending: admit into an adventure **through its hook** (you cannot bypass the entry conditions), choosing the entry room |
-| `prologue` | ending: hand off to an adventure's own prologue |
-| `move_to` | ending: the chooser walks to that room (announced like `ir`) — how a group splits (below) |
+| `enter` + `at` | ending: admit into an adventure **through its hook** (you cannot bypass the entry conditions); `at` (optional) picks a room of the start chapter, default its first |
+| `prologue` | ending: hand off to an adventure's own prologue; can't carry `effects` or `give_items` |
+| `move_to` | ending: the chooser walks to that room (announced like `ir`) — how a group splits (below); can't be combined with `next`, and does nothing if the room isn't active in the current chapter |
 
 Dialogue is private (DM) except `announce`. Keep prompts and options short —
-every byte crosses a ~180-byte LoRa packet budget. The engine sends a step
+every byte crosses a ~180-byte LoRa packet budget (172 for an option list). The engine sends a step
 as the narrative (on the opening step, the NPC's name and description come
 first) and then the **option list as one block that is never split** — so
 the option list MUST fit a packet; the loader warns when it can't, or when
 the narrative will be split.
 
-Two more step-level switches, and one NPC-level:
+Two more step-level switches, and two NPC-level ones:
 
 ```toml
 [steps.atado]
@@ -203,6 +300,7 @@ private_choice = false   # true = the room doesn't see what each one chose
 
 [npc]
 private = true           # never in a public scene: some talks must not be overheard
+farewell = "Roque vuelve a sus jarras."   # said when the player picks «9) Terminar»
 ```
 
 ### Public scenes and group decisions (adventures only)
@@ -217,7 +315,9 @@ channels `!hablar` is refused — the world is where secrets live.
 When a scene reaches a `decision = true` step, **every player present gets
 their own decision**: the options their conditions show, the consequences
 their choice earns, no timer (the decision waits). Nobody earns fame — or
-blame — for typing fastest. Give the options `move_to` and a disagreement
+blame — for typing fastest. Left out: a player hidden in the room (unless
+they hold the voice), one already in another conversation, and one whose
+conditions show no option at all. Give the options `move_to` and a disagreement
 becomes two paths instead of an argument.
 
 That opens a powerful pattern: **subgroups with different (even opposed)
@@ -257,6 +357,12 @@ on_all_down = "grupo_caido"    # instance flag on party wipe
 [locations.cripta]             # rooms local to this bundle
 name = "La cripta"
 description = "Húmeda y oscura."
+[locations.tunel]
+name = "El túnel"
+description = "Estrecho. Huele a tierra."
+[locations.foso]
+name = "El foso"
+description = "Algo respira allá abajo."
 
 [prologue]                     # optional: the diegetic entry (see below)
 start = "ladera"
@@ -264,13 +370,17 @@ start = "ladera"
 
 [chapters.descenso]
 title = "Asalto"
+description = "La cripta, tomada por un goblin."   # shown on entry
 locations = ["cripta", "tunel"]        # ≤2 active rooms per chapter
   [[chapters.descenso.encounters]]
   monster = "goblin"                   # a bestiary id (or inline override)
   location = "cripta"
-  on_death = "goblin_muerto"           # the flag its death raises
+  on_death = "goblin_muerto"           # the instance flag its death raises
+  [[chapters.descenso.npcs]]           # an NPC placed only in this chapter
+  npc = "prisionero"                   # (its room must be active here)
+  location = "tunel"
   [[chapters.descenso.paths]]          # transitions read INSTANCE flags
-  to = "victoria"
+  to = "profundo"
   conditions = ["flag.goblin_muerto"]
 
 [chapters.profundo]
@@ -278,11 +388,13 @@ title = "Lo profundo"
 announce = "El goblin cae. Bajo el suelo, algo más grande se despierta."
                                        # the narration heard when the story ARRIVES here
 locations = ["foso"]
-
-[abandon]                              # optional: what walking out costs (your call)
-lore = "Sales de la cripta sin mirar atrás."
-set_flags = ["rep.cobarde"]
-announce = "Alguien huye de la cripta."
+  [[chapters.profundo.encounters]]
+  monster = "cuervo"
+  location = "foso"
+  on_death = "jefe_caido"
+  [[chapters.profundo.paths]]
+  to = "victoria"
+  conditions = ["flag.jefe_caido"]
 
 [chapters.victoria]
 title = "Victoria"
@@ -290,7 +402,16 @@ terminal = true                        # an ending
 locations = []
 return_to = "plaza"                    # victory drops you in the plaza...
 set_world_flags = ["cripta_limpiada"]  # ...and marks the world for everyone
+
+[abandon]                              # optional: what walking out costs (your call)
+lore = "Sales de la cripta sin mirar atrás."
+set_flags = ["rep.cobarde"]
+announce = "Alguien huye de la cripta."
 ```
+
+A few rules the loader holds you to: the start chapter can't be terminal; a
+non-terminal chapter needs at least one room; a chapter places each creature
+id once; every chapter must be reachable from the start.
 
 **There is no `join` command — entry is diegetic.** Players earn the hook
 (your flags, your fiction: witnessing a theft, an NPC's plea), and enter via
@@ -322,10 +443,23 @@ key_phrase = "radioMuerta"      # optional, only with `channels`; else the campa
 
 Players' radios then need `setup_channels.py <port> --adventure <id>` to hold
 them; the DM radio retunes itself when the adventure starts (and back when it
-ends). When a
-chapter is reached, its `announce` (or title + description) goes out on
-every frequency the adventure was using and by DM to each member, followed
-by where each room is now played.
+ends).
+
+**When the story moves.** On reaching a chapter, every living member is
+moved to its **first** room (list the room the story lands in first). Its
+`announce` (or `title: description` if you wrote none) goes out on every
+frequency the adventure was using, followed by where each room is now
+played; the room where the group lands also hears the room's description.
+Each member gets only a short pointer by DM («La historia avanza…»). An
+ending (`terminal`) is different: its text goes to each member **by DM**,
+and then they are back in the world. Entering the start chapter shows its
+`title: description`, never its `announce`.
+
+**One adventure at a time.** The world runs a single adventure instance:
+while one is running, no other can start (there are only two adventure
+frequencies). Entering the running adventure joins its group; a hook into
+a *different* adventure is refused until the running one ends. Plan hooks
+so that groups converge rather than compete for the slot.
 
 **Abandoning.** A player can always `abandonar` an adventure (not mid-fight)
 and go back to where they entered. What that costs is yours to decide: the
@@ -374,13 +508,52 @@ location = "patio"
   hit_mod = 10           # shifts the creature's hit chance vs that faction
 ```
 
-**NPCs** (`content/npcs/<id>.toml`) — an `[npc]` block (id, name,
-description, `perception`, `on_noticing` = `"quiet"`|`"shout"` — NPCs don't
-fight, `private`) plus `start` and the dialogue steps of §4. Players address
-them by id **or by name** (`hablar Tolo`, case- and accent-insensitive; one
-word of the name is enough if unambiguous), so give NPCs names people will
-naturally type. Placement is separate:
-world placements in campaign.toml, chapter placements in the adventure.
+**NPCs** (`content/npcs/<id>.toml`) — an `[npc]` block (`id`, `name`,
+`description`, `start`, `perception`, `on_noticing` = `"quiet"` (default)
+or `"shout"` — NPCs don't fight — `private`, `farewell`) plus the dialogue
+steps of §4. Players address them by id **or by name** (`hablar Tolo`,
+case- and accent-insensitive; one word of the name, of 3+ letters, is
+enough if only one NPC has it), so give NPCs names people will naturally
+type. Placement is separate: world placements are `[[npcs]]` in
+campaign.toml, chapter placements are `[[chapters.<id>.npcs]]` in the
+adventure (§5).
+
+### Talking to creatures: the parley
+
+A player can `hablar <creature>` to a creature your adventure places in
+their room. What it says is the adventure's `[parley.<creature>]` (the
+creature must be placed by some chapter), a dialogue graph like any other,
+with a few extra option fields:
+
+```toml
+[parley.bandido]
+start = "cruce"
+
+[parley.bandido.steps.cruce]
+prompt = "«¿Y tú qué miras? Esto es propiedad del Cuervo.»"
+
+  [[parley.bandido.steps.cruce.options]]
+  text = "Intimidarlo"                        # shown as «Intimidarlo (ATQ)»
+  check = { you = "attack", vs = "damage" }   # d100 <= 50 + yours - theirs
+  lore = "El bandido traga saliva y se va."
+  creature = "retreats"                       # leaves the room: no fight, no kill
+  set_adventure_flags = ["guardia_se_fue"]    # what a chapter edge reads (any option can)
+  fail_lore = "«¿Me amenazas a mí?»"
+  fail_creature = "attacks"                   # ...or fail_next = "<step>"
+```
+
+- Your stats for `you`: attack, hit_chance, stealth, perception, initiative.
+  The creature's for `vs`: damage, hit_chance, perception, initiative.
+  `attack` is the character's base ATQ, **without** the equipped weapon
+  (their `estado` shows it with the weapon; see §14).
+- `creature` goes on an ending. `retreats` removes the creature from the
+  room and grants no `vencio.*` (nobody beat it); `attacks` starts a fight
+  with its free strike.
+- Give the edge that the creature's death opens a twin that reads your
+  `set_adventure_flags`, so talking gets the players through as well as
+  fighting does. Write a chapter `announce` that fits both endings.
+- No parley means «no está para charlas». There is no talking mid-fight.
+  Talking gives away a hidden player.
 
 ## 7. Quests, factions, raids
 
@@ -388,6 +561,8 @@ world placements in campaign.toml, chapter placements in the adventure.
 (the DSL); progress advances automatically when flags move. Two ways in,
 usable together: `start_when` (automatic) or an option's `give_quest`.
 A *group* quest simply reads `world.*` flags — shared state, shared advance.
+An objective without `id` gets `objective_1`, `objective_2`…; give it one
+if you may ever reorder them.
 
 ```toml
 [quest]
@@ -414,11 +589,26 @@ recruitment options gated by `faction.none`, creature stances, raid odds,
 `keep` conditions on channels. Membership is exclusive (one settlement slot
 per radio forces the choice).
 
-**Raids** (`[[raids]]` in campaign.toml): a band crossing its `locations`
-every ~`every` seconds (seeded jitter), robbing each present character with
-`chance`% for `amount` gold (dice), shifted per faction by
-`[raids.factions.<id>] chance_mod` (−100 = untouchable). Raids never take
-more gold than owned, and they rob the hidden too.
+**Raids** (`[[raids]]` in campaign.toml): a band that passes every
+`every` seconds (times 0.5–1.5, seeded), picks ONE room of its `locations`
+with somebody in it, and robs each character there with `chance`% (default
+50) for `amount` gold (dice, default `"1d6"`). Per faction,
+`[raids.factions.<id>] chance_mod` shifts the odds (−100 = untouchable);
+a matching `[[raids.stances]]` rule (§11) *replaces* the faction entry.
+Raids never take more gold than owned, rob the hidden too, and skip anyone
+inside an adventure.
+
+```toml
+[[raids]]
+id = "los_cuervos"
+description = "La banda del Cuervo baja al pueblo."
+locations = ["plaza", "taberna"]
+every = 900
+chance = 40
+amount = "1d6"
+  [raids.factions.cuervos]
+  chance_mod = -100
+```
 
 ## 8. Secret channels and settlements
 
@@ -434,11 +624,18 @@ description = "El canal trasero de los Cuervos."
 keep = ["faction.cuervos"]
 ```
 
-**Settlements** — THE PRIZE. A template the game activates: when a character
-of `faction` completes your hard chain (`found_when`), the town rises whole
-at once — a new walkable room in the world, a public announcement in
-`region`, a freshly minted key delivered to every living faction member, and
-the DM radio's settlement slot provisioned live.
+**Settlements** — THE PRIZE. A template the game activates: a
+`found_settlement = "<id>"` (on a dialogue option, or in a quest's
+`[complete]`) raises the town whole at once — a new walkable room in the
+world, a public announcement in `region`, a freshly minted key delivered to
+every living member of `faction`, and the DM radio's settlement slot
+provisioned live.
+
+`found_when` is required, but the engine does not evaluate it: it states
+the chain for the reader and the loader's hygiene checks. What founds the
+town is the `found_settlement` you place at the end of that chain, and the
+engine does not check the founder's faction either — gate that option (or
+the quest) yourself. (Open question for the engine, see §14.)
 
 ```toml
 [settlements.el_faro]
@@ -446,27 +643,48 @@ name = "El Faro"
 description = "Muros nuevos sobre la loma."
 region = "plaza"              # where the founding is announced
 faction = "milicia"           # whose prize it is
-found_when = ["quest.la_fundacion_del_faro"]   # make this HARD — it's a town
+found_when = ["quest.la_fundacion_del_faro"]   # the chain, documented; make it HARD
 keep = ["faction.milicia"]
 ```
 
-The settlement's id doubles as its room id and channel name (≤11 bytes).
+The settlement's id doubles as its room id and channel name; both the id
+and its `name` must fit 11 bytes.
 
 ## 9. Origins
 
 `content/origins/*.toml`: `[origin]` (id, name, intro, start) + the §4
 graph. Each choice trades stats (`effects` over `character_start`) and
-appends a backstory line. Origins may also `set_flags`, `give_items`,
-`give_quest` — a character can be born hooked into your story.
+appends a backstory line. Origins may also `set_flags`, `set_world_flags`,
+`give_items`, `give_quest` and `give_channel` — a character can be born
+hooked into your story. The loader refuses in an origin what makes no sense
+before birth: `conditions`, `clear_flags`, `announce`, faction changes,
+`rotate_channel`, `found_settlement`, and adventure endings.
 
 ## 10. Budgets and hygiene — the loader has your back
 
-Run the loader before playing; it fails loudly on broken references
-(`ContentError` with the exact file and field) and warns about hygiene:
-flags nobody raises, conditions on unknown quests, ghost rooms, channel
-names over 11 bytes, option lists that can't fit one packet, narratives that
-will be split, and **any text outside Latin-1** — some radios can't show it
-(the T-Deck renders accents, ñ, «» and ·, but not the em dash —).
+Run the loader before playing (`python -m engine content/campaign.toml`).
+
+**Errors** (`ContentError`, naming the file and field) stop the load:
+broken references (an unknown room, NPC, monster, quest, step), steps or
+chapters nobody can reach, channel names over 11 bytes, an item that is
+both equipment and usable, a radio name used twice, options over the cap.
+
+**Warnings** point at what will probably go wrong in play:
+
+- flags read but never raised, and flags cleared but never set;
+- unknown names after `has.`, `faction.`, `settlement.`, `hitos.` (and a
+  malformed or zero `hitos` count, or a category nothing grants);
+- typos after the engine's namespaces `vencio.`, `abandono.`, `visto_por.`;
+- verbs a chapter edge doesn't understand (§3);
+- a settlement nothing founds, a secret channel nothing gives;
+- text over budget: option lists, narration that will be split, lore,
+  room name + description, `welcome`, chapter arrival news, quest start
+  and completion lines;
+- `[ ]` or `{ }` in your text, and **any text outside Latin-1** (the T-Deck
+  renders accents, ñ, «» and ·, but not the em dash —).
+
+Not checked, so it's on you: `quest.` names, unknown verbs, and more than
+three world rooms. The content explorer (§12b) catches much of the rest.
 
 The hard numbers to design within:
 
@@ -481,8 +699,8 @@ The hard numbers to design within:
 
 Determinism: every roll (creation, combat, dialogue, raids, stealth) comes
 from seeded, persisted streams — a whole campaign is reproducible from its
-seed. The single exception is secret-channel keys, which use real entropy on
-purpose.
+seed. The one exception is channel keys (secret channels and settlements),
+which use real entropy on purpose.
 
 ## 11. Milestones: the braided progression
 
@@ -567,6 +785,50 @@ is told changes with the world (`world.*` gates), with who is asking
 far away). In a game with no graphics, rumors are the cheapest imagination
 fuel you can print: they suggest without showing.
 
+## 11b. Patterns for groups (from the demo expansion, 2026-09-25)
+
+The demo's multiplayer content is built only from the mechanics above, and
+tested over real radios with three players. The patterns, so you can reuse
+them:
+
+- **Two rooms, one door** (the mill's `la_muela`): each room has something
+  to work (an NPC option or a parley) that raises its own
+  `set_adventure_flags`; the chapter edge needs BOTH flags. A group splits
+  up and finishes together; a lone player can still walk between the rooms.
+  Say it in the fiction on both sides: «hay que abrir la compuerta
+  (acequia) y soltar el freno (molienda)».
+- **A choice that splits the party** (Jacinta's chest): a `decision = true`
+  step in a public scene; one option carries personal gain, another a
+  personal mark, a third `move_to` to the other room of the chapter. Each
+  player carries their own outcome; nobody argues over one.
+- **One part each** (el pan del invierno): each contribution option reads
+  `not.flag.aporte_al_pan` and sets it, and raises its own world flag; the
+  quest's objectives read the world flags, so it completes for everyone
+  holding it once all parts exist. Caveat: whoever holds the quest is paid,
+  contribution or not.
+- **Two rival factions, one pact** (la tregua del camino): each side gives
+  its word to its own NPC (`world.palabra_de_*`); whoever speaks second
+  decides: seal (`tregua_sellada`) or betray (`tregua_rota`). A bridge flag
+  (`tregua_resuelta`) lets the quest end either way (conditions are AND
+  only). Make sealing pay more than betraying, or the second player always
+  betrays; and give the outcome a mechanical echo (the patrol's
+  `[[raids.stances]]` read `world.tregua_*`).
+- **Talk instead of fight** (the vigía's parley): bribe, a `check`, and a
+  question that loops back; `creature = "retreats"` + an adventure flag that
+  opens the same edge its death opens.
+- **One sees, another acts** (the crypt): Pascual, hidden behind a crack,
+  shows whoever talks to him the goblin's trick (a character flag). That
+  player can expose it in the parley, or tell whoever holds the voice where
+  to look; the parley also offers the right answer to everyone, among wrong
+  ones. Information becomes something players pass along over the radio.
+- **Pay or help** (El Faro): the founding quest needs two world flags
+  (wood and a guard). One player can buy both; a group can split them, one
+  paying the wood and another standing guard. Keep the solo path's price
+  equal to the sum of the parts, so a group saves effort, not gold.
+- **The world remembers** (`world.molino_liberado`, rumors in the
+  mentidero, NPC lines gated on `flag.rep.*`): every group outcome should
+  echo somewhere players can hear it.
+
 ## 12. The tutorial pattern
 
 `content/npcs/pregonera.toml` + `content/quests/primeros_pasos.toml` are the
@@ -581,6 +843,16 @@ makes the quest advance instantly — that immediate feedback is itself part
 of the tutorial. Finish by paying a mark (`rep.vecino`) that some later
 option reads: no orphan flags, and the tutorial's reward buys something.
 
+## 12b. The content explorer
+
+`tests/content_explorer.py` answers every option of every conversation, and
+takes every chapter edge and quest objective, on copies of the world. It
+reports crashes, packets that don't fit or aren't Latin-1, conversations that
+end without «[fin]», and options no character could ever see. It runs as part
+of the test suite. To see its report on its own:
+
+    .venv/bin/python tests/content_explorer.py
+
 ## 13. Checklist for a new campaign
 
 1. `campaign.toml`: world rooms (≤3), `character_start`, shop, placements.
@@ -588,5 +860,41 @@ option reads: no orphan flags, and the tutorial's reward buys something.
 3. An adventure with a hook your world can raise (an NPC option, a prologue).
 4. Wire the loop: adventure `set_world_flags` → quest `done_when` → NPC
    dialogue that reacts (`world.*` conditions) → next hook.
-5. Run the tests (`python -m pytest`) and boot the sim; fix every loader
-   warning before blaming anything else.
+5. Load it (`python -m engine content/campaign.toml`) and fix every warning
+   before blaming anything else.
+6. Run the content explorer (§12b) and the tests (`python -m pytest`).
+7. Play it in the simulator (`python -m engine.play content/campaign.toml`),
+   then on radios: the air finds what the simulator can't.
+
+## 14. What the engine can't do yet (and the workaround)
+
+Found while writing the demo. Each is a known gap, not an oversight in your
+content; whether and how to close it is a design decision still open.
+
+- **No OR in conditions.** Two outcomes that must both finish a quest need
+  a bridge flag raised by both (`tregua_resuelta`).
+- **No "quest in progress".** `quest.<id>` means finished. Raise your own
+  flag when the quest is given (`sabe_del_pan`) and read that.
+- **Dialogue can't read adventure flags.** An NPC's `flag.*` reads the
+  character, so an NPC inside an adventure can't react to the instance's
+  progress. Mirror it with a character flag set by the same option, or
+  accept a line that stays true either way.
+- **Group rewards pay everyone holding the quest**, contributors or not.
+  Tie the personal payoff to the contribution option itself, and keep the
+  quest's `[complete]` modest.
+- **No timers.** A world flag stays up until content clears it; a "truce
+  for a week" can't expire on its own.
+- **No simultaneous action.** A two-room puzzle is two independent flags,
+  so a lone player can always do both halves; write it as a group
+  convenience, not a lock.
+- **Door rewards burn on a refused entry.** An option that grants
+  something *and* enters an adventure applies its flags before the door
+  checks its hook; if entry is refused, a once-only reward is spent.
+  Grant rewards on options that don't also enter.
+- **A parley's ATQ ignores the weapon** (§6), and **a settlement's
+  `found_when` is not evaluated** (§8): write your checks and gates
+  knowing that.
+- **One adventure at a time** (§5).
+- **Every item is a shop item.** `give_items` must name an item the
+  shop defines; there is no loot or trophy that isn't also for sale. (A
+  `stock` limit applies to buying, not to grants.)
