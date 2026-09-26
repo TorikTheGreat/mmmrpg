@@ -135,3 +135,45 @@ def test_split_payload_never_cuts_inside_a_utf8_character():
     chunks = split_payload(text)
     assert all(len(c.encode("utf-8")) <= 180 for c in chunks)
     assert "".join(chunks) == text                       # decodable and complete
+
+
+# --- the DM's NodeInfo announcement --------------------------------------
+
+class _FakeIface:
+    def __init__(self, user):
+        self.user, self.sent = user, []
+
+    def getMyUser(self):
+        return self.user
+
+    def sendData(self, data, **kw):
+        self.sent.append((data, kw))
+
+
+def _announcer(user):
+    from transport.meshtastic_transport import MeshtasticTransport
+    t = object.__new__(MeshtasticTransport)
+    t._iface, t.node, t.dm_channel, t.telemetry = _FakeIface(user), "!00000001", 1, None
+    t._throttle = lambda: None
+    return t
+
+
+def test_the_announcement_carries_the_radios_own_mac():
+    """The firmware writes our own broadcast NodeInfo over its own NodeDB
+    entry; a User without the MAC made the T-Beam pick a new node id on
+    every boot (2026-09-26)."""
+    from meshtastic.protobuf import mesh_pb2
+    t = _announcer({"id": "!1c5f59f8", "longName": "GM_demo", "shortName": "GM",
+                    "macaddr": "sLIcX1n4", "hwModel": "TBEAM", "role": "CLIENT",
+                    "publicKey": "", "isUnmessagable": False})
+    t.announce()
+    (data, kw), = t._iface.sent
+    user = mesh_pb2.User.FromString(data)
+    assert user.macaddr.hex() == "b0b21c5f59f8"
+    assert user.long_name == "GM_demo" and kw["channelIndex"] == 1
+
+
+def test_no_announcement_without_a_mac():
+    t = _announcer({"id": "!1c5f59f8", "longName": "GM_demo", "macaddr": "AAAAAAAA"})
+    t.announce()
+    assert t._iface.sent == []

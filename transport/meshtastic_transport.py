@@ -27,7 +27,7 @@ import time
 from collections import deque
 from collections.abc import Iterator
 
-from meshtastic.protobuf import mesh_pb2, portnums_pb2
+from meshtastic.protobuf import config_pb2, mesh_pb2, portnums_pb2
 from meshtastic.serial_interface import SerialInterface
 from pubsub import pub
 
@@ -115,6 +115,7 @@ class MeshtasticTransport(Transport):
             raise ValueError("refusing to send DMs on channel 0 (LongFast)")
         self.dm_channel = dm_channel
         self.dm_tries = dm_tries        # resend a DM only on an EXPLICIT firmware failure verdict
+        #                                 (Marco, 2026-09-25: an occasional duplicate beats a loss)
         #                                 (routing MAX_RETRANSMIT), never on a timeout — a slow but
         #                                 eventually-successful ACK must not trigger a duplicate
         self.debug = debug              # log every received text packet + the accept/drop decision,
@@ -170,15 +171,34 @@ class MeshtasticTransport(Transport):
         freshly provisioned T-Echos could not talk to the T-Beam). The
         firmware only volunteers NodeInfo every few hours, and on channel 0
         — which the game never transmits on. So the host says it here, on
-        the game's DM channel, asking listeners to answer with theirs."""
+        the game's DM channel, asking listeners to answer with theirs.
+
+        The firmware also delivers a locally sent broadcast to itself, and
+        its NodeInfo module then OVERWRITES the radio's own NodeDB entry with
+        this User. So it must be the radio's full own User, MAC included: an
+        entry with a zeroed MAC makes the next boot believe its node number
+        is taken by someone else and draw a random one (fw 2.7.15, 2026-09-26:
+        the T-Beam's id changed on every reboot until this carried the MAC)."""
         user = self._iface.getMyUser() or {}
         info = mesh_pb2.User(
             id=user.get("id", self.node), long_name=user.get("longName", ""),
             short_name=user.get("shortName", ""),
+            macaddr=base64.b64decode(user.get("macaddr", "") or ""),
             public_key=base64.b64decode(user.get("publicKey", "") or ""))
+        if not any(info.macaddr):
+            # Without our MAC this would corrupt our own entry (see above);
+            # the firmware's own NodeInfo broadcast still covers channel 0.
+            print("[announce] skipped: the radio reported no MAC for itself", flush=True)
+            return
         hw = user.get("hwModel")
         if hw in mesh_pb2.HardwareModel.keys():
             info.hw_model = mesh_pb2.HardwareModel.Value(hw)
+        role = user.get("role")
+        if role in config_pb2.Config.DeviceConfig.Role.keys():
+            info.role = config_pb2.Config.DeviceConfig.Role.Value(role)
+        if "isUnmessagable" in user:
+            info.is_unmessagable = bool(user["isUnmessagable"])
+        info.is_licensed = bool(user.get("isLicensed", False))
         self._throttle()
         if self.telemetry:
             self.telemetry.log("tx_nodeinfo", direction="out", channel=str(self.dm_channel))

@@ -283,7 +283,7 @@ de canales funciona en hardware real) y se bajaron a **5 dBm** (antes: T-Beam
   y cargó con `rep.abandono_al_aprendiz`). Entrega de DMs: 32/32, 30/30 y
   30/32 (los 2 «perdidos» seguían en vuelo cuando el guion cerró las radios;
   corregido: el guion ahora espera a que se vacíe la cola).
-- [ ] **(observar / decisión de Marco) DMs duplicados en ráfagas.** 4.ª
+- [x] **(decisión de Marco) DMs duplicados en ráfagas.** 4.ª
   corrida (con el anuncio de NodeInfo ya activo): sin un solo reenvío del
   guion, entrega 31/31, 29/29 y 34/31. Los 3 «de más» de Cai fueron: un
   paquete tardío de la corrida anterior, que la radio guardó y entregó al
@@ -292,5 +292,129 @@ de canales funciona en hardware real) y se bajaron a **5 dBm** (antes: T-Beam
   reintento del transporte: si el firmware no recibe el ACK de un DM que sí
   llegó, lo reenvía una vez. La numeración `[n/N]` deja ver el duplicado.
   Ajustar `dm_tries` es elegir entre duplicar a veces y perder a veces.
+  → DECIDIDO por Marco (2026-09-25): «duplicar a veces me parece mejor que
+  perder». Se mantiene el reintento ante fallo explícito del firmware.
 - Nota: `scripts/rf_playtest.py` (un jugador) quedó desactualizado respecto
   del contenido nuevo; `rf_party.py` lo cubre.
+
+## 2026-09-25 — Marco solo con el T-Deck (DM: T-Beam), mundo desde cero
+
+- [x] **Al nacer, el lugar se dice dos veces.** La ficha termina en «· en Plaza
+  del pueblo (plaza)» y la línea siguiente dice «Llegas a Plaza del pueblo
+  (plaza).». → HECHO: en el nacimiento la ficha no repite el lugar
+  (`status_line(..., place=False)`); `estado` lo sigue mostrando.
+- [x] **La bienvenida dice «escríbele … por mensaje directo».** Confuso: no
+  se le escribe a Mira sino al DM, y el mensaje ya llega por DM. Propuesta de
+  Marco: «escribe aquí» o solo «escribe hablar Mira». → HECHO: «Mira, la
+  pregonera, está en la plaza y enseña a los recién llegados. Escribe aquí
+  «hablar Mira».»
+- [x] **Contestar «2» a Mira terminó la conversación sin aviso.** «¿Alguna
+  novedad?» era un final de conversación. Propuestas de Marco:
+  1. marcar con un código cuándo termina una conversación;
+  2. que el jugador siempre pueda terminarla;
+  3. que diálogos informativos como este no la terminen;
+  4. un rulebook para el diseñador.
+  → HECHO:
+  1. el motor cierra toda conversación con `[fin]`;
+  2. toda lista termina con «9) Terminar» (9 para que sea la última; máx. 8 opciones por paso). Queda abierto si salir de una pregunta importante debería costar algo;
+  3. las preguntas informativas de Mira, Borin y Roque vuelven a su menú;
+  4. reglas del diseñador en `docs/campaign-design-guide.md` §0.
+- [x] **Tutorial interrumpido sin forma de retomarlo.** Al cortar con Mira a
+  mitad del tutorial, «Soy nuevo» ya no aparece (tutorial iniciado) y «Ya
+  compré la poción» todavía no. → HECHO: opción «¿Qué me tocaba?»
+  (iniciado, sin poción, sin completar) que vuelve a la lección; regla nueva
+  en el rulebook («lo que tiene varios pasos se puede retomar»).
+- [x] **«hablar Mira» en medio de la conversación con Mira la reinicia.**
+  Narrativamente raro: te vas y vuelves a entrar a mitad de la frase.
+  → HECHO: `hablar` a quien ya le estás hablando, en el mismo lugar, te
+  recuerda la pregunta abierta (igual que `!hablar` en las escenas); hablar
+  con otra persona sí cierra la conversación actual (con `[fin]`).
+- [x] **Los avisos de misión no se distinguen.** Propuesta de Marco: un
+  indicador visual como `{Primeros pasos}`. → HECHO: todo aviso de misión y
+  cada línea de `misiones` empieza con `{Nombre}`. Gramática visual: `[ ]`
+  sistema, `{ }` misiones, `« »` habla (regla «deja `[ ]` y `{ }` al motor» del rulebook, guía del jugador).
+- [x] **Mira repite «Última lección: afuera no todo se compra» tras cada
+  respuesta, y la frase no se entiende.** → HECHO:
+  - en el motor, una opción que vuelve a su mismo paso ya no repite el enunciado (solo la respuesta y la lista);
+  - en el contenido, el enunciado ahora es «Última lección: allá afuera hay peligros. ¿Qué quieres saber?».
+- [x] **Roque: las opciones 1 y 3 parecen iguales** («Preguntar por
+  rumores» / «¿Qué se cuenta?»), pero una era el gancho de la cripta y la
+  otra el mentidero. → HECHO (decisión de Marco): juntas en el mentidero; el
+  gancho es el tema «Lo del ladrón de la ladera». Regla nueva en el
+  rulebook («las opciones de una lista se leen distintas»).
+- [ ] **(contenido, decide Marco) El mismo robo en dos aventuras.** Roque
+  dice que al ladrón del puesto de Borin lo vieron huir hacia la cripta
+  (goblin); Borin dice que fue la banda del Cuervo (bodega). Pendiente.
+- [x] **(técnico) El host no arrancó tras editar a Roque.** Marco estaba en
+  plena conversación con Roque; al cambiar sus opciones, la conversación
+  guardada apuntaba a opciones que ya no existían y la restauración estricta
+  rechazó la partida entera. → HECHO (decisión de Marco): una conversación a
+  medias que ya no calza con el contenido se cierra con un aviso en el log;
+  todo lo demás sigue estricto.
+- [x] **«Solo miraba.» es superflua** con «9) Terminar». → HECHO (con
+  Marco): quitadas de Roque y Borin; su sabor pasa al campo nuevo
+  `farewell` del NPC, que el DM dice al elegir 9 («Roque vuelve a sus
+  jarras. [fin]»). Regla del rulebook «no goodbye-only options»: no escribir opciones que solo
+  se despiden; las negativas a una oferta concreta sí se quedan.
+- [x] **El aviso de compra dice «equipar Espada corta»**, pero la tienda
+  lista «Espada corta (espada_corta)» y Marco compró con el id. → HECHO: los
+  avisos que sugieren un comando usan el id («equipar espada_corta»): una
+  palabra, la misma forma que muestra la tienda. El nombre sigue funcionando.
+- [x] **Cada objeto debería mostrar su identificador** (Marco: «esto
+  funciona ahora que hay solo una espada»). Aclarado con él: la meta es que
+  se vea qué escribir, no ejemplares únicos. → HECHO: todo lugar que muestra
+  un objeto lo muestra con su id («Espada corta (espada_corta, en uso)»,
+  «Recibes: Poción (pocion).»); el inventario agrupa repetidos
+  («Poción (pocion) x2»). Dos objetos iguales siguen siendo intercambiables.
+- [x] **«Estás solo aquí» con un NPC delante.** Se refería a otros
+  jugadores. → HECHO: «No hay otros jugadores aquí.» / «Otros jugadores
+  aquí: …»; los NPCs y las criaturas tienen sus propias líneas.
+- [x] **«GM =» en el canal; ¿y si el T-Deck se llamara como el personaje?**
+  Todo cliente firma los mensajes de canal con el nombre que el nodo declaró
+  (el T-Deck muestra «nombre =», el teléfono el nombre junto al mensaje).
+  → ESCRITO (a Marco le gusta): se recomienda nombrar la radio como el
+  personaje (guía del jugador); la suplantación en la charla se acepta como
+  engaño social; el motor solo confía en el id del nodo. Idea abierta en
+  DESIGN: un comando para verificar quién juega cada radio.
+- [x] **Hablar con el bandido** (idea de Marco: convencerlo de traicionar
+  al Cuervo, intimidarlo, engañarlo o sobornarlo). → HECHO (Marco: ahora,
+  completo, con tiradas stat contra stat): parlamento `[parley.<criatura>]`
+  con tiradas opuestas (`check`), salidas `creature = retreats|attacks` y
+  flags de instancia (`set_adventure_flags`). El bandido del patio tiene las
+  cuatro vías, más la marca del Cuervo; Mira lo enseña («¿Y si no quiero
+  pelear?»). DESIGN §16.5b, guía de diseño §6, guía del jugador.
+- [x] **Tras vencer al bandido, la descripción del lugar nuevo llegó por
+  DM.** Marco: mejor en el mismo canal aventura1. → HECHO: el canal donde
+  queda el grupo recibe la narración, dónde se juega y la descripción del
+  lugar, una vez para todos; por DM solo «La historia avanza: sigue en el
+  canal aventura1.» (para quien juega desde la vista de mensajes).
+- [ ] **(técnico, observar) El T-Beam cambió de id de nodo.** Tras escribir
+  su config LoRa (tx_power), el T-Beam volvió como `!0552d323` (antes
+  `!1c5f59f8`), con el mismo nombre, canales y potencia. Firmware 2.7.15;
+  causa no identificada. Consecuencia: los jugadores tienen al DM guardado
+  con el id viejo; sus DMs ahí no llegan, y pueden ver dos «GM_demo». Si se
+  repite, conviene documentar para el playtest abierto: «escríbele al
+  GM_demo más reciente».
+  → Se repitió: al subir la potencia a 30 volvió como `!1b417d9b`. Cambia
+  en cada escritura de config LoRa (el 2026-09-24, con el mismo cambio, no
+  cambiaba). Investigar antes del playtest abierto; mientras tanto, no
+  tocar la config del DM una vez repartida a los jugadores.
+  → CAUSA (confirmada en el T-Beam y en el código de fw 2.7.15): su base
+  de nodos tiene entradas propias con la MAC en ceros; al arrancar,
+  `pickNewNodeNum()` ve su propio número con otra MAC, lo cree ocupado y
+  elige uno al azar, y se repite en cada reinicio. El disparador de la MAC
+  en ceros: DISPARADOR ENCONTRADO Y ARREGLADO (2026-09-26). Era nuestro
+  anuncio de identidad del DM (llegó el mismo día que el nombre GM_demo, de
+  ahí la sospecha del nombre): la firmware se entrega a sí misma todo
+  broadcast que manda el cliente y su módulo NodeInfo escribe ese User sobre
+  su propia entrada; nuestro User no llevaba MAC. Probado en el T-Beam: un
+  anuncio viejo deja la MAC en ceros, uno con MAC la restaura. Ahora el
+  anuncio copia el User completo de la radio (MAC, rol) y no se manda si la
+  radio no reporta MAC. Tras anunciar y reiniciar, el T-Beam mantuvo
+  `!53370451`. Las 4 entradas viejas propias (ids de ayer) se borraron
+  de su base de nodos.
+- [ ] **(técnico) Prueba de alcance desde la calle, 2026-09-25: sin enlace.**
+  El T-Beam (5 dBm y luego 30 dBm) no oye al nodo solar «L'isola bussola»
+  (`!75a0f497`, última vez hace ~72 días) ni al T-Deck: ping y traceroute por
+  el canal del juego, sin respuesta. Marco cree que bajaron el nodo que le
+  daba visibilidad al solar; queda pendiente subir el solar al techo.
