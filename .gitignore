@@ -25,3 +25,4 @@ calib.log
 # mutmut sandbox and cache
 mutants/
 rf_*.log
+overnight/

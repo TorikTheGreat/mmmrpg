@@ -31,7 +31,7 @@ El resto de DESIGN.md es historia del PoC: útil como contexto, no como instrucc
   tests en verde. Siguen pendientes de la pasada simplify: unificar el vocabulario de
   otorgamiento quest↔opción y retirar `dm_channel` (lista en DESIGN §15, Hito 17, «Diferido»).
   *Resuelto 2026-09-27: `dm_channel` no estaba muerto — hoy se llama `announce_slot` (parámetro
-  obligatorio de `MeshtasticTransport`) y es el slot por el que la radio anuncia la identidad del DM
+  de `MeshtasticTransport`, por defecto `ANNOUNCE_SLOT`) y es el slot por el que la radio anuncia la identidad del DM
   (NodeInfo), usado por `host/radio.py`, `ui/links.py` y los scripts de radio. No se retira. El
   vocabulario de otorgamiento ya está unificado en `engine/grants.py`.*
 
@@ -103,6 +103,8 @@ La guía de diseño de campañas es la más importante de las tres: la tesis del
 ## 7. Riesgo abierto de la fase
 
 **El techo de airtime con N jugadores.** Todo lo probado hasta hoy fue con 1–2 jugadores. El nodo-DM es un **único transmisor half-duplex** con un `send_gap` que serializa toda la salida: broadcasts de sala, DMs personales y unicasts de sigilo compiten por la misma banda. El límite de jugadores concurrentes es de **aire, no de CPU**, y **no sabemos dónde está**. Hay que medirlo en el Hito 16, antes del playtest abierto — no descubrirlo en vivo. Puede forzar decisiones de diseño (por ejemplo, un presupuesto explícito para el sigilo, que gasta N unicasts en lugar de 1 broadcast).
+
+**Primera medición (banco, noche del 2026-09-27/28, `scripts/calibrate.py`):** T-Beam como DM + T-Echo y Heltec como jugadores, a pocos metros (RSSI −56 dBm, SNR 10.5 dB). `send_gap` mínimo fiable: **3 s** (el valor actual; a 2 s solo 4/6 DMs llegan al primer intento). **Techo sintético: 16 jugadores** a un comando cada 90 s cada uno, con p90 comando→respuesta ≤ 60 s (a 18, una respuesta se pierde). Es sintético (comandos `estado` desde 2 radios, sin sigilo ni escenas públicas), así que es una cota optimista; en julio la misma medición dio 12, y la diferencia no está aislada (DESIGN, Hito 16). Repetirla, y confirmarlo en el playtest abierto.
 
 ---
 

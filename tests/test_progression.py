@@ -11,10 +11,8 @@ by stage: 3 reads "novice", 20 reads "veteran" — different audiences, same
 category (Marco's framing: thresholds are stages, not rankings).
 """
 
-from engine.dispatch import handle_message
 from engine.loader import content_warnings, load_content
-from helpers import CAMPAIGN, enter_adventure, new_world, with_char
-from engine.message import Message
+from helpers import CAMPAIGN, ch, enter_adventure, new_world, with_char
 
 
 # --- the counting verb --------------------------------------------------
@@ -69,7 +67,7 @@ def test_every_combatant_earns_the_first_defeat():
     enter_adventure(w, "J1")
     with_char(w, "J2", location="plaza", hit_chance=0, attack=1)
     enter_adventure(w, "J2")
-    handle_message(w, Message("J1", "channel", "cripta", None, "!atacar goblin"))
+    ch(w, "J1", "cripta", "!atacar goblin")
     assert "defeated.goblin" in w.characters["J1"].flags     # the striker
     assert "defeated.goblin" in w.characters["J2"].flags     # the bystander drafted in
 
@@ -81,7 +79,7 @@ def test_earning_a_first_twice_changes_nothing():
     char.flags.add("defeated.goblin")
     enter_adventure(w, "J1")               # (adds the hook flag; capture after)
     before = set(char.flags)
-    handle_message(w, Message("J1", "channel", "cripta", None, "!atacar goblin"))
+    ch(w, "J1", "cripta", "!atacar goblin")
     assert set(char.flags) == before
 
 
@@ -106,9 +104,9 @@ def test_a_creature_avoids_the_politically_heavy():
     inst = w.running["cripta_del_goblin"]
     encounter = inst.adventure.chapters["descenso"].encounters[0]
     encounter.stances.append(StanceRule(when=["milestones.politica.3"], targeting="avoid"))
-    handle_message(w, Message("J1", "channel", "cripta", None, "!atacar goblin"))
+    ch(w, "J1", "cripta", "!atacar goblin")
     for _ in range(6):                     # several goblin turns
-        handle_message(w, Message("J2", "channel", "cripta", None, "!atacar goblin"))
+        ch(w, "J2", "cripta", "!atacar goblin")
         if "cripta" not in w.combats:
             break
     assert peso.hp == peso.max_hp          # untouched: the weight protected them
@@ -140,12 +138,11 @@ def test_the_downed_still_earn_the_first_defeat():
     with_char(w, "J2", name="Caído", location="plaza", hit_chance=0)
     enter_adventure(w, "J2")
     from engine import combat as combat_mod
-    handle_message(w, Message("J1", "channel", "cripta", None, "!atacar goblin"))
+    ch(w, "J1", "cripta", "!atacar goblin")
     w.characters["J2"].hp = 0                      # falls mid-fight, stays in the order
     for _ in range(4):                             # expire whoever's turn + J1 strikes
         combat_mod.tick(w, now=10_000.0 * (_ + 1))
-        handle_message(w, Message("J1", "channel", "cripta", None, "!atacar goblin"),
-                       10_000.0 * (_ + 1))
+        ch(w, "J1", "cripta", "!atacar goblin", 10_000.0 * (_ + 1))
         if "cripta" not in w.combats:
             break
     assert "cripta" not in w.combats               # the goblin fell

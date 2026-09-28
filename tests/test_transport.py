@@ -50,25 +50,20 @@ def test_parse_player_dm_target_is_case_insensitive():
         assert tag == "player" and msg.kind == "dm"
 
 
-def test_parse_meta_say():
-    assert parse_line("!say plaza the dragon wakes") == ("say", "plaza", "the dragon wakes")
-
-
-def test_parse_meta_dm():
-    assert parse_line("!dm J1 you have 15 gold") == ("dm", "J1", "you have 15 gold")
+def test_parse_meta_quit_and_help():
+    assert parse_line("!quit") == ("quit", None) and parse_line("!q") == ("quit", None)
+    assert parse_line("!help") == ("help", None)
 
 
 def test_parse_incomplete_is_error():
     tag, _ = parse_line("J1 plaza")           # missing text
     assert tag == "error"
-    tag2, _ = parse_line("!say plaza")        # missing text
-    assert tag2 == "error"
 
 
 def test_parse_unknown_meta_command_is_error():
-    # a token that merely shares the '!say'/'!dm' prefix must not be misrouted
-    assert parse_line("!sayonara plaza hi")[0] == "error"
-    assert parse_line("!dmg J1 hello")[0] == "error"
+    # the engine's own voice (!say, !dm) went with the routing REPL
+    assert parse_line("!say plaza hi")[0] == "error"
+    assert parse_line("!dm J1 hello")[0] == "error"
 
 
 # --- telemetry: radio metadata as first-class columns ------------------

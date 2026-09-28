@@ -19,6 +19,7 @@ losing it costs nothing) so `repetir` can resend it verbatim.
 
 from __future__ import annotations
 
+from .message import split_text
 from .reply import Reply
 from .state import WorldState
 
@@ -73,29 +74,6 @@ def _fill(group: list[Reply], budget: int) -> list[str]:
     if current:
         packets.append(current)
     return packets
-
-
-def split_text(text: str, budget: int) -> list[str]:
-    """Cut a long text into packet-sized pieces: at the last line break that
-    fits, else the last space; mid-word only when one word exceeds the budget.
-    Measured in UTF-8 bytes and never inside a multi-byte character."""
-    raw = text.encode("utf-8")
-    pieces: list[str] = []
-    while len(raw) > budget:
-        cut = budget
-        while cut > 0 and (raw[cut] & 0xC0) == 0x80:      # don't split a character
-            cut -= 1
-        window = raw[:cut]
-        best = window.rfind(b"\n")
-        if best <= 0:
-            best = window.rfind(b" ")
-        if best > 0:
-            cut = best
-        pieces.append(raw[:cut].decode("utf-8").rstrip())
-        raw = raw[cut:].lstrip()
-    if raw:
-        pieces.append(raw.decode("utf-8"))
-    return [p for p in pieces if p]
 
 
 def _size(text: str) -> int:

@@ -140,7 +140,7 @@ def _finalize(world: WorldState, node: str, pending: PendingCreation) -> list[Re
 
     world.flags.update(pending.world_flags)
     world.forget(node)                   # a replaced character leaves any adventure roster behind
-    char.location = world.spawn          # you are born into the world, never into an adventure
+    char.location = world.spawn_room     # you are born into the world, never into an adventure
     world.characters[node] = char
 
     replies: list[Reply] = []

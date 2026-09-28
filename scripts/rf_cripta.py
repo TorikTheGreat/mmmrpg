@@ -27,14 +27,15 @@ def tune(bench: Bench) -> None:
 
 def plan(bench: Bench) -> None:
     world, char, inst = bench.world, bench.char, bench.inst
-    step, pick, ch, wait, log = bench.step, bench.pick, bench.ch, bench.wait, bench.log
-    a, b, c = nodes = bench.nodes
+    pick, ch, wait, log = bench.pick, bench.ch, bench.wait, bench.log
+    talk, goto, leave = bench.talk, bench.goto, bench.leave
+    a, b, c = bench.nodes
     # 1. Creation, all three, is the harness's (Bench.create_all).
 
     # 2. Roque's rumor, the chase, two doors.
     for n, door in ((a, "Entrar de frente"), (b, "Colarte por la grieta"), (c, "Entrar de frente")):
-        bench.goto(n, "taberna")
-        step(n, "hablar Roque", lambda n=n: isinstance(world.pending.get(n), PendingDialogue))
+        goto(n, "taberna")
+        talk(n, "Roque")
         pick(n, "¿Qué se cuenta?", lambda n=n: world.pending[n].step == "mentidero")
         pick(n, "Lo del ladrón", lambda n=n: world.pending[n].step == "rumores")
         pick(n, "Salir tras el ladrón", lambda n=n: world.pending.get(n) is not None
@@ -43,20 +44,19 @@ def plan(bench: Bench) -> None:
     bench.log_rooms()
 
     # 3. Bruno spies the trick from the tunnel.
-    bench.goto(b, "tunel")
-    step(b, "hablar Pascual", lambda: isinstance(world.pending.get(b), PendingDialogue))
+    goto(b, "tunel")
+    talk(b, "Pascual")
     pick(b, "Mirar por la grieta", lambda: "vio_la_trampa_del_goblin" in char(b).flags)
-    bench.leave(b, "Bruno leaves Pascual")
+    leave(b, "Bruno leaves Pascual")
 
     # 4. ...and unmasks the goblin in public, in the crypt.
-    step(b, "ir cripta", lambda: char(b).location == "cripta")
+    goto(b, "cripta")
     ch(b, "!hablar goblin")
     wait("the goblin's table is open to the room",
          lambda: isinstance(world.pending.get(b), PendingDialogue)
          and world.pending[b].kind == "parley", lambda: ch(b, "!hablar goblin"))
     pick(b, "Señalar el as", lambda: inst() is None, public=True)
-    wait("homecoming", lambda: all(char(n).adventure == "" for n in nodes if char(n).alive),
-         None, timeout=300)
+    bench.homecoming()
     log(f"world flags: {sorted(world.flags)}")
 
 

@@ -2,10 +2,10 @@
 
 The mechanic that turns the medium's hardest limit (a handful of channels,
 each just a name and a key) into its central economy: a secret channel is a
-REAL pre-shared key. Holding it is physically
-hearing a frequency; leaking it is a real, irreversible act; and the only
-remedy for a leak is the one this module provides — rotate the key and hand
-the new one only to those who still pass the channel's `keep` test.
+REAL pre-shared key. Holding it is physically hearing a frequency; leaking
+it is a real, irreversible act; and the only remedy for a leak is the one
+this module provides — rotate the key and hand the new one only to those
+who still pass the channel's `keep` test.
 
 Boundary note: nothing here touches a radio. Delivery is a DM carrying the
 channel name and the base64 key — the player pastes both into the stock app,

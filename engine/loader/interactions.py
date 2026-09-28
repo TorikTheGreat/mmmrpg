@@ -7,6 +7,7 @@ checked by validate.py."""
 
 from __future__ import annotations
 
+from .. import vocab
 from ..errors import ContentError
 from ..interaction import LEAVE_CHOICE, MAX_OPTIONS
 from ..model import (
@@ -100,7 +101,7 @@ def _validate_interaction(inter: Interaction, ctx: str, *, parley: bool = False)
             raise ContentError(f"{ctx} [steps.{sid}]: has no options")
         if len(st.options) > MAX_OPTIONS:
             raise ContentError(f"{ctx} [steps.{sid}]: {len(st.options)} options; at most "
-                               f"{MAX_OPTIONS} — «{LEAVE_CHOICE}) Terminar» is the engine's")
+                               f"{MAX_OPTIONS} — «{LEAVE_CHOICE}) {vocab.OPTION_LEAVE}» is the engine's")
         for opt in st.options:
             if opt.next is not None and opt.next not in inter.steps:
                 raise ContentError(
@@ -150,8 +151,8 @@ def _validate_parley_fields(opt: InteractionOption, ctx: str, inter: Interaction
                            f"(talking to a creature), not this dialogue")
     for field_name, value in (("creature", opt.creature), ("fail_creature", opt.fail_creature)):
         if value not in CREATURE_OUTCOMES:
-            raise ContentError(f"{ctx}: {field_name} must be 'retreats' or 'attacks', "
-                               f"got '{value}'")
+            named = " or ".join(repr(o) for o in CREATURE_OUTCOMES if o)   # "": it stays
+            raise ContentError(f"{ctx}: {field_name} must be {named}, got '{value}'")
     if opt.check_you:
         if opt.check_you not in PLAYER_CHECK_STATS:
             raise ContentError(f"{ctx}: check you = '{opt.check_you}' — use one of "

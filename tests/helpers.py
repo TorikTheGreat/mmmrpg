@@ -5,10 +5,13 @@ adventures), so a change to the layout touches one file instead of ten —
 and the few verbs every test speaks: `dm`, `ch`, `texts`, `pick`.
 """
 
+import functools
+import pickle
 from dataclasses import replace
 from pathlib import Path
 
 from engine.dispatch import handle_message
+from engine.interaction import option_number
 from engine.loader import Content, load_content
 from engine.message import Message
 from engine.reply import Reply
@@ -21,16 +24,32 @@ ADVENTURE = "cripta_del_goblin"
 HOOK_FLAG = "vio_el_robo"          # the flag this adventure's entry condition reads
 
 
+@functools.cache
+def _campaign_bytes() -> bytes:
+    """The demo campaign, loaded once per session and kept pickled: hundreds
+    of tests start a world, and parsing the TOML each time was most of the
+    suite's time."""
+    return pickle.dumps(load_content(CAMPAIGN))
+
+
+def fresh_content() -> Content:
+    """A private copy of the demo campaign — a test may tamper with it
+    (content edited under a save, a planted defect) without the next test
+    seeing the change."""
+    return pickle.loads(_campaign_bytes())
+
+
 def load_all():
     """The campaign, its adventures, the bestiary they place from, NPCs, quests."""
-    c = load_content(CAMPAIGN)
+    c = fresh_content()
     return c.campaign, c.adventures, c.bestiary, c.npcs, c.quests, c.factions
 
 
 def new_world(*, with_origins: bool = False, **kw) -> WorldState:
-    c = load_content(CAMPAIGN)
-    origins = c.origins if with_origins else {}
-    return WorldState.new(c.campaign, origins, **c.world_kwargs(), **kw)
+    """A fresh world over the demo campaign (origins only when asked for:
+    without them a newcomer skips the origin flow)."""
+    c = fresh_content()
+    return c.new_world(**kw) if with_origins else c.new_world(origins={}, **kw)
 
 
 def content_of(world: WorldState, **changed) -> Content:
@@ -46,7 +65,7 @@ def with_char(world: WorldState, node: str = "J1", *, name: str = "Grognak",
               location: str | None = None, **stats):
     """Put a character in the world (in `location`, or the world's spawn)."""
     char = new_character(name, world.campaign.character_start, seed=1)
-    char.location = location if location is not None else world.spawn
+    char.location = location if location is not None else world.spawn_room
     for stat, value in stats.items():
         setattr(char, stat, value)
     world.characters[node] = char
@@ -68,6 +87,12 @@ def dm(world: WorldState, node: str, text: str, now: float = 0.0) -> list[Reply]
 def ch(world: WorldState, node: str, room: str, text: str, now: float = 0.0) -> list[Reply]:
     """`node` says `text` on the channel of `room`."""
     return handle_message(world, Message(node, "channel", room, None, text), now)
+
+
+def attack(world: WorldState, node: str, room: str, target: str,
+           now: float = 0.0) -> list[Reply]:
+    """`node` attacks `target` on the channel of `room` (`!atacar`)."""
+    return ch(world, node, room, f"!atacar {target}", now)
 
 
 def texts(replies: list[Reply]) -> str:
@@ -94,14 +119,10 @@ def pick(world: WorldState, node: str, prefix: str, *, step: str | None = None):
     `prefix` — by what the player reads, not by a number that shifts
     whenever content adds or gates an option. `step`, when given, is the
     step the dialogue must be on (it documents the path and checks it)."""
-    from engine import interaction
-    p = world.pending[node]
     if step is not None:
-        assert p.step == step, f"{node} is on step {p.step!r}, not {step!r}"
-    graph_step = interaction._graph_of(world, p).steps[p.step]
-    n = next(k for k, i in enumerate(p.shown, 1)
-             if graph_step.options[i].text.startswith(prefix))
-    return dm(world, node, str(n))
+        on = world.pending[node].step
+        assert on == step, f"{node} is on step {on!r}, not {step!r}"
+    return dm(world, node, str(option_number(world, node, prefix)))
 
 
 def ask_roque_about_the_thief(world: WorldState, node: str = "J1"):

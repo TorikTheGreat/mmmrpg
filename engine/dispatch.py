@@ -42,7 +42,7 @@ def handle_message(world: WorldState, msg: Message, now: float = 0.0) -> list[Re
     if (msg.text or "").strip() == commands.RERUN_LAST:
         return _rerun_last(world, msg, now)
     if msg.kind == "channel":
-        answered = _answer_in_room(world, msg, now)
+        answered = _room_answer(world, msg, now)
         if answered is not None:
             return answered
     parsed = commands.parse_command(msg.text, source=msg.kind)
@@ -70,7 +70,7 @@ def _rerun_last(world: WorldState, msg: Message, now: float) -> list[Reply]:
     return handle_message(world, replace(msg, text=last), now)
 
 
-def _answer_in_room(world: WorldState, msg: Message, now: float) -> list[Reply] | None:
+def _room_answer(world: WorldState, msg: Message, now: float) -> list[Reply] | None:
     """`!<number>` on a channel: an answer to that room's public scene, or to
     one's own decision there (only the player standing in the room counts).
     None = not such an answer; the message goes on as a command."""
@@ -143,7 +143,7 @@ def _run_command(world: WorldState, msg: Message, parsed: commands.Parsed,
                  now: float) -> list[Reply]:
     """What is left once no flow claimed the message: chatter is ignored, a
     parse error is said, a command runs (and is remembered for `!!`)."""
-    tag, cmd = parsed
+    tag, payload = parsed                      # a Command, or an error's text
     if tag in (commands.CHAT, commands.EMPTY):
         return []                              # not a command — ignore
     if tag == commands.ERROR:
@@ -151,9 +151,9 @@ def _run_command(world: WorldState, msg: Message, parsed: commands.Parsed,
             # A bare number answers a question — but none is open for them.
             # Said privately: nothing for the room to hear.
             return [Reply("dm", msg.sender, vocab.NO_OPEN_QUESTION)]
-        return [_reply_to_sender(msg, cmd)]
+        return [_reply_to_sender(msg, payload)]
     world.last_command[(msg.sender, msg.kind)] = msg.text
-    return _dispatch(world, msg, cmd, now) + aftermath(world)
+    return _dispatch(world, msg, payload, now) + aftermath(world)
 
 
 def _resend(world: WorldState, msg: Message) -> list[Reply]:
@@ -251,7 +251,7 @@ def _handle_create(world: WorldState, msg: Message, cmd: Command,
     if msg.kind != "dm":
         # `!crear` on a channel: reply on the channel, never an unsolicited DM.
         return [_reply_to_sender(msg, vocab.USE_BY_DM.format(verb=cmd.keyword))]
-    if not world.spawn:
+    if not world.spawn_room:
         return [Reply("dm", node, vocab.ADVENTURE_OVER)]
     return creation.start_creation(world, node, cmd.arg_text)
 

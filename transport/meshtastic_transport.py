@@ -31,10 +31,11 @@ from meshtastic.protobuf import config_pb2, mesh_pb2, portnums_pb2
 from meshtastic.serial_interface import SerialInterface
 from pubsub import pub
 
-from engine.message import Message
+from engine.message import Message, split_text
 
 from .base import Transport
-from .channels import PRIMARY_SLOT   # LongFast — NEVER used for game broadcasts
+# PRIMARY_SLOT is LongFast — NEVER used for game broadcasts.
+from .channels import ANNOUNCE_SLOT, PRIMARY_SLOT
 
 BROADCAST_NUM = 0xFFFFFFFF  # Meshtastic broadcast address (a packet "to" everyone)
 
@@ -53,31 +54,10 @@ def _console(text: str) -> None:
 
 
 def split_payload(text: str, limit: int = MAX_TEXT_BYTES) -> list[str]:
-    """Split text into chunks that each fit one LoRa packet.
-
-    Prefers breaking at the last newline before the limit, then the last
-    space; splits mid-word only when a single word exceeds the whole budget.
-    Boundaries are computed on the UTF-8 encoding (accented Spanish is 2
-    bytes/char) and never land inside a multi-byte sequence."""
-    raw = text.encode("utf-8")
-    if len(raw) <= limit:
-        return [text]
-    chunks: list[str] = []
-    while len(raw) > limit:
-        cut = limit
-        while cut > 0 and (raw[cut] & 0xC0) == 0x80:   # back off a continuation byte
-            cut -= 1
-        window = raw[:cut]
-        newline = window.rfind(b"\n")
-        space = window.rfind(b" ")
-        best = newline if newline > 0 else space
-        if best > 0:
-            cut = best
-        chunks.append(raw[:cut].decode("utf-8").rstrip())
-        raw = raw[cut:].lstrip()
-    if raw:
-        chunks.append(raw.decode("utf-8"))
-    return [c for c in chunks if c]
+    """Split text into chunks that each fit one LoRa packet (the engine's own
+    splitter, engine.message.split_text) — an empty text still goes out as
+    one empty packet, as it always has."""
+    return split_text(text, limit) or [text]
 
 
 def node_id(num: int) -> str:
@@ -133,8 +113,9 @@ class MeshtasticTransport(Transport):
     the owner passes its own.
     """
 
-    def __init__(self, port: str, location_channels: dict[str, int], announce_slot: int,
-                 send_gap: float = 0.0, debug: bool = False, telemetry=None,
+    def __init__(self, port: str, location_channels: dict[str, int],
+                 announce_slot: int = ANNOUNCE_SLOT, send_gap: float = 0.0,
+                 debug: bool = False, telemetry=None,
                  dm_tries: int = 3, log=_console) -> None:
         if announce_slot == PRIMARY_SLOT:
             raise ValueError("refusing to announce on channel 0 (LongFast)")

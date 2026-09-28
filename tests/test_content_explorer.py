@@ -5,6 +5,7 @@ pueden tomar, cada camino y cada diálogo». This keeps that true for whatever
 content comes next — the alpha campaign included.
 """
 
+from engine import conditions
 from tools import content_explorer as ce
 
 
@@ -41,3 +42,9 @@ def test_the_explorer_notices_an_option_nobody_can_see(monkeypatch):
     report = ce.explore_all()
     assert any("no profile ever saw it" in issue and "tabernero" in issue
                for issue in report.issues)
+
+
+def test_the_explorer_can_make_every_condition_verb_true():
+    """A verb the explorer can't set up would leave every option it gates
+    unexplored — and reported as unseeable, with no hint why."""
+    assert set(ce.MAKE_TRUE) == set(conditions.VERBS)

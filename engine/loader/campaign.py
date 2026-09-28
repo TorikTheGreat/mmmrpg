@@ -13,34 +13,17 @@ import re
 from .. import vocab
 from ..errors import ContentError
 from ..model import (
-    DEFAULT_ADVENTURE_CHANNEL, DEFAULT_RAID_AMOUNT, DEFAULT_RAID_CHANCE, DEFAULT_TURN_LIMIT,
-    EQUIPMENT_SLOTS, WORLD_ROOMS, Campaign, CharacterStart, Location, NpcPlacement, Raid,
+    ADVENTURE_FREQUENCIES, DEFAULT_ADVENTURE_CHANNEL, DEFAULT_RAID_AMOUNT, DEFAULT_RAID_CHANCE,
+    DEFAULT_TURN_LIMIT, EQUIPMENT_SLOTS, WORLD_ROOMS, Campaign, CharacterStart, Raid,
     SecretChannel, Settlement, Shop, ShopItem, World,
 )
 from ..state import valid_effect
 
 from .fields import (
-    _check_channel_name, _coerce_int, _read_toml, _require, _require_int, _str_list,
+    _check_channel_name, _coerce_int, _locations_from, _placements_from, _read_toml,
+    _require, _require_int, _str_list,
 )
 from .stances import _raid_rules, _raid_stances_from
-
-
-# --- shared pieces (adventures place NPCs and declare rooms the same way)
-
-def _locations_from(raw: dict) -> dict[str, Location]:
-    return {
-        lid: Location(id=lid, name=l.get("name", lid), description=l.get("description", ""))
-        for lid, l in raw.get("locations", {}).items()
-    }
-
-
-def _placements_from(raw: dict, ctx: str) -> list[NpcPlacement]:
-    """Parse a `[[npcs]]` placement list (who stands where)."""
-    return [
-        NpcPlacement(npc=_require(p, "npc", f"{ctx} [[npcs]]"),
-                     location=_require(p, "location", f"{ctx} [[npcs]]"))
-        for p in raw.get("npcs", [])
-    ]
 
 
 # --- Campaign: the persistent world ------------------------------------
@@ -171,7 +154,9 @@ def _check_adventure_channel(base: str, ctx: str) -> None:
     if not re.fullmatch(r"[a-z0-9]+", base):
         raise ContentError(f"{ctx} [campaign]: adventure_channel '{base}' must be lowercase "
                            f"letters and digits only — players type it into their radio app")
-    _check_channel_name(f"{base}9", f"{ctx} [campaign] adventure_channel (+ number)")
+    # The highest-numbered frequency is the longest name: if it fits, all do.
+    longest = f"{base}{ADVENTURE_FREQUENCIES}"
+    _check_channel_name(longest, f"{ctx} [campaign] adventure_channel (+ number)")
 
 
 def _check_equipment(props: dict, ctx: str) -> None:

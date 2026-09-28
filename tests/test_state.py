@@ -94,7 +94,7 @@ def test_apply_effects_unknown_stat_raises():
 def test_worldstate_starts_in_the_world_with_no_adventure_running():
     w = new_world()
     assert w.world_locations == ["plaza", "tienda", "taberna"]
-    assert w.spawn == "plaza"          # declared, or the first room
+    assert w.spawn_room == "plaza"     # declared, or the first room
     assert not w.running               # the world is live; adventures start on demand
 
 

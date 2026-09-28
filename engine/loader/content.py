@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from ..model import Adventure, Campaign, Faction, Monster, Npc, Origin, Quest
+from ..state import WorldState
 
 from .hygiene import content_warnings
 
@@ -17,9 +18,9 @@ class Content:
     """A loaded campaign. Only `campaign` is required so a test can build
     the slice it needs; `load_content` always fills every part.
 
-    `world_kwargs` feeds `WorldState.new(campaign, origins, **world_kwargs)`,
-    so adding a content type (the planned item registry) touches this class
-    and its loader call, not every entry point in the repo."""
+    `new_world` is how every entry point starts a fresh world from it, so
+    adding a content type (the planned item registry) touches this class and
+    its loader call, not every entry point in the repo."""
     campaign: Campaign
     origins: dict[str, Origin] = field(default_factory=dict)
     adventures: dict[str, Adventure] = field(default_factory=dict)
@@ -28,9 +29,14 @@ class Content:
     quests: dict[str, Quest] = field(default_factory=dict)
     factions: dict[str, Faction] = field(default_factory=dict)
 
-    def world_kwargs(self) -> dict:
-        return {"adventures": self.adventures, "bestiary": self.bestiary,
-                "npcs": self.npcs, "quests": self.quests, "factions": self.factions}
+    def new_world(self, **kw) -> WorldState:
+        """A fresh world over this content (`WorldState.new`); `kw` adds its
+        options (`world_seed`) or overrides a part (`origins={}`: a world
+        whose newcomers skip the origin flow)."""
+        parts = {"origins": self.origins, "adventures": self.adventures,
+                 "bestiary": self.bestiary, "npcs": self.npcs, "quests": self.quests,
+                 "factions": self.factions}
+        return WorldState.new(self.campaign, **{**parts, **kw})
 
     def warnings(self) -> list[str]:
         """The hygiene warnings (hygiene.content_warnings) for this content."""

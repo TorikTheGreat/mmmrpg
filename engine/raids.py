@@ -3,10 +3,10 @@
 The seed of the faction design, borrowed from play-by-mail games: "raiders
 come by, and your faction changes the odds of being robbed". Every roughly
 `every` seconds (seeded jitter, so no two deployments tick in lockstep) a
-raid crosses ONE of its rooms; each character standing there rolls against the raid's robbery chance
-— shifted by their faction's stance — and loses seeded dice of gold if it
-lands. The pass is public (the room's channel sees the band and who got hit);
-the exact toll is personal (a DM).
+raid crosses ONE of its rooms; each character standing there rolls against
+the raid's robbery chance — shifted by their faction's stance — and loses
+seeded dice of gold if it lands. The pass is public (the room's channel sees
+the band and who got hit); the exact toll is personal (a DM).
 
 Time and determinism: like combat deadlines, the next-pass schedule is wall
 clock and is NOT persisted — the host re-arms it after a restart. What IS

@@ -157,9 +157,9 @@ def _graph_with(**option_fields):
     ({"creature": "retreats", "next": "a"}, True, "ending"),
 ])
 def test_parley_fields_are_checked(fields, parley, match):
-    from engine import loader
+    from engine.loader.interactions import _validate_interaction
     with pytest.raises(ContentError, match=match):
-        loader._validate_interaction(_graph_with(**fields), "x", parley=parley)
+        _validate_interaction(_graph_with(**fields), "x", parley=parley)
 
 
 def test_a_parley_needs_a_placed_creature(tmp_path):

@@ -10,11 +10,9 @@ import copy
 
 import pytest
 
-from engine.dispatch import handle_message
 from engine.errors import SaveError
 from engine.saves import restore, snapshot
-from helpers import content_of, enter_adventure, new_world, with_char
-from engine.message import Message
+from helpers import ch, content_of, dm, enter_adventure, fresh_content, new_world, with_char
 
 
 @pytest.fixture(scope="module")
@@ -22,18 +20,16 @@ def healthy():
     w = new_world(with_origins=True)
     with_char(w, "J1", location="plaza", hit_chance=0, attack=1)
     enter_adventure(w, "J1")
-    handle_message(w, Message("J1", "channel", "cripta", None, "!atacar goblin"), 0)
+    ch(w, "J1", "cripta", "!atacar goblin")
     with_char(w, "J2", location="tienda")
     w.characters["J2"].inventory.append("espada_corta")
-    handle_message(w, Message("J2", "dm", None, "DM", "hablar borin"), 0)
-    handle_message(w, Message("J3", "dm", None, "DM", "crear Ana"), 0)
+    dm(w, "J2", "hablar borin")
+    dm(w, "J3", "crear Ana")
     return snapshot(w)
 
 
 def _restore(data):
-    from engine.loader import load_content
-    from helpers import CAMPAIGN
-    return restore(data, load_content(CAMPAIGN))
+    return restore(data, fresh_content())
 
 
 def test_the_healthy_snapshot_restores(healthy):
@@ -53,6 +49,7 @@ CORRUPTIONS = [
     ("sneaking not a bool", lambda d: _j1(d).update(sneaking="yes"), "sneaking"),
     ("noticed but not hidden", lambda d: _j1(d).update(noticed_by=["J2"]), "noticed_by"),
     ("unknown origin", lambda d: _j1(d).update(origin="marciano"), "origin"),
+    ("backstory a bare string", lambda d: _j1(d).update(backstory="Nació."), "must be a list"),
     ("adventure not running", lambda d: d["running"].clear() or d["combats"].clear(), "running"),
     ("not on the roster", lambda d: _inst(d)["roster"].clear(), "roster"),
     ("equipped not a table", lambda d: _j2(d).update(equipped=["x"]), "equipped"),

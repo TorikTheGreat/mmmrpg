@@ -28,10 +28,9 @@ from engine import vocab
 from engine.loader import load_content
 from engine.message import Message
 from host.channel_plan import player_rooms
+from host.radio import player_transport
 from host.session import HostSession
 from host.settings import SAVES_DIR
-from transport.channels import ANNOUNCE_SLOT, SEND_GAP
-from transport.meshtastic_transport import MeshtasticTransport
 from transport.sim import SimTransport
 
 DM_FEED = "✉ DM"        # the engine's private line, shown as one more "channel"
@@ -51,8 +50,7 @@ class SerialLink:
 
     def __init__(self, port: str, rooms: dict[str, int], *, dm_node: str = "",
                  label: str = "") -> None:
-        self.transport = MeshtasticTransport(port, rooms, announce_slot=ANNOUNCE_SLOT,
-                                            send_gap=SEND_GAP)
+        self.transport = player_transport(port, rooms)
         self.node = self.transport.node
         self.label = label or port.rsplit("/", 1)[-1]
         self.rooms = rooms

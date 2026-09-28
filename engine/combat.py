@@ -123,7 +123,7 @@ def leave_fight(world: WorldState, combat: CombatState, node: str,
     when the leaver held the turn, the turn handed on (otherwise the fight
     would freeze pointing at someone who is gone)."""
     was_current = combat.order[combat.current] == node
-    remove_combatant(combat, node)
+    _remove_combatant(combat, node)
     ended = _player_left(world, combat)
     if ended is not None:
         return ended
@@ -145,7 +145,7 @@ def _player_left(world: WorldState, combat: CombatState) -> list[Reply] | None:
     return [Reply("channel", combat.location, vocab.FIGHT_DISSOLVES)]
 
 
-def remove_combatant(combat: CombatState, cid: str) -> None:
+def _remove_combatant(combat: CombatState, cid: str) -> None:
     """Take one combatant out of the order, keeping the turn pointer on the
     same combatant."""
     i = combat.order.index(cid)

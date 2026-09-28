@@ -9,6 +9,9 @@ import pytest
 
 from engine import loader
 from engine.errors import ContentError
+from engine.loader.adventures import _validate_adventure
+from engine.loader.campaign import _validate_campaign
+from engine.loader.interactions import _validate_interaction
 from engine.model import (
     Edge, Encounter, Interaction, InteractionOption, InteractionStep, NpcPlacement, Raid,
 )
@@ -45,7 +48,7 @@ GRAPHS = [
 @pytest.mark.parametrize("what, graph, match", GRAPHS, ids=[g[0] for g in GRAPHS])
 def test_a_broken_dialogue_graph_is_refused(what, graph, match):
     with pytest.raises(ContentError, match=match):
-        loader._validate_interaction(graph, "npc x")
+        _validate_interaction(graph, "npc x")
 
 
 # --- the world -----------------------------------------------------------------
@@ -78,7 +81,7 @@ WORLD = [
 def test_a_broken_world_is_refused(what, mutate, match):
     campaign = _campaign_case(mutate)
     with pytest.raises(ContentError, match=match):
-        loader._validate_campaign(campaign, "campaign.toml")
+        _validate_campaign(campaign, "campaign.toml")
 
 
 # --- adventures ----------------------------------------------------------------
@@ -118,7 +121,7 @@ def test_a_broken_adventure_is_refused(what, mutate, match):
     a = _bodega(adventures)
     mutate(a)
     with pytest.raises(ContentError, match=match):
-        loader._validate_adventure(a, "bodega.toml", bestiary)
+        _validate_adventure(a, "bodega.toml", bestiary)
 
 
 # --- across bundles --------------------------------------------------------------

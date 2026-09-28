@@ -10,8 +10,6 @@ the RF scenarios).
 
     J1 plaza hola a todos       -> J1 broadcasts on channel `plaza`
     J1 dm quiero crear personaje -> J1 sends a DM to the engine
-    !say plaza the goblin roars  -> the engine (DM) broadcasts on `plaza`
-    !dm J1 you have 15 gold      -> the engine sends a DM to J1
     !help / !quit
 """
 
@@ -64,8 +62,8 @@ class SimTransport(Transport):
 
 def parse_line(line: str, *, dm_node: str = "DM") -> tuple:
     """Return a tagged tuple:
-      ("player", Message) | ("say", channel, text) | ("dm", node, text)
-      | ("help", None) | ("quit", None) | ("noop", None) | ("error", msg)
+      ("player", Message) | ("help", None) | ("quit", None) | ("noop", None)
+      | ("error", msg)
     """
     line = line.strip()
     if not line:
@@ -78,14 +76,6 @@ def parse_line(line: str, *, dm_node: str = "DM") -> tuple:
         return ("help", None)
     if head in ("!quit", "!q"):
         return ("quit", None)
-    if head == "!say":
-        if len(parts) < 3:
-            return ("error", "usage: !say <channel> <text>")
-        return ("say", parts[1], parts[2])
-    if head == "!dm":
-        if len(parts) < 3:
-            return ("error", "usage: !dm <node> <text>")
-        return ("dm", parts[1], parts[2])
     if head.startswith("!"):
         return ("error", f"unknown meta-command: {head}")
 

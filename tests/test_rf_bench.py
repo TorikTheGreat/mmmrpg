@@ -38,7 +38,8 @@ def test_a_step_never_confirmed_aborts_quickly(tmp_path):
         a = bench.nodes[0]
         bench.dm(a, "estado")
         bench.wait("a check that never holds", lambda: False,
-                   lambda: bench.dm(a, "estado"), timeout=300)   # 3 s in sim
+                   lambda: bench.dm(a, "estado"),
+                   timeout=30, resend_after=10)   # sim time: 0.3 s, resent after 0.1 s
 
     log = tmp_path / "bench.log"
     assert rf_bench.run("stall", plan, sim=True, log_path=log) == 1

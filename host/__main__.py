@@ -10,10 +10,9 @@ import time
 from pathlib import Path
 
 from engine.errors import ContentError, SaveError
-from transport.telemetry import Telemetry
 
 from .session import HostSession
-from .settings import DEBUG, POLL_SECONDS, TELEMETRY_ON, TELEMETRY_PATH
+from .settings import DEBUG, POLL_SECONDS, TELEMETRY_PATH, default_telemetry
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -27,7 +26,7 @@ def main(argv: list[str] | None = None) -> int:
         print("usage: python -m host <campaign.toml> <serial-port>")
         return 2
     campaign_path, port = Path(argv[0]), argv[1]
-    telemetry = Telemetry(TELEMETRY_PATH) if TELEMETRY_ON else None
+    telemetry = default_telemetry()
     on_rx = ((lambda m: print(f"<- {m.kind} from {m.sender} ch={m.channel} {m.text!r}",
                               flush=True)) if DEBUG else None)
     on_tx = ((lambda r: print(f"-> {r.kind}->{r.target} {r.text!r}", flush=True))
@@ -45,9 +44,7 @@ def main(argv: list[str] | None = None) -> int:
     if world.characters or world.running:
         print(f"restored save {session.save_file.path.name}: {len(world.characters)} "
               f"characters, {len(world.running)} adventures running")
-    if telemetry:
-        telemetry.log("session_start",
-                      detail=f"node={session.transport.node} world={world.world_locations}")
+    session.log_session_start(f"world={world.world_locations}")
     print(f"DM node {session.transport.node} up on {port}  (debug={DEBUG}, "
           f"telemetry={TELEMETRY_PATH.name if telemetry else 'OFF'})")
     print(f"world: {session.channels}  |  adventures available: "

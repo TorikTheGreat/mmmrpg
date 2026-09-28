@@ -43,6 +43,7 @@ def tune(bench: Bench) -> None:
 def plan(bench: Bench) -> None:
     world, char, got = bench.world, bench.char, bench.got
     step, pick, ch, wait, log = bench.step, bench.pick, bench.ch, bench.wait, bench.log
+    talk, goto = bench.talk, bench.goto
     a, b, c = nodes = bench.nodes
     # 1. Creation, all three, is the harness's (Bench.create_all).
 
@@ -55,7 +56,7 @@ def plan(bench: Bench) -> None:
 
     # 3. Shopping and equipment.
     for n in nodes:
-        step(n, "ir tienda", lambda n=n: char(n).location == "tienda")
+        goto(n, "tienda")
     step(a, "comprar espada", lambda: "espada_corta" in char(a).inventory)
     step(a, "equipar espada", lambda: char(a).equipped.get("arma") == "espada_corta")
     log(f"Ana ATQ {char(a).attack} -> effective {world.attack_of(char(a))}")
@@ -64,14 +65,14 @@ def plan(bench: Bench) -> None:
     # 4. Borin's errand; two go by the gate, one by the grate.
     for n, door in ((a, "Entrar por el portón"), (b, "Entrar por el portón"),
                     (c, "Forzar la reja")):
-        step(n, "hablar borin", lambda n=n: isinstance(world.pending.get(n), PendingDialogue))
+        talk(n, "borin")
         pick(n, "Preguntar por el robo", lambda n=n: world.pending[n].step == "encargo")
         pick(n, "Aceptar el encargo", lambda n=n: world.pending[n].step == "salida")
         pick(n, "Salir ahora", lambda n=n: world.pending.get(n) is not None
              and world.pending[n].kind == "prologue")
         pick(n, door, lambda n=n: char(n).adventure == ADVENTURE)
     bench.log_rooms()
-    step(c, "ir patio", lambda: char(c).location == "patio")
+    goto(c, "patio")
 
     # 5. The bandit, on a shared frequency.
     bench.fight("bandido")
@@ -90,8 +91,7 @@ def plan(bench: Bench) -> None:
 
     # 7. The boss.
     bench.fight("cuervo")
-    wait("homecoming", lambda: all(char(n).adventure == "" for n in nodes if char(n).alive),
-         None, timeout=300)
+    bench.homecoming()
 
 
 if __name__ == "__main__":

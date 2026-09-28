@@ -6,12 +6,10 @@ its result survives a restart.
 import json
 
 from engine import quests
-from engine.dispatch import handle_message
 from engine.model import Quest, QuestObjective
 from engine.state import QuestProgress
 from engine.saves import restore, snapshot
-from helpers import ask_roque_about_the_thief, content_of, dm, new_world, texts, with_char
-from engine.message import Message
+from helpers import ask_roque_about_the_thief, ch, content_of, dm, new_world, texts, with_char
 
 
 def _with_quest(w, node="J1"):
@@ -57,7 +55,7 @@ def test_the_full_quest_rides_the_adventure_to_completion():
     dm(w, "J1", "1")                                 # chase the thief -> prologue
     dm(w, "J1", "1")                                 # in through the crypt mouth
     gold_before = char.gold
-    replies = handle_message(w, Message("J1", "channel", "cripta", None, "!atacar goblin"), 0.0)
+    replies = ch(w, "J1", "cripta", "!atacar goblin", 0.0)
 
     assert "cripta_limpiada" in w.flags                # the chapter marked the world
     progress = char.quests["el_favor_de_roque"]

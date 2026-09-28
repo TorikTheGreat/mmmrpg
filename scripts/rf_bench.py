@@ -39,12 +39,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from engine import interaction                                         # noqa: E402
+from engine import interaction, vocab                                  # noqa: E402
 from engine.message import Message                                     # noqa: E402
 from engine.state import PendingCreation, PendingDialogue              # noqa: E402
 from host.channel_plan import player_rooms                             # noqa: E402
+from host.radio import player_transport                                # noqa: E402
 from host.session import HostSession                                   # noqa: E402
-from transport.channels import ANNOUNCE_SLOT, SEND_GAP                    # noqa: E402
 from transport.sim import SimTransport                                 # noqa: E402
 
 DM_PORT = os.environ.get("MESH_DM_PORT", "/dev/ttyACM0")
@@ -56,7 +56,10 @@ CAMPAIGN = ROOT / "content" / "campaign.toml"
 TURN_LIMIT = 900                 # long turns: RF latency must never expire one
 RESEND_AFTER = 240
 COMBAT_RESEND = 60
-DRAIN = 45                       # s to keep listening after the last step
+# s to keep listening after the last step: let the last bursts land before
+# counting (and closing the radios) — the first run cut two packets short and
+# read them as lost.
+DRAIN = 45
 # In --sim nothing is lost or slow, so every wall-clock wait shrinks by this
 # factor: a stalled step still fails, in seconds instead of half an hour.
 SIM_SCALE = 0.01
@@ -71,6 +74,13 @@ def make_log(path: Path) -> Callable[[str], None]:
         with path.open("a") as f:
             f.write(line + "\n")
     return log
+
+
+def command(verb: str) -> str:
+    """The keyword a player types for `verb` in the campaign's language
+    («hablar» for talk) — for the harness's own moves; the scenarios' lines
+    are scripts of one campaign and keep its words."""
+    return vocab.COMMAND_HELP[verb][0].split()[0]
 
 
 def close_all(*closables) -> None:
@@ -114,11 +124,8 @@ class Bench:
     """One playtest bench: the DM session, the players, and the counters of
     what the host sent and what each player received."""
 
-    def __init__(self, log, *, sim: bool, adventure: str | None = None,
-                 names: list[str] = NAMES, save: Path, campaign: Path = CAMPAIGN,
-                 dm_port: str = DM_PORT, player_ports: list[str] = PLAYER_PORTS) -> None:
-        self.log, self.sim, self.adventure, self.names = log, sim, adventure, list(names)
-        self.dm_port, self.player_ports = dm_port, list(player_ports)[:len(names)]
+    def __init__(self, log, *, sim: bool, adventure: str | None = None, save: Path) -> None:
+        self.log, self.sim, self.adventure, self.names = log, sim, adventure, list(NAMES)
         self.scale = SIM_SCALE if sim else 1.0
         self.sent: Counter = Counter()     # DM packets the host put on the air, per player
         self.got: Counter = Counter()      # ...and the ones each player received
@@ -126,17 +133,17 @@ class Bench:
         self.players: list = []
         self.nodes: list[str] = []
         self.name_of: dict[str, str] = {}
-        self.inbox: dict[str, list[str]] = {}
+        self.dm_texts: dict[str, list[str]] = {}   # the DM texts each player received
         hooks = dict(on_tx=self._on_tx,
                      on_rx=lambda m: log(f"  DM<-RF  {m.kind} from {m.sender} "
                                          f"ch={m.channel} {m.text!r}"),
                      on_note=lambda t: log(f"  note: {t}"))
         if sim:
-            self.session = HostSession.boot(campaign, transport=SimTransport(),
+            self.session = HostSession.boot(CAMPAIGN, transport=SimTransport(),
                                             save_path=save, **hooks)
             self.dm_node = self.session.transport.dm_node
         else:
-            self.session = HostSession.boot(campaign, port=dm_port, save_path=save, **hooks)
+            self.session = HostSession.boot(CAMPAIGN, port=DM_PORT, save_path=save, **hooks)
             self.dm_node = self.session.transport.node
         self.world = self.session.world
         self.world.campaign.turn_limit = TURN_LIMIT
@@ -153,29 +160,30 @@ class Bench:
 
     def open_players(self) -> None:
         """Open the player radios (none in --sim) and simulate the rest."""
-        if not self.sim:
-            # Imported here: --sim must run where the radio library isn't installed.
-            from transport.meshtastic_transport import MeshtasticTransport
-            rooms = player_rooms(self.world.campaign)
-            self.players = [MeshtasticTransport(p, rooms, announce_slot=ANNOUNCE_SLOT,
-                                                send_gap=SEND_GAP)
-                            for p in self.player_ports]
+        ports = [] if self.sim else PLAYER_PORTS[:len(self.names)]
+        rooms = player_rooms(self.world.campaign, self.world.adventures.values())
+        self.players = [player_transport(p, rooms) for p in ports]
         while len(self.players) < len(self.names):
             self.players.append(SimPlayer(self.session, f"!51a00{len(self.players):03d}"))
         self.nodes = [p.node for p in self.players]
         self.name_of = dict(zip(self.nodes, self.names))
-        self.inbox = {n: [] for n in self.nodes}
-        sims = [p.node for p in self.players if isinstance(p, SimPlayer)]
-        if sims and not self.sim:
-            self._capture_sim_replies()
+        self.dm_texts = {n: [] for n in self.nodes}
+        sims = self.nodes[len(ports):]
         if sims:
+            if not self.sim:
+                self._capture_sim_replies()
             self.log(f"simulated players: {[self.name_of[n] for n in sims]}")
-        where = [f"{self.names[i]}={n} on "
-                 + (self.player_ports[i] if i < len(self.player_ports) and not self.sim
-                    else "sim")
-                 for i, n in enumerate(self.nodes)]
-        self.log(f"DM {self.dm_node} on {'sim' if self.sim else self.dm_port}; players "
+        where = [f"{self.name_of[n]}={n} on {port}"
+                 for n, port in zip(self.nodes, ports + ["sim"] * len(sims))]
+        self.log(f"DM {self.dm_node} on {'sim' if self.sim else DM_PORT}; players "
                  + ", ".join(where))
+
+    def _hears(self, node: str, room: str) -> bool:
+        """Whether `node`'s player is in `room` — a room's channel reaches
+        only whoever stands there (a radio holds every channel, but a player
+        is only in one room)."""
+        c = self.world.characters.get(node)
+        return c is not None and c.location == room
 
     def _capture_sim_replies(self) -> None:
         """Short of radios (bench 2026-09-25: both Heltecs silent), the DM's
@@ -196,8 +204,7 @@ class Bench:
                     continue
                 if r.kind == "channel":
                     for sim in sims.values():
-                        c = self.world.characters.get(sim.node)
-                        if c is not None and c.location == r.target:
+                        if self._hears(sim.node, r.target):
                             sim.inbox.append(Message(self.dm_node, "channel", r.target,
                                                      None, r.text))
                 kept.append(r)
@@ -216,8 +223,7 @@ class Bench:
                     by_node[m.to].inbox.append(m)
                 continue
             for p in self.players:
-                c = self.world.characters.get(p.node)
-                if c is not None and c.location == m.channel:
+                if self._hears(p.node, m.channel):
                     p.inbox.append(m)
 
     # --- the loop -------------------------------------------------------
@@ -231,7 +237,7 @@ class Bench:
                 who = self.name_of[p.node]
                 if m.kind == "dm":
                     self.got[p.node] += 1
-                    self.inbox[p.node].append(m.text)
+                    self.dm_texts[p.node].append(m.text)
                 else:
                     self.heard[p.node] += 1
                 self.log(f"  {who}<-RF {m.kind} ch={m.channel} {m.text!r}")
@@ -288,10 +294,7 @@ class Bench:
     def pick(self, node, prefix, ok, *, public=False) -> None:
         """Answer the open question with the option whose text starts with
         `prefix` — the number a human would read off their list."""
-        p = self.world.pending[node]
-        graph = interaction._graph_of(self.world, p)
-        opts = graph.steps[p.step].options
-        n = next(n for n, i in enumerate(p.shown, 1) if opts[i].text.startswith(prefix))
+        n = interaction.option_number(self.world, node, prefix)
         if public:
             self.ch(node, f"!{n}")
             self.wait(f"{self.name_of[node]} picks {prefix!r} on the channel", ok,
@@ -302,23 +305,23 @@ class Bench:
     # --- recurring moves ------------------------------------------------
 
     def talk(self, n, who) -> None:
-        self.step(n, f"hablar {who}",
+        self.step(n, f"{command('talk')} {who}",
                   lambda: isinstance(self.world.pending.get(n), PendingDialogue))
 
     def goto(self, n, room) -> None:
         if self.char(n).location != room:
-            self.step(n, f"ir {room}", lambda: self.char(n).location == room)
+            self.step(n, f"{command('move')} {room}", lambda: self.char(n).location == room)
 
     def leave(self, n, label=None) -> None:
         if n in self.world.pending:
-            self.step(n, "9", lambda: n not in self.world.pending,
+            self.step(n, str(interaction.LEAVE_CHOICE), lambda: n not in self.world.pending,
                       label or f"{self.name_of[n]} leaves the talk")
 
     def create_all(self) -> None:
         """Creation for every player: answers until the character exists."""
         world = self.world
         for node, name in zip(self.nodes, self.names):
-            self.step(node, f"crear {name}", lambda n=node: n in world.pending)
+            self.step(node, f"{command('create')} {name}", lambda n=node: n in world.pending)
             while node not in world.characters:
                 p = world.pending[node]
                 answer = "-" if p.stage == "describe" else "1"
@@ -363,17 +366,18 @@ class Bench:
                 time.sleep(self._t(1))
         raise Aborted(f"fight with {monster}")
 
+    def homecoming(self) -> None:
+        """Wait for every living player to be home from the adventure."""
+        self.wait("homecoming", lambda: all(self.char(n).adventure == ""
+                                            for n in self.nodes if self.char(n).alive),
+                  None, timeout=300)
+
     def log_rooms(self) -> None:
         self.log("rooms: " + ", ".join(
             f"{self.name_of[n]}@{self.char(n).location}"
             f"({self.world.channel_label(self.char(n).location)})" for n in self.nodes))
 
     # --- the end --------------------------------------------------------
-
-    def drain(self) -> None:
-        # Let the last bursts land before counting (and closing the radios):
-        # the first run cut two packets short and read them as lost.
-        self.idle(DRAIN)
 
     def summary(self) -> None:
         for n in self.nodes:
@@ -394,14 +398,13 @@ class Bench:
         close_all(*self.players, self.session.transport)
 
 
-def sim_requested(argv: list[str] | None = None) -> bool:
-    argv = sys.argv[1:] if argv is None else argv
-    return "--sim" in argv or os.environ.get("MESH_SIM", "") not in ("", "0")
+def sim_requested() -> bool:
+    return "--sim" in sys.argv[1:] or os.environ.get("MESH_SIM", "") not in ("", "0")
 
 
 def run(name: str, plan: Callable[[Bench], None], *, adventure: str | None = None,
         tune: Callable[[Bench], None] | None = None, sim: bool | None = None,
-        log_path: Path | None = None, names: list[str] = NAMES) -> int:
+        log_path: Path | None = None) -> int:
     """Boot, tune, open the players, create the characters, run `plan`,
     drain and report. 0 when the plan went through, 1 when it stopped."""
     sim = sim_requested() if sim is None else sim
@@ -409,7 +412,7 @@ def run(name: str, plan: Callable[[Bench], None], *, adventure: str | None = Non
     log = make_log(log_path or ROOT / f"rf_{name}{'.sim' if sim else ''}.log")
     log(f"=== RF {name} playtest starting{' (simulated, no radio)' if sim else ''} ===")
     save = Path(tempfile.mkdtemp(prefix=f"rf_{name}_")) / "world.json"
-    bench = Bench(log, sim=sim, adventure=adventure, names=names, save=save)
+    bench = Bench(log, sim=sim, adventure=adventure, save=save)
     try:
         if tune:
             tune(bench)
@@ -417,7 +420,7 @@ def run(name: str, plan: Callable[[Bench], None], *, adventure: str | None = Non
         bench.open_players()
         bench.create_all()
         plan(bench)
-        bench.drain()
+        bench.idle(DRAIN)
         bench.summary()
         return 0
     except Aborted as e:

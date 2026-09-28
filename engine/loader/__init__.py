@@ -23,11 +23,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .adventures import _validate_adventure, load_adventure, load_adventures, load_bestiary
-from .campaign import _validate_campaign, load_campaign
+from .adventures import load_adventure, load_adventures, load_bestiary
+from .campaign import load_campaign
 from .content import Content
 from .hygiene import content_warnings
-from .interactions import _validate_interaction
 from .people import (
     load_faction, load_factions, load_npc, load_npcs, load_origin, load_origins,
 )
@@ -35,13 +34,11 @@ from .quests import load_quest, load_quests
 from .validate import validate_content
 
 # The package's face: loaders per file kind, the cross-file validation and
-# the hygiene warnings; `load_content` wraps them all. (The underscored
-# validators are exported for the content-validation tests.)
+# the hygiene warnings; `load_content` wraps them all.
 __all__ = [
     "Content", "content_warnings", "load_adventure", "load_adventures", "load_bestiary",
     "load_campaign", "load_content", "load_faction", "load_factions", "load_npc", "load_npcs",
     "load_origin", "load_origins", "load_quest", "load_quests", "validate_content",
-    "_validate_adventure", "_validate_campaign", "_validate_interaction",
 ]
 
 

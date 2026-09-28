@@ -13,7 +13,7 @@ from engine.loader import load_adventure
 from engine.render import look_text
 from pathlib import Path
 
-from helpers import ADVENTURE, CONTENT, HOOK_FLAG, enter_adventure, new_world, with_char
+from helpers import ADVENTURE, CONTENT, HOOK_FLAG, ch, enter_adventure, new_world, with_char
 
 
 # --- the hook is the gate ----------------------------------------------
@@ -126,14 +126,12 @@ def test_re_rolling_removes_the_ghost_from_the_turn_order():
     """Left in `combat.order`, a reborn character reads as a live combatant: the
     fight announces turns for someone standing in another room and never reaches
     defeat, because `_live_players` keeps seeing the ghost."""
-    from engine.dispatch import handle_message
-    from engine.message import Message
 
     w = new_world()
     for node in ("J1", "J2"):
         with_char(w, node, location="plaza", hit_chance=0, attack=1)
         enter_adventure(w, node)
-    handle_message(w, Message("J1", "channel", "cripta", None, "!atacar goblin"))
+    ch(w, "J1", "cripta", "!atacar goblin")
     order = w.combats["cripta"].order
     assert "J1" in order and "J2" in order
 

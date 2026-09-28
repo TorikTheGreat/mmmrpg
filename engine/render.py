@@ -31,6 +31,12 @@ def status_line(world: WorldState, char: Character, *, place: bool = True) -> st
     return line
 
 
+def is_status_sheet(text: str) -> bool:
+    """Whether a received text is a `status_line` sheet — how the clients
+    and scripts that only see the radio's side recognize one."""
+    return all(marker in text for marker in vocab.STATUS_MARKERS)
+
+
 def loc_name(world: WorldState, location: str) -> str:
     """Human-readable name of a location id (falls back to the id)."""
     loc = world.location(location)

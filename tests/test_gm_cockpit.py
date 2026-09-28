@@ -11,6 +11,7 @@ from engine.message import Message
 from host.session import HostSession
 from transport.sim import SimTransport
 from engine import vocab
+from ui import gm_cockpit
 from ui.gm_cockpit import GmCockpit, gm_actions, status_panel_lines
 
 from helpers import CAMPAIGN, new_world, with_char
@@ -36,7 +37,8 @@ def test_the_gm_forms_offer_this_campaigns_own_examples():
     assert fields["item"] in w.campaign.item_ids()
 
 
-def test_the_cockpit_boots_pumps_and_quits(tmp_path):
+def test_the_cockpit_boots_pumps_and_quits(tmp_path, monkeypatch):
+    monkeypatch.setattr(gm_cockpit, "POLL", 0.02)     # pump fast: the test waits on it
     session = HostSession.boot(CAMPAIGN, transport=SimTransport(),
                                save_path=tmp_path / "s.json")
     session.transport.inject(Message("J1", "dm", None, "DM", "crear Ana"))
@@ -44,7 +46,10 @@ def test_the_cockpit_boots_pumps_and_quits(tmp_path):
 
     async def drive():
         async with app.run_test() as pilot:
-            await asyncio.sleep(1.5)        # one pump cycle
+            for _ in range(200):            # a pump cycle or a few; 4 s at most
+                await asyncio.sleep(0.02)
+                if "J1" in session.world.pending:
+                    break
             await pilot.press("q")
 
     asyncio.run(drive())

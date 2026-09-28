@@ -17,7 +17,6 @@ from engine.loader import Content, load_content
 from engine.state import WorldState
 from engine.saves import JsonSaveFile, restore, snapshot
 from transport.base import Transport
-from transport.meshtastic_transport import MeshtasticTransport
 
 from .channel_plan import channel_map, refresh_labels
 from .live_provisioning import ProvisionState, provision_live_channels
@@ -47,8 +46,7 @@ def load_blocklist(path: Path, previous: set[str], warn=warn_stderr) -> set[str]
     return set(data)
 
 
-def transition_aware_send(transport, replies, world, prev_map, on_send=None,
-                          note=print):
+def transition_aware_send(transport, replies, world, prev_map, on_send=None):
     """Send `replies`, correctly even when the room map just changed underneath.
 
     By the time we get here the engine may have advanced an adventure or ended
@@ -68,7 +66,6 @@ def transition_aware_send(transport, replies, world, prev_map, on_send=None,
         transport.set_channels({**prev_map, **new_map})  # old feedback + new scene-set both land
         _emit(transport, replies, on_send)
         transport.set_channels(new_map)                  # settle: receive routes to the new rooms
-        note(f"-> channels {new_map}")
     else:
         _emit(transport, replies, on_send)
     return new_map
@@ -135,8 +132,7 @@ class HostSession:
         if saved is not None:
             world = restore(saved, bundle)
         else:
-            world = WorldState.new(bundle.campaign, bundle.origins,
-                                   **bundle.world_kwargs(), world_seed=world_seed)
+            world = bundle.new_world(world_seed=world_seed)
         if transport is None:
             if port is None:
                 raise ValueError("boot needs a port (radio) or a transport (sim)")
@@ -152,14 +148,18 @@ class HostSession:
         else:
             warn_stderr(text)
 
+    def log_session_start(self, detail: str) -> None:
+        """Open the telemetry's record of this session: which DM node, plus
+        what the front-end adds (`detail`)."""
+        if self.telemetry:
+            self.telemetry.log("session_start", detail=f"node={self.transport.node} {detail}")
+
     def startup_warnings(self) -> list[str]:
         """What the operator must see before play starts: content hygiene,
         what a restore had to drop, and a DM radio tuned differently from
         `radio.toml`. Every front-end shows the same list."""
-        lora = (self.transport.lora_config()
-                if isinstance(self.transport, MeshtasticTransport) else None)
         return ((self.content.warnings() if self.content else [])
-                + list(self.world.restore_notes) + air_warnings(lora))
+                + list(self.world.restore_notes) + air_warnings(self.transport.lora_config()))
 
     def send(self, replies) -> None:
         """Transmit `replies` (see `transition_aware_send`). When they moved
@@ -167,8 +167,7 @@ class HostSession:
         operator (and telemetry) hear about the new map."""
         prev = self.channels
         self.channels = transition_aware_send(self.transport, replies, self.world,
-                                              self.channels, on_send=self.on_tx,
-                                              note=lambda _: None)   # noted below
+                                              self.channels, on_send=self.on_tx)
         if self.channels != prev:
             refresh_labels(self.world, self.channels)
             self._note(f"channels: {self.channels}")
@@ -189,7 +188,7 @@ class HostSession:
     def pump_once(self, now: float) -> None:
         """One host-loop iteration: link, announcement, blocklist hot-reload,
         messages, ticks, live provisioning."""
-        if not self._ensure_link(now):
+        if self.transport.lost and not self._reconnect(now):
             return                              # nothing to do until the radio is back
         self._maybe_announce(now)
         self._reload_blocklist()
@@ -205,10 +204,6 @@ class HostSession:
         self.transport.close()
 
     # --- the steps of one pump -----------------------------------------
-    def _ensure_link(self, now: float) -> bool:
-        """True when the transport is usable (reconnecting a lost one first)."""
-        return not self.transport.lost or self._reconnect(now)
-
     def _reconnect(self, now: float) -> bool:
         """Reopen a radio the library reported lost. True once linked again.
 

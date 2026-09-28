@@ -4,6 +4,8 @@ environment can tune (MESH_REPLY_DELAY, MESH_DEBUG, MESH_TELEMETRY)."""
 import os
 from pathlib import Path
 
+from transport.telemetry import Telemetry
+
 ROOT = Path(__file__).resolve().parent.parent
 TELEMETRY_PATH = ROOT / "telemetry.csv"   # one CSV row per rx/tx/ack/chapter, for later analysis
 SAVES_DIR = ROOT / "saves"                # one save per campaign id, gitignored
@@ -26,3 +28,9 @@ DEBUG = os.environ.get("MESH_DEBUG") == "1"   # log every message/reply (for pla
 # during the playtest" loses irreplaceable field data, while an unwanted CSV
 # costs a few MB. Opt out (bench noise, disk-poor nodes) with MESH_TELEMETRY=0.
 TELEMETRY_ON = os.environ.get("MESH_TELEMETRY") != "0"
+
+
+def default_telemetry() -> Telemetry | None:
+    """The telemetry a radio session records — the same for every front-end
+    (the host and the cockpit): field sessions are data."""
+    return Telemetry(TELEMETRY_PATH) if TELEMETRY_ON else None

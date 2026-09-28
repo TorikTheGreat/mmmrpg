@@ -45,7 +45,7 @@ sys.path.insert(0, str(ROOT))
 from engine.errors import ContentError                                    # noqa: E402
 from engine.loader import Content, load_content                          # noqa: E402
 from engine.model import ADVENTURE_FREQUENCIES                           # noqa: E402
-from host.channel_plan import player_layout                              # noqa: E402
+from host.channel_plan import adventure_frequency_names, player_layout   # noqa: E402
 from transport.channels import readable_psk                              # noqa: E402
 from transport.provision import provision, tune                          # noqa: E402
 from transport.radio_config import join_url, load_radio_config           # noqa: E402
@@ -65,16 +65,20 @@ LEGACY_NAMES = {"test_comms", "mmm-a", "mmm-b", "mmm-c", "mmm-d"}
 def our_room_names(content: Content) -> set[str]:
     """Every channel name this project could legitimately have put in a slot.
 
-    The adventure slots held per-adventure names before (room names, then
-    `cuervo1`-style frequencies), so those are ours to overwrite — only a
-    name we do not recognise at all is someone else's channel worth refusing.
-    Those legacy names go with LEGACY_NAMES, after the radios are
-    reprovisioned.
+    The current plan's names (world rooms, and every adventure frequency:
+    `host.channel_plan.adventure_frequency_names`, shared with the DM's live
+    provisioning) plus what a PLAYER radio may still hold from before: the
+    adventure slots held per-adventure names (room names, then
+    `cuervo1`-style frequencies), so those are ours to overwrite too — only
+    a name we do not recognise at all is someone else's channel worth
+    refusing. The DM radio never carried those (it mirrors the live plan),
+    so its side doesn't accept them. They go with LEGACY_NAMES, after the
+    radios are reprovisioned.
     """
     campaign = content.campaign
-    names = {name for _, name, _ in player_layout(campaign)} | set(LEGACY_NAMES)
+    names = ({name for _, name, _ in player_layout(campaign)} | set(LEGACY_NAMES)
+             | adventure_frequency_names(campaign, content.adventures.values()))
     for adventure in content.adventures.values():
-        names |= set(adventure.channels)
         names |= set(adventure.locations)     # the pre-2026-09 room-named slots
         stem = adventure.id.rsplit("_", 1)[-1][:10]
         names |= {f"{stem}{i + 1}" for i in range(ADVENTURE_FREQUENCIES)}  # cuervo1…

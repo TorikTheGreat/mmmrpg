@@ -21,7 +21,7 @@ from __future__ import annotations
 from . import combat, names, vocab
 from .model import EQUIPMENT_SLOTS, ShopItem
 from .reply import Reply
-from .state import Character, WorldState
+from .state import Character, CombatState, WorldState
 
 
 def buy(world: WorldState, node: str, char: Character, query: str) -> list[Reply]:
@@ -67,14 +67,15 @@ def use(world: WorldState, node: str, char: Character, query: str,
         return [Reply("dm", node, vocab.USE_NO_EFFECT.format(item=name))]
     if char.hp >= char.max_hp:
         return [Reply("dm", node, vocab.USE_ALREADY_FULL.format(item=name))]
-    if not _may_act(world, node, char):
+    fight = combat.fight_of(world, node, char)
+    if not _may_act(fight, node):
         return [Reply("dm", node, vocab.NOT_YOUR_TURN)]
 
     char.inventory.remove(item_id)
     before = char.hp
     char.hp = min(char.max_hp, char.hp + heal)
     gained = char.hp - before
-    return _acted(world, node, char, now,
+    return _acted(world, fight, node, char, now,
                   private=vocab.USE_HEALED.format(item=name, hp=gained, now=char.hp,
                                                   max=char.max_hp),
                   public=vocab.USE_HEALED_PUBLIC.format(name=char.name, item=name,
@@ -93,7 +94,8 @@ def equip(world: WorldState, node: str, char: Character, query: str,
         return [Reply("dm", node, vocab.EQUIP_NOT_EQUIPMENT.format(item=name))]
     if char.equipped.get(item.slot) == item_id:
         return [Reply("dm", node, vocab.EQUIP_ALREADY.format(item=name))]
-    if not _may_act(world, node, char):
+    fight = combat.fight_of(world, node, char)
+    if not _may_act(fight, node):
         return [Reply("dm", node, vocab.NOT_YOUR_TURN)]
 
     old = world.equipped_item(char, item.slot)
@@ -102,7 +104,7 @@ def equip(world: WorldState, node: str, char: Character, query: str,
     bonus = vocab.EQUIP_BONUS[prop].format(n=item.props.get(prop, 0))
     done = (vocab.EQUIP_DONE.format(item=name, bonus=bonus, old=old.name) if old
             else vocab.EQUIP_DONE_FIRST.format(item=name, bonus=bonus))
-    return _acted(world, node, char, now, private=done,
+    return _acted(world, fight, node, char, now, private=done,
                   public=vocab.EQUIP_PUBLIC.format(name=char.name, item=name))
 
 
@@ -121,17 +123,15 @@ def _carried(world: WorldState, char: Character,
     return item_id, item, item.name if item else item_id
 
 
-def _may_act(world: WorldState, node: str, char: Character) -> bool:
-    """Out of a fight, always; in one, only on your own turn."""
-    fight = combat.fight_of(world, node, char)
+def _may_act(fight: CombatState | None, node: str) -> bool:
+    """Out of a fight (`fight` None), always; in one, only on your own turn."""
     return fight is None or fight.order[fight.current] == node
 
 
-def _acted(world: WorldState, node: str, char: Character, now: float, *,
-           private: str, public: str) -> list[Reply]:
+def _acted(world: WorldState, fight: CombatState | None, node: str, char: Character,
+           now: float, *, private: str, public: str) -> list[Reply]:
     """How an item action is told: out of a fight, privately; in one, the
     room sees it — and the turn passes."""
-    fight = combat.fight_of(world, node, char)
     if fight is None:
         return [Reply("dm", node, private)]
     return [Reply("channel", char.location, public)] + combat.advance(world, fight, now)

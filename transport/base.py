@@ -64,5 +64,10 @@ class Transport(ABC):
         host then answers with `announce` soon). Default: never."""
         return False
 
+    def lora_config(self):
+        """The radio's LoRa settings, for the host to compare against
+        `radio.toml`. Default: None — no radio, nothing to compare."""
+        return None
+
     def close(self) -> None:
         """Release the link. Default: nothing to release."""

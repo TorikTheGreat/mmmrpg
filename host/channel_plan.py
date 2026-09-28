@@ -11,16 +11,16 @@ import base64
 import sys
 from collections.abc import Iterable
 
-from engine.model import ADVENTURE_FREQUENCIES, WORLD_ROOMS, Adventure, Campaign
+from engine.model import Adventure, Campaign
 from engine.state import WorldState
 from transport.channels import (
     ADVENTURE_SLOTS, SETTLEMENT_SLOTS, WORLD_SLOTS, allocate, readable_psk,
     warn_unallocated,
 )
 
-# The game's channel budget and the radio's slot layout must agree, or rooms
-# would silently go unrouted.
-assert len(WORLD_SLOTS) == WORLD_ROOMS and len(ADVENTURE_SLOTS) == ADVENTURE_FREQUENCIES
+# The game's channel budget (engine.model: WORLD_ROOMS, ADVENTURE_FREQUENCIES)
+# and the radio's slot layout must agree, or rooms would silently go unrouted
+# — tests/test_channel_plan.py holds them together.
 
 # One live world per process; the cache avoids re-deriving the slot map (and
 # re-printing its warnings) every second at idle. Keyed by id(world) so a
@@ -97,7 +97,7 @@ def refresh_labels(world: WorldState, channels: dict[str, int]) -> None:
     `WorldState.channel_label`.)
     """
     provisioned = {slot: name
-                   for slot, name, _ in player_layout(world.campaign, _running_adventure(world))}
+                   for slot, name, _ in player_layout(world.campaign, running_adventure(world))}
     provisioned.update({slot: room
                         for room, slot in allocate(list(world.founded),
                                                    SETTLEMENT_SLOTS).items()})
@@ -122,29 +122,41 @@ def settlement_channel_plan(world: WorldState) -> list[tuple[int, str, str]]:
     return plan
 
 
-def adventure_channel_plan(world: WorldState, adventure: Adventure | None = None,
-                           *, running: bool = True) -> list[tuple[int, str, str]]:
-    """(slot, channel-name, psk-base64) for the adventure slots: by default
-    the running adventure's own frequencies if it names them, else the
-    campaign's generic ones — what `setup_channels.py` writes, so also what
-    the DM radio is assumed to hold at boot. `running=False` gives the plan
-    for `adventure` itself (None: the generic frequencies)."""
-    if running:
-        adventure = _running_adventure(world)
-    return [(slot, name, base64.b64encode(key).decode())
-            for slot, name, key in player_layout(world.campaign, adventure)
+def adventure_channel_plan(campaign: Campaign, adventure: Adventure | None
+                           ) -> list[tuple[int, str, bytes]]:
+    """(slot, channel-name, raw key) for the adventure slots: `adventure`'s
+    own frequencies if it names them, else the campaign's generic ones (also
+    for None — what `setup_channels.py` writes, so what the DM radio is
+    assumed to hold at boot). The DM radio follows
+    `running_adventure(world)`."""
+    return [(slot, name, key) for slot, name, key in player_layout(campaign, adventure)
             if slot in ADVENTURE_SLOTS]
 
 
-def _running_adventure(world: WorldState) -> Adventure | None:
+def adventure_frequency_names(campaign: Campaign, adventures: Iterable[Adventure]
+                              ) -> set[str]:
+    """Every name this content can put in the adventure slots: the generic
+    frequencies and each adventure's own. Both provisioning sides treat them
+    as ours to overwrite (see `scripts/setup_channels.py`, which accepts more
+    — a player radio may still hold older names — and
+    `host.live_provisioning`, which adds the settlements)."""
+    names = {name for _, name, _ in adventure_channel_plan(campaign, None)}
+    for adventure in adventures:
+        names |= set(adventure.channels)
+    return names
+
+
+def running_adventure(world: WorldState) -> Adventure | None:
     """The adventure in progress (at most one runs: the frequencies are shared)."""
     inst = next(iter(world.running.values()), None)
     return inst.adventure if inst else None
 
 
 def _map_key(world: WorldState) -> tuple:
-    """What the channel map is a pure function of: the founded settlements
-    and each running adventure's active rooms."""
-    return (tuple(world.founded),
+    """What the channel map is a pure function of: the world's rooms, the
+    founded settlements and each running adventure's active rooms. The
+    world's rooms never change for one world, but the cache is keyed by
+    `id(world)`, and a freed world's id is reused by the next one."""
+    return (tuple(world.campaign.world.locations), tuple(world.founded),
             tuple(sorted((aid, tuple(inst.locations()))
                          for aid, inst in world.running.items())))

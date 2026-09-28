@@ -35,12 +35,12 @@ from engine import gm, vocab                                        # noqa: E402
 from engine.errors import ContentError, SaveError                   # noqa: E402
 from engine.state import WorldState                                 # noqa: E402
 from host.session import HostSession                                # noqa: E402
-from host.settings import SAVES_DIR, TELEMETRY_ON, TELEMETRY_PATH   # noqa: E402
+from host.settings import POLL_SECONDS, SAVES_DIR, default_telemetry  # noqa: E402
 from transport.sim import SimTransport, parse_line                  # noqa: E402
-from transport.telemetry import Telemetry                           # noqa: E402
 from ui.widgets import Prompt                                       # noqa: E402
 
-POLL = 1.0
+# Read at run time (tests speed it up); the host's own poll by default.
+POLL = POLL_SECONDS
 
 
 # --- pure rendering (testable without a terminal) -----------------------
@@ -268,11 +268,9 @@ def main(argv: list[str] | None = None) -> int:
         else:
             # Field sessions are data: the cockpit must record telemetry
             # exactly like `python -m host` does.
-            telemetry = Telemetry(TELEMETRY_PATH) if TELEMETRY_ON else None
-            session = HostSession.boot(campaign_path, port=target, telemetry=telemetry)
-            if telemetry:
-                telemetry.log("session_start",
-                              detail=f"node={session.transport.node} (gm_cockpit)")
+            session = HostSession.boot(campaign_path, port=target,
+                                       telemetry=default_telemetry())
+            session.log_session_start("(gm_cockpit)")
     except (ContentError, SaveError) as e:
         print(f"error: {e}")
         return 1

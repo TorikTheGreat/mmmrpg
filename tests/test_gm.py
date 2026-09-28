@@ -9,9 +9,7 @@ earned one.
 import pytest
 
 from engine import gm
-from engine.dispatch import handle_message
-from helpers import dm, enter_adventure, new_world, with_char
-from engine.message import Message
+from helpers import ch, dm, enter_adventure, new_world, with_char
 
 
 # --- voice --------------------------------------------------------------
@@ -107,7 +105,7 @@ def test_teleport_out_of_a_fight_leaves_no_zombie_combat():
     w = new_world()
     with_char(w, "J1", location="plaza", hit_chance=0)
     enter_adventure(w, "J1")
-    handle_message(w, Message("J1", "channel", "cripta", None, "!atacar goblin"))
+    ch(w, "J1", "cripta", "!atacar goblin")
     assert "cripta" in w.combats
     gm.teleport(w, "J1", "tunel")
     combat = w.combats.get("cripta")
@@ -123,7 +121,7 @@ def test_teleporting_the_current_combatant_hands_the_turn_on():
     enter_adventure(w, "J1")
     with_char(w, "J2", location="plaza", hit_chance=0, initiative=0)
     enter_adventure(w, "J2")
-    handle_message(w, Message("J1", "channel", "cripta", None, "!atacar goblin"))
+    ch(w, "J1", "cripta", "!atacar goblin")
     fight = w.combats["cripta"]
     current = fight.order[fight.current]
     assert current in w.characters                 # a player is up
@@ -171,7 +169,7 @@ def test_expire_turn_skips_the_stalled_player():
     w = new_world()
     with_char(w, "J1", location="plaza", hit_chance=0)
     enter_adventure(w, "J1")
-    handle_message(w, Message("J1", "channel", "cripta", None, "!atacar goblin"))
+    ch(w, "J1", "cripta", "!atacar goblin")
     replies = gm.expire_turn(w, "cripta", now=1.0)
     assert any("pierde el turno" in r.text for r in replies)
     with pytest.raises(gm.GmError, match="no fight"):

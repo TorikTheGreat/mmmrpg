@@ -1,4 +1,5 @@
-"""Opening the DM radio, and checking it is tuned like the players' radios.
+"""Opening the DM radio (and a player's, for the client and the RF scripts),
+and checking the DM's is tuned like the players' radios.
 
 Used by `HostSession` (boot, reconnection) and live provisioning, which
 reopens the radio after writing its slots. Retries are spaced with
@@ -9,10 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from engine.state import WorldState
-from transport.channels import ANNOUNCE_SLOT, SEND_GAP
-from transport.meshtastic_transport import MeshtasticTransport
-from transport.provision import retry_through_reboot
-from transport.radio_config import RADIO_TOML, load_radio_config, lora_differences
+from transport.base import Transport
+from transport.channels import SEND_GAP
 
 from .channel_plan import channel_map
 from .settings import DEBUG
@@ -25,16 +24,27 @@ def warn_stderr(text: str) -> None:
     print(f"WARNING: {text}", file=sys.stderr)
 
 
-def dm_transport(port: str, world: WorldState, telemetry=None) -> MeshtasticTransport:
+def dm_transport(port: str, world: WorldState, telemetry=None) -> Transport:
     """The DM radio on `port`, listening on the world's live channel map.
     Raises whatever the serial library raises when the radio isn't there."""
-    return MeshtasticTransport(port, channel_map(world), announce_slot=ANNOUNCE_SLOT,
-                               send_gap=SEND_GAP, debug=DEBUG, telemetry=telemetry)
+    # Imported here: the simulated front-ends (and tests) import the host
+    # where the Meshtastic library isn't installed.
+    from transport.meshtastic_transport import MeshtasticTransport
+    return MeshtasticTransport(port, channel_map(world), send_gap=SEND_GAP, debug=DEBUG,
+                               telemetry=telemetry)
+
+
+def player_transport(port: str, rooms: dict[str, int]) -> Transport:
+    """A player's radio on `port`, listening on `rooms` (the channel name ->
+    slot map it was provisioned with: `channel_plan.player_rooms`)."""
+    from transport.meshtastic_transport import MeshtasticTransport   # see dm_transport
+    return MeshtasticTransport(port, rooms, send_gap=SEND_GAP)
 
 
 def open_radio(port: str, world: WorldState, telemetry=None, *, attempts: int = 1,
                wait: float = 3.0, warn=warn_stderr):
     """Open the DM radio on the live channel map; None if it won't come up."""
+    from transport.provision import retry_through_reboot   # radio-only (see dm_transport)
     return retry_through_reboot(lambda _: dm_transport(port, world, telemetry),
                                 attempts=attempts, wait=wait, label="open radio", log=warn)
 
@@ -66,16 +76,20 @@ class Backoff:
         self.failures, self.next_try = 0, 0.0
 
 
-def air_warnings(lora, path: Path = RADIO_TOML) -> list[str]:
+def air_warnings(lora, path: Path | None = None) -> list[str]:
     """Compare the DM radio's LoRa settings (`lora`, from
     `MeshtasticTransport.lora_config()`; None without a radio) against
-    `radio.toml`. Read-only.
+    `radio.toml` (or `path`). Read-only.
 
     A DM on another region, preset or frequency slot than the players hears
     none of them, and nothing else would say why. The host only warns: a
     LoRa write reboots the radio (and on fw 2.7.15 once cost the T-Beam its
     node id), so retuning the DM stays a deliberate act — run
     `scripts/setup_channels.py` on it."""
+    # Imported here: radio.toml is validated against the Meshtastic enums,
+    # and the host must import where that library isn't installed.
+    from transport.radio_config import RADIO_TOML, load_radio_config, lora_differences
+    path = path or RADIO_TOML
     try:
         cfg = load_radio_config(path)
     except ValueError as e:

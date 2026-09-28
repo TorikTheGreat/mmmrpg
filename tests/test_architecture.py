@@ -1,4 +1,4 @@
-"""The three layers stay apart: engine · host · transport (DESIGN §8).
+"""The three layers stay apart: engine · host · transport.
 
 The engine is the game and knows nothing of radios; a transport is a mesh
 and knows nothing of the game; the host joins them. That is what makes the

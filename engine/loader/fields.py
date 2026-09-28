@@ -16,7 +16,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from ..errors import ContentError
-from ..model import STATS
+from ..model import STATS, Location, NpcPlacement
 from ..state import valid_effect
 
 
@@ -136,3 +136,34 @@ def _check_channel_name(name, ctx: str) -> None:
         raise ContentError(
             f"{ctx}: channel name '{name}' is over {MAX_CHANNEL_NAME_BYTES} bytes — "
             f"the radio would truncate it and the channel hash would never match")
+
+
+# --- pieces several kinds of file share ----------------------------------
+
+def _locations_from(raw: dict) -> dict[str, Location]:
+    """A `[locations.<id>]` table (the campaign's world, an adventure's rooms)."""
+    return {
+        lid: Location(id=lid, name=l.get("name", lid), description=l.get("description", ""))
+        for lid, l in raw.get("locations", {}).items()
+    }
+
+
+def _placements_from(raw: dict, ctx: str) -> list[NpcPlacement]:
+    """Parse a `[[npcs]]` placement list (who stands where) — the campaign's
+    world and an adventure's chapters place NPCs the same way."""
+    return [
+        NpcPlacement(npc=_require(p, "npc", f"{ctx} [[npcs]]"),
+                     location=_require(p, "location", f"{ctx} [[npcs]]"))
+        for p in raw.get("npcs", [])
+    ]
+
+
+def _noticing(raw: dict, ctx: str, *, allowed: tuple, default: str) -> str:
+    """The `on_noticing` reaction enum (a creature's, an NPC's), validated: a
+    typo here would silently fall back to a default reaction and the designer
+    would never know why their guard doesn't raise the alarm."""
+    value = raw.get("on_noticing", default)
+    if value not in allowed:
+        raise ContentError(f"{ctx}: on_noticing must be one of {'/'.join(allowed)}, "
+                           f"got {value!r}")
+    return value

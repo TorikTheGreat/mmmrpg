@@ -34,18 +34,12 @@ from textual.widgets import (                                       # noqa: E402
 from textual.widgets.option_list import Option                      # noqa: E402
 from textual.worker import get_current_worker                       # noqa: E402
 
-from engine import vocab                                            # noqa: E402
+from engine import render, vocab                                    # noqa: E402
 from ui.links import DM_FEED, Feed, SerialLink, SimHub, radio_rooms  # noqa: E402
 from ui.widgets import Prompt                                       # noqa: E402
 
 POLL = 0.5
 NOTES_DIR = Path(__file__).resolve().parent.parent / "notes"
-
-
-def _looks_like_status(text: str) -> bool:
-    """The character sheet line, recognized from the traffic itself (by words
-    every `estado` sheet carries — the client never peeks at engine state)."""
-    return all(marker in text for marker in vocab.STATUS_MARKERS)
 
 
 class Pane:
@@ -63,7 +57,9 @@ class Pane:
     def deliver(self, feed: Feed) -> None:
         self.feeds.setdefault(feed.where, []).append(
             f"[b]{feed.sender}[/b] {feed.text}")
-        if _looks_like_status(feed.text):
+        # Recognized from the traffic itself: the client never peeks at
+        # engine state.
+        if render.is_status_sheet(feed.text):
             self.status_line = feed.text
         if feed.where != self.selected:
             self.unread[feed.where] = self.unread.get(feed.where, 0) + 1

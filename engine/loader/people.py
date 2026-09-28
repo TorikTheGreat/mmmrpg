@@ -8,8 +8,7 @@ from ..conditions import NO_FACTION
 from ..errors import ContentError
 from ..model import NOTICING_QUIET, NPC_NOTICINGS, Faction, Npc, Origin
 
-from .adventures import _noticing
-from .fields import _coerce_int, _keyed, _load_dir, _read_toml, _require
+from .fields import _coerce_int, _keyed, _load_dir, _noticing, _read_toml, _require
 from .interactions import _interaction_from, _validate_interaction
 
 
@@ -26,35 +25,35 @@ def load_faction(path) -> Faction:
     fa = _require(raw, "faction", ctx)
     fid = _require(fa, "id", f"{ctx} [faction]")
     if fid == NO_FACTION:
-        raise ContentError(f"{ctx}: 'none' is reserved — `faction.none` is the "
-                           f"condition for belonging to NO faction")
+        raise ContentError(f"{ctx}: '{NO_FACTION}' is reserved — `faction.{NO_FACTION}` "
+                           f"is the condition for belonging to NO faction")
     return Faction(id=fid, name=fa.get("name", fid), description=fa.get("description", ""))
 
 
 # --- Origins -----------------------------------------------------------
 
-# What an origin option may not carry, and why: each would validate cleanly
-# and then do nothing (or something impossible) during creation. Checked in
-# this order, first hit reported.
+# What an origin option may not carry (the fields, and why): each would
+# validate cleanly and then do nothing (or something impossible) during
+# creation. Checked in this order, first hit reported.
 ORIGIN_FORBIDDEN = {
     # Creation would silently ignore these (it always births into the
     # world's spawn).
-    "enter/prologue": ("an origin cannot use enter/prologue — "
-                       "creation always ends at the world's spawn"),
+    ("enter", "prologue"): ("an origin cannot use enter/prologue — "
+                            "creation always ends at the world's spawn"),
     # Conditions read a character, and during creation there is none yet —
     # the option would simply never be shown to anyone, silently.
-    "conditions": ("an origin option cannot have conditions — there is no "
-                   "character yet to evaluate them against, so the option could "
-                   "never appear"),
-    "clear_flags": "an origin option cannot clear_flags — a new character has none to clear",
-    "announce": ("an origin option cannot announce — during creation the character "
-                 "stands in no room yet"),
-    "leave_faction": ("an origin option cannot leave a faction — a character being "
-                      "born belongs to none yet"),
-    "rotate_channel": ("an origin option cannot rotate a channel — a character being "
-                       "born holds nobody's trust to revoke"),
-    "found_settlement": ("an origin option cannot found a settlement — the prize "
-                         "belongs to a chain played in the world"),
+    ("conditions",): ("an origin option cannot have conditions — there is no "
+                      "character yet to evaluate them against, so the option could "
+                      "never appear"),
+    ("clear_flags",): "an origin option cannot clear_flags — a new character has none to clear",
+    ("announce",): ("an origin option cannot announce — during creation the character "
+                    "stands in no room yet"),
+    ("leave_faction",): ("an origin option cannot leave a faction — a character being "
+                         "born belongs to none yet"),
+    ("rotate_channel",): ("an origin option cannot rotate a channel — a character being "
+                          "born holds nobody's trust to revoke"),
+    ("found_settlement",): ("an origin option cannot found a settlement — the prize "
+                            "belongs to a chain played in the world"),
 }
 
 
@@ -77,7 +76,7 @@ def load_origin(path) -> Origin:
     for sid, st in graph.steps.items():
         for opt in st.options:
             for fields, reason in ORIGIN_FORBIDDEN.items():
-                if any(getattr(opt, f) for f in fields.split("/")):
+                if any(getattr(opt, f) for f in fields):
                     raise ContentError(f"{ctx} [steps.{sid}]: {reason}")
     return Origin(id=oid, name=og.get("name", oid), intro=og.get("intro", ""), graph=graph,
                   order=_coerce_int(og.get("order", 0), "order", f"{ctx} [origin]"))

@@ -30,14 +30,16 @@ if __name__ == "__main__":        # run on its own: make the repo importable
     sys.path.insert(0, str(ROOT))
 
 import copy
+import functools
+import pickle
 import random
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 
-from engine import reserved_flags, story, vocab
+from engine import conditions, interaction, quests, reserved_flags, story, vocab
 from engine.delivery import PACKET_BUDGET, pack
 from engine.dispatch import handle_message
-from engine.interaction import LEAVE_CHOICE, _graph_of
+from engine.interaction import LEAVE_CHOICE
 from engine.loader import load_content
 from engine.message import Message
 from engine.state import PendingCreation, PendingDialogue, QuestProgress, WorldState, new_character
@@ -48,10 +50,19 @@ MAX_BRANCHES = 4000          # per conversation; hitting it is itself reported
 RICH = 200                   # gold for "can afford anything" profiles
 
 
+@functools.cache
+def _campaign_bytes() -> bytes:
+    """The campaign, loaded ONCE per run and kept pickled: a run starts
+    hundreds of worlds, and parsing the TOML for each was most of its time."""
+    return pickle.dumps(load_content(CAMPAIGN))
+
+
 def new_world(*, with_origins: bool = False) -> WorldState:
-    """A fresh world from the campaign (origins only when asked for)."""
-    c = load_content(CAMPAIGN)
-    return WorldState.new(c.campaign, c.origins if with_origins else {}, **c.world_kwargs())
+    """A fresh world over its own private copy of the campaign (origins only
+    when asked for) — a world may change its content (the explorer's tests
+    plant defects in it) without the next one seeing it."""
+    content = pickle.loads(_campaign_bytes())
+    return content.new_world() if with_origins else content.new_world(origins={})
 
 
 def with_char(world: WorldState, node: str, *, location: str, **stats):
@@ -77,14 +88,12 @@ class Report:
 
 # --- conditions -> profiles ----------------------------------------------------
 
-def _atoms(conditions):
-    """(verb, arg, wanted_truth) for every condition, `not.` unwrapped."""
-    for cond in conditions:
-        want = True
-        while cond.startswith("not."):
-            cond, want = cond[len("not."):], not want
-        verb, _, arg = cond.partition(".")
-        yield verb, arg, want
+def _atoms(conds):
+    """(verb, arg, wanted_truth) for every condition, `not.` unwrapped — read
+    by the engine's own grammar (engine/conditions.py)."""
+    for cond in conds:
+        negated, verb, arg = conditions.split(cond)
+        yield verb, arg, not negated
 
 
 def _positive(option):
@@ -129,29 +138,69 @@ def _profiles(graph, per_step=24):
     return out
 
 
+# How to make each verb of the condition grammar true for a character (each
+# says whether it could) — one entry per `conditions.VERBS`; a test keeps the
+# two in step, so a new verb can't leave its options unexplored.
+
+def _raise_flag(world, char, arg) -> bool:
+    char.flags.add(arg)
+    return True
+
+
+def _raise_world_flag(world, char, arg) -> bool:
+    world.flags.add(arg)
+    return True
+
+
+def _hold(world, char, arg) -> bool:
+    char.inventory.append(arg)
+    return True
+
+
+def _join(world, char, arg) -> bool:
+    char.faction = "" if arg == conditions.NO_FACTION else arg
+    return True
+
+
+def _finish_quest(world, char, arg) -> bool:
+    char.quests[arg] = QuestProgress(objective=0, done=True)
+    return True
+
+
+def _earn_milestones(world, char, arg) -> bool:
+    threshold = conditions.milestone_threshold(arg)
+    if threshold is None:
+        return False                     # malformed: nothing makes it true
+    category, count = threshold
+    for i in range(count):
+        char.flags.add(f"{reserved_flags.MILESTONE}{category}.explorer{i}")
+    return True
+
+
+def _stand_settlement(world, char, arg) -> bool:
+    # A profile only needs the town to stand; the chain that founds it in
+    # play is explored on its own (the founding option).
+    if arg not in world.founded:
+        world.founded.append(arg)
+    return True
+
+
+MAKE_TRUE = {
+    "flag": _raise_flag,
+    "world": _raise_world_flag,
+    "has": _hold,
+    "faction": _join,
+    "quest": _finish_quest,
+    reserved_flags.MILESTONES: _earn_milestones,
+    "settlement": _stand_settlement,
+}
+
+
 def _apply_profile(world, node, char, profile) -> bool:
     """Make the profile's atoms true; False if one can't be made so here."""
     for verb, arg in profile:
-        if verb == "flag":
-            char.flags.add(arg)
-        elif verb == "world":
-            world.flags.add(arg)
-        elif verb == "has":
-            char.inventory.append(arg)
-        elif verb == "faction":
-            char.faction = "" if arg == "none" else arg
-        elif verb == "quest":
-            char.quests[arg] = QuestProgress(objective=0, done=True)
-        elif verb == reserved_flags.MILESTONES:
-            cat, _, n = arg.partition(".")
-            for i in range(int(n or 1)):
-                char.flags.add(f"{reserved_flags.MILESTONE}{cat}.explorer{i}")
-        elif verb == "settlement":
-            # A profile only needs the town to stand; the chain that founds
-            # it in play is explored on its own (the founding option).
-            if arg not in world.founded:
-                world.founded.append(arg)
-        else:
+        make_true = MAKE_TRUE.get(verb)
+        if make_true is None or not make_true(world, char, arg):
             return False
     return True
 
@@ -223,11 +272,10 @@ def _walk(report, label, world, node, *, channel=None, depth=0, seen=None):
     if isinstance(pending, PendingCreation):
         options = _creation_choices(world, pending)
     else:
-        graph = _graph_of(world, pending)
-        if graph is None or pending.step not in graph.steps:
+        step = interaction.current_step(world, pending)
+        if step is None:
             report.issue(label, f"pending on unknown step {pending.step!r}")
             return
-        step = graph.steps[pending.step]
         options = [(n, (label, step.id, i), step.options[i])
                    for n, i in enumerate(pending.shown, start=1)]
         _leave_once(report, label, world, node, channel, step.id)
@@ -409,7 +457,6 @@ def explore_prologues(report):
             hook = [(v, a) for v, a, want in _atoms(adv.entry) if want]
             if not _apply_profile(w, "J1", char, tuple(hook) + tuple(profile)):
                 continue
-            from engine import interaction
             interaction.start_prologue(w, "J1", char, aid)
             _walk(report, label, w, "J1")
 
@@ -458,7 +505,6 @@ def explore_chapter_paths(report):
 def explore_quests(report):
     """Every objective of every quest, completed in order by a holder: the
     advance/complete messages must not crash and must fit the air."""
-    from engine import quests
     world0 = new_world()
     for qid, quest in world0.quests.items():
         w = new_world()

@@ -32,16 +32,18 @@ def validate_content(content: Content) -> None:
     # Walking out of an adventure or a quest leaves the same engine flag,
     # `abandoned.<id>`: sharing an id would make one read as the other (a
     # quest would stop auto-starting because its namesake adventure was left).
-    for shared in sorted(set(adventures) & set(content.quests)):
-        raise ContentError(f"quest '{shared}' and adventure '{shared}' share an id — "
-                           f"`abandoned.{shared}` would mean both; rename one")
+    shared = set(adventures) & set(content.quests)
+    if shared:
+        first = min(shared)
+        raise ContentError(f"quest '{first}' and adventure '{first}' share an id — "
+                           f"`abandoned.{first}` would mean both; rename one")
     _check_adventure_refs(content)
     _check_world_refs(content)
     _check_radio_names(campaign, adventures)
     interactions = _all_interactions(content.npcs, content.origins, adventures)
-    _check_item_refs(interactions, content.quests, campaign)
-    _check_interaction_refs(interactions, content)
+    _check_item_refs(interactions, campaign)
     _check_quest_rewards(content.quests, campaign)
+    _check_interaction_refs(interactions, content)
     _check_settlement_refs(content)
 
 
@@ -82,65 +84,46 @@ def _check_world_refs(content: Content) -> None:
 # --- Radio names -------------------------------------------------------
 
 def _check_radio_names(campaign: Campaign, adventures: dict[str, Adventure]) -> None:
-    """Raise the first radio-name clash that is an error (see
-    `radio_name_clashes`)."""
-    errors, _ = radio_name_clashes(campaign, adventures)
-    if errors:
-        raise ContentError(errors[0])
-
-
-def radio_name_clashes(campaign: Campaign,
-                       adventures: dict[str, Adventure]) -> tuple[list[str], dict[str, str]]:
-    """Every radio name clash, as (errors, warnings by secret channel id).
+    """Raise the first radio name clash that must never happen.
 
     Players configure radios by typing names, and two channels sharing a name
     (with different keys) look identical in the stock app: the wrong key WILL
-    get pasted. What must never clash — an error: keyed channels among
-    themselves (secret channels go by display name, settlements by id, the
-    room convention), and any adventure frequency with anything. A secret
-    channel named like a room is only warned about (hygiene.py), as it always
-    was."""
-    errors: list[str] = []
+    get pasted. What must never clash: keyed channels among themselves
+    (secret channels go by display name, settlements by id, the room
+    convention), and any adventure frequency with anything. A secret channel
+    named like a room is only warned about (hygiene.py)."""
     taken = {loc: "world room" for loc in campaign.world.locations}
     keyed: set[str] = set()
     for sc in campaign.secret_channels.values():
         if sc.name in keyed:
-            errors.append(f"campaign: two secret channels share the name '{sc.name}'")
+            raise ContentError(f"campaign: two secret channels share the name '{sc.name}'")
         keyed.add(sc.name)
     for stid in campaign.settlements:
         if stid in keyed:
-            errors.append(f"campaign: two keyed channels share the name '{stid}'")
+            raise ContentError(f"campaign: two keyed channels share the name '{stid}'")
         keyed.add(stid)
     taken.update({st: "settlement" for st in campaign.settlements})
     taken.update({sc.name: "secret channel" for sc in campaign.secret_channels.values()})
     for i in range(ADVENTURE_FREQUENCIES):
         freq = campaign.frequency(i)
         if freq in taken:
-            errors.append(f"campaign: adventure frequency '{freq}' clashes with "
-                          f"{taken[freq]} '{freq}' — choose another `adventure_channel`")
+            raise ContentError(f"campaign: adventure frequency '{freq}' clashes with "
+                               f"{taken[freq]} '{freq}' — choose another `adventure_channel`")
         taken[freq] = "the campaign's adventure frequency"
     for aid, a in sorted(adventures.items()):
         for freq in a.channels:
             if freq in taken:
-                errors.append(f"adventure '{aid}': frequency '{freq}' clashes with "
-                              f"{taken[freq]} '{freq}'")
+                raise ContentError(f"adventure '{aid}': frequency '{freq}' clashes with "
+                                   f"{taken[freq]} '{freq}'")
             taken[freq] = f"adventure '{aid}'"
-
-    rooms = set(campaign.world.locations).union(*(a.locations for a in adventures.values()))
-    warnings = {scid: (f"[secret_channels.{scid}]: its radio name '{sc.name}' "
-                       f"is also a room's channel name — players configure by "
-                       f"typing names, and two channels named alike invite "
-                       f"pasting the wrong key")
-                for scid, sc in campaign.secret_channels.items() if sc.name in rooms}
-    return errors, warnings
 
 
 # --- What options and rewards name -------------------------------------
 
-def _check_item_refs(interactions: list, quests: dict[str, Quest], campaign: Campaign) -> None:
-    """Every item an option or a quest gives must be one the campaign
-    defines (today: the shop — the only item registry there is), or a save
-    holding the granted item would be refused on restore."""
+def _check_item_refs(interactions: list, campaign: Campaign) -> None:
+    """Every item an option gives must be one the campaign defines (today:
+    the shop — the only item registry there is), or a save holding the
+    granted item would be refused on restore."""
     known_items = campaign.item_ids()
     for what, inter in interactions:
         for sid, st in inter.steps.items():
@@ -150,12 +133,22 @@ def _check_item_refs(interactions: list, quests: dict[str, Quest], campaign: Cam
                         raise ContentError(
                             f"{what} [steps.{sid}]: gives unknown item '{item}' "
                             f"(known: {sorted(known_items)})")
+
+
+def _check_quest_rewards(quests: dict[str, Quest], campaign: Campaign) -> None:
+    """A quest's `[complete]` grants exist: its items, like an option's (see
+    `_check_item_refs`), and the settlement it founds."""
+    known_items = campaign.item_ids()
     for qid, quest in quests.items():
         for item in quest.complete.give_items:
             if item not in known_items:
                 raise ContentError(
                     f"quest '{qid}' [complete]: gives unknown item '{item}' "
                     f"(known: {sorted(known_items)})")
+        target = quest.complete.found_settlement
+        if target and target not in campaign.settlements:
+            raise ContentError(f"quest '{qid}' [complete]: founds unknown settlement "
+                               f"'{target}' (available: {sorted(campaign.settlements)})")
 
 
 def _check_interaction_refs(interactions: list, content: Content) -> None:
@@ -223,16 +216,6 @@ def _validate_endings(what: str, inter: Interaction, adventures: dict[str, Adven
                         f"{what} [steps.{sid}]: enters '{opt.enter}' at '{opt.at}', which "
                         f"is not a room of its start chapter ({sorted(start_rooms)}) — "
                         f"the door would silently fall back to the first room")
-
-
-def _check_quest_rewards(quests: dict[str, Quest], campaign: Campaign) -> None:
-    """A quest's `[complete]` founding names a declared settlement (its items
-    are checked with every other grant, `_check_item_refs`)."""
-    for qid, quest in quests.items():
-        target = quest.complete.found_settlement
-        if target and target not in campaign.settlements:
-            raise ContentError(f"quest '{qid}' [complete]: founds unknown settlement "
-                               f"'{target}' (available: {sorted(campaign.settlements)})")
 
 
 def _check_settlement_refs(content: Content) -> None:

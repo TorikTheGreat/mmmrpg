@@ -10,8 +10,7 @@ from host.session import HostSession, transition_aware_send
 from engine.message import Message
 from transport.sim import SimTransport
 
-from helpers import CAMPAIGN, party_in_bodega
-from engine.dispatch import handle_message
+from helpers import CAMPAIGN, ch, party_in_bodega
 from engine.model import NpcPlacement
 from engine.reply import Reply
 
@@ -287,7 +286,7 @@ def test_the_host_announces_a_silent_speaker(tmp_path):
     w = s.world
     inst = party_in_bodega(w)
     inst.chapter().npcs.append(NpcPlacement(npc="borin", location="guarida"))
-    handle_message(w, Message("J1", "channel", "guarida", None, "!hablar borin"), 0.0)
+    ch(w, "J1", "guarida", "!hablar borin", 0.0)
     s.transport.outbox.clear()
     s.pump_once(now=w.campaign.turn_limit + 1)
     assert any("se queda callado" in m.text for m in s.transport.outbox)

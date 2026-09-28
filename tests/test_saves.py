@@ -12,7 +12,7 @@ from engine.dispatch import handle_message
 from engine.errors import SaveError
 from engine.model import Chapter, Location
 from engine.saves import JsonSaveFile, SAVE_FORMAT, restore, snapshot
-from helpers import content_of, enter_adventure, new_world, with_char
+from helpers import ch, content_of, dm, enter_adventure, new_world, with_char
 from engine.message import Message
 
 
@@ -26,27 +26,27 @@ def _mid_game_world():
 
     with_char(w, "J1", name="Ann", location="plaza", hit_chance=0, attack=1)
     enter_adventure(w, "J1")
-    handle_message(w, Message("J1", "channel", "cripta", None, "!atacar goblin"), 0.0)
+    ch(w, "J1", "cripta", "!atacar goblin", 0.0)
     w.running["cripta_del_goblin"].flags.add("marca_de_prueba")
 
     bob = with_char(w, "J2", name="Bob", location="tienda")
     bob.gold = 50
-    handle_message(w, Message("J2", "dm", None, "DM", "comprar espada_corta"))
+    dm(w, "J2", "comprar espada_corta")
 
-    handle_message(w, Message("J3", "dm", None, "DM", "crear Zed"))
-    handle_message(w, Message("J3", "dm", None, "DM", "1"))     # an origin chosen, mid-walk
+    dm(w, "J3", "crear Zed")
+    dm(w, "J3", "1")     # an origin chosen, mid-walk
 
     with_char(w, "J4", name="Eva", location="taberna")
-    handle_message(w, Message("J4", "dm", None, "DM", "hablar tabernero"))
-    handle_message(w, Message("J4", "dm", None, "DM", "1"))     # buy a round: rolls, ends
-    handle_message(w, Message("J4", "dm", None, "DM", "hablar tabernero"))   # talk again, mid-flow
+    dm(w, "J4", "hablar tabernero")
+    dm(w, "J4", "1")     # buy a round: rolls, ends
+    dm(w, "J4", "hablar tabernero")   # talk again, mid-flow
     w.characters["J2"].faction = "milicia"                      # an affiliated character
     w.raid_counter = 3                                          # a spent raid stream
 
     with_char(w, "J5", name="Nix", location="taberna")          # a crow with the nest's key
-    handle_message(w, Message("J5", "dm", None, "DM", "hablar encapuchado"))
-    handle_message(w, Message("J5", "dm", None, "DM", "1"))     # hear the offer
-    handle_message(w, Message("J5", "dm", None, "DM", "1"))     # take the mark -> key minted
+    dm(w, "J5", "hablar encapuchado")
+    dm(w, "J5", "1")     # hear the offer
+    dm(w, "J5", "1")     # take the mark -> key minted
 
     from engine import settlements
     from engine.state import QuestProgress
@@ -117,9 +117,9 @@ def test_creation_resumes_after_restore():
     w = _mid_game_world()
     w2 = _roundtrip(w)
     while "J3" in w2.pending:                   # finish the walk: choices, then description
-        handle_message(w2, Message("J3", "dm", None, "DM", "1"))
+        dm(w2, "J3", "1")
     assert w2.characters["J3"].name == "Zed"
-    assert w2.characters["J3"].location == w2.spawn
+    assert w2.characters["J3"].location == w2.spawn_room
 
 
 # --- rearming turns after a restart ------------------------------------
@@ -263,7 +263,7 @@ def test_a_conversation_with_a_removed_npc_is_closed_not_fatal():
     let go with a note — it must not keep the whole game from booting."""
     w = new_world()
     with_char(w, "J1", location="taberna")
-    handle_message(w, Message("J1", "dm", None, "DM", "hablar tabernero"))
+    dm(w, "J1", "hablar tabernero")
     data = snapshot(w)
     w2 = restore(data, content_of(w, npcs={}))   # npc gone
     assert "J1" not in w2.pending and "J1" in w2.characters

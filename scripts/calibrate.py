@@ -47,14 +47,14 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from rf_bench import DM_PORT, PLAYER_PORTS, close_all, make_log   # noqa: E402
-from engine import dispatch, vocab                                # noqa: E402
-from engine.loader import load_content                            # noqa: E402
+from engine import dispatch, render, vocab                        # noqa: E402
+from engine.loader import Content, load_content                   # noqa: E402
 from engine.state import WorldState, new_character                # noqa: E402
 from transport.calibration import (                               # noqa: E402
     PLAYABLE_P90_S, GapTrial, LatencyMatcher, Rung, ceiling, percentile,
     proximity_advice, recommend_gap,
 )
-from transport.channels import ANNOUNCE_SLOT, SEND_GAP               # noqa: E402
+from transport.channels import SEND_GAP                              # noqa: E402
 from transport.meshtastic_transport import MeshtasticTransport    # noqa: E402
 from transport.telemetry import Telemetry                         # noqa: E402
 
@@ -77,15 +77,14 @@ def _rows(path: Path, event: str) -> list[dict]:
         return [r for r in csv.DictReader(f) if r["event"] == event]
 
 
-def _dm_world(pnodes: list[str]) -> WorldState:
+def _dm_world(c: Content, pnodes: list[str]) -> WorldState:
     """A minimal live world whose only job is answering the status command: one
     pre-made character per synthetic player radio (no RF creation flow —
     this measures the pipe, not the game)."""
-    c = load_content(ROOT / "content" / "campaign.toml")
-    world = WorldState.new(c.campaign, c.origins, **c.world_kwargs(), world_seed=0)
+    world = c.new_world(world_seed=0)
     for i, node in enumerate(pnodes):
         char = new_character(f"Sonda{i}", c.campaign.character_start, seed=i)
-        char.location = world.spawn
+        char.location = world.spawn_room
         world.characters[node] = char
     return world
 
@@ -96,12 +95,10 @@ def run_probe(args) -> int:
     tele, path = _telemetry("probe")
     dm = player = None
     try:
-        dm = MeshtasticTransport(args.dm_port, {}, announce_slot=ANNOUNCE_SLOT,
-                                 send_gap=SEND_GAP, telemetry=tele)
+        dm = MeshtasticTransport(args.dm_port, {}, send_gap=SEND_GAP, telemetry=tele)
         # dm_tries=1: a retried probe would land as a duplicate rx and mask
         # real first-attempt loss — the very thing this phase reports.
-        player = MeshtasticTransport(args.player_ports[0], {}, announce_slot=ANNOUNCE_SLOT,
-                                     send_gap=SEND_GAP, dm_tries=1)
+        player = MeshtasticTransport(args.player_ports[0], {}, send_gap=SEND_GAP, dm_tries=1)
         log(f"probe: {args.count} DMs {player.node} -> {dm.node}, RSSI read at the DM")
         pnode = player.node
 
@@ -153,10 +150,8 @@ def run_gap(args) -> int:
         try:
             # dm_tries=1: the sweep wants the FIRST attempt's truth, not the
             # retry machinery papering over it.
-            dm = MeshtasticTransport(args.dm_port, {}, announce_slot=ANNOUNCE_SLOT,
-                                     send_gap=gap, telemetry=tele, dm_tries=1)
-            player = MeshtasticTransport(args.player_ports[0], {}, announce_slot=ANNOUNCE_SLOT,
-                                         send_gap=0.0)
+            dm = MeshtasticTransport(args.dm_port, {}, send_gap=gap, telemetry=tele, dm_tries=1)
+            player = MeshtasticTransport(args.player_ports[0], {}, send_gap=0.0)
             log(f"gap {gap:g}s: {args.per_gap} DMs {dm.node} -> {player.node}")
             for i in range(args.per_gap):
                 dm.send_dm(player.node, f"gap {gap:g} #{i}")   # throttled by send_gap
@@ -192,22 +187,21 @@ class PlayerRig:
     command, drains replies, and keeps its own FIFO latency matcher (replies
     can't cross radios, so matching within each rig stays honest)."""
 
-    def __init__(self, port: str) -> None:
-        self.transport = MeshtasticTransport(port, {}, announce_slot=ANNOUNCE_SLOT,
-                                             send_gap=0.0)
+    def __init__(self, port: str, status_command: str) -> None:
+        self.transport = MeshtasticTransport(port, {}, send_gap=0.0)
         self.node = self.transport.node
+        self.status_command = status_command
         self.matcher = LatencyMatcher()
 
     def command(self, dm_node: str) -> None:
         self.matcher.sent(time.monotonic())
-        status_command = vocab.COMMAND_HELP["status"][0]   # in the campaign's language
-        self.transport.send_dm(dm_node, status_command)
+        self.transport.send_dm(dm_node, self.status_command)
 
     def drain(self) -> None:
         # Only status replies count: FIFO matching corrupts if a stray text
         # pops a pending command.
         for m in self.transport.receive():
-            if all(marker in m.text for marker in vocab.STATUS_MARKERS):
+            if render.is_status_sheet(m.text):
                 self.matcher.received(time.monotonic())
 
 
@@ -271,13 +265,16 @@ def run_ceiling(args) -> int:
     stop = threading.Event()
     rungs: list[Rung] = []
     try:
+        # Loaded first: it puts the campaign's language in force, and the
+        # rigs type the status command in it.
+        content = load_content(ROOT / "content" / "campaign.toml")
+        status_command = vocab.COMMAND_HELP["status"][0]
         for p in args.player_ports:
-            rigs.append(PlayerRig(p))
+            rigs.append(PlayerRig(p, status_command))
         # dm_tries=1: an app-level retry would deliver a duplicate reply and
         # corrupt the FIFO matcher (a lost reply must count as unanswered).
-        dm = MeshtasticTransport(args.dm_port, {}, announce_slot=ANNOUNCE_SLOT,
-                                 send_gap=args.send_gap, dm_tries=1)
-        world = _dm_world([r.node for r in rigs])
+        dm = MeshtasticTransport(args.dm_port, {}, send_gap=args.send_gap, dm_tries=1)
+        world = _dm_world(content, [r.node for r in rigs])
         host = threading.Thread(target=_dm_host_loop, args=(dm, world, stop),
                                 daemon=True, name="dm-host")
         host.start()

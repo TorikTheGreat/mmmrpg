@@ -11,6 +11,7 @@ Also transport.provision's own retry loop.
 import pytest
 
 import host.live_provisioning as host
+import transport.provision
 from engine import settlements
 from host.live_provisioning import ProvisionState, provision_live_channels
 from engine.state import QuestProgress
@@ -48,7 +49,8 @@ def _fake(monkeypatch, *, writes=True, reopen=True, raises=False):
         if raises:
             raise OSError("serial gone")
         return writes
-    monkeypatch.setattr(host, "provision", provision)
+    # Patched at its source: the host imports it only when it writes.
+    monkeypatch.setattr(transport.provision, "provision", provision)
     fresh = _Radio()
 
     def open_radio(port, world, telemetry=None, **kw):

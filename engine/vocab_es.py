@@ -5,9 +5,6 @@ campaign's language in force and every module reads its words through it.
 The engine's logic stays English — canonical verb ids, flags, messages to
 the operator — so translating the game is writing a sibling
 `vocab_<lang>.py`, never touching an engine module.
-
-Names starting with `_` are helpers of this file, not vocabulary (vocab.use
-copies only the public ones).
 """
 
 # Typed keyword -> canonical verb id (see engine/commands.py). Several

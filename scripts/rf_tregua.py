@@ -25,7 +25,7 @@ PATROL_GAP = 30                  # s of host loop between passes: the news must 
 
 
 def plan(bench: Bench) -> None:
-    world, char, inbox = bench.world, bench.char, bench.inbox
+    world, char, dm_texts = bench.world, bench.char, bench.dm_texts
     pick, wait, log = bench.pick, bench.wait, bench.log
     talk, goto, leave = bench.talk, bench.goto, bench.leave
     a, b, c = nodes = bench.nodes
@@ -41,7 +41,7 @@ def plan(bench: Bench) -> None:
     pick(b, "Escucharlo", lambda: world.pending[b].step == "oferta")
     pick(b, "Aceptar la marca", lambda: char(b).faction == "cuervos")
     leave(b)
-    wait("Bruno got the nest's key by DM", lambda: any("nido" in t for t in inbox[b]), None,
+    wait("Bruno got the nest's key by DM", lambda: any("nido" in t for t in dm_texts[b]), None,
          timeout=120)
 
     # 3. Fermín tells both sides.

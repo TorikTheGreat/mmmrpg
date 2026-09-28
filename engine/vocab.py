@@ -16,27 +16,19 @@ from __future__ import annotations
 
 import importlib
 
-LANGUAGES = ("es",)
-DEFAULT_LANGUAGE = "es"
+from .model import DEFAULT_LANGUAGE
 
-_in_force = ""
+LANGUAGES = ("es",)
 
 
 def use(language: str) -> None:
     """Switch every player-facing word to `language` (e.g. "es")."""
-    global _in_force
     if language not in LANGUAGES:
         raise ValueError(f"no vocabulary for language {language!r} "
                          f"(available: {', '.join(LANGUAGES)})")
     words = importlib.import_module(f"{__package__}.vocab_{language}")
     globals().update({name: value for name, value in vars(words).items()
                       if not name.startswith("_")})
-    _in_force = language
-
-
-def in_force() -> str:
-    """The language currently in use."""
-    return _in_force
 
 
 use(DEFAULT_LANGUAGE)

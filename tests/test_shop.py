@@ -1,8 +1,6 @@
 """The buy flow: presence required, stock and gold enforced, errors readable."""
 
-from engine.dispatch import handle_message
 from helpers import dm, new_world, texts, with_char
-from engine.message import Message
 
 
 def _world_at_shop(node="J1", gold=100):
@@ -11,7 +9,7 @@ def _world_at_shop(node="J1", gold=100):
 
 
 def _buy(w, node, item):
-    return handle_message(w, Message(node, "dm", None, "DM", f"comprar {item}"))
+    return dm(w, node, f"comprar {item}")
 
 
 def test_buy_adds_item_and_deducts_gold_and_stock():
@@ -53,7 +51,7 @@ def test_buy_requires_being_at_the_shop():
 
 def test_look_shows_the_wares():
     w, _ = _world_at_shop()
-    replies = handle_message(w, Message("J1", "dm", None, "DM", "mirar"))
+    replies = dm(w, "J1", "mirar")
     text = replies[0].text
     assert "Espada corta" in text and "espada_corta" in text and "[x1]" in text
 
@@ -61,7 +59,7 @@ def test_look_shows_the_wares():
 def test_inventory_shows_the_name_and_the_id_to_type():
     w, _ = _world_at_shop(gold=20)
     _buy(w, "J1", "espada_corta")
-    replies = handle_message(w, Message("J1", "dm", None, "DM", "inventario"))
+    replies = dm(w, "J1", "inventario")
     assert "Espada corta (espada_corta)" in replies[0].text
 
 

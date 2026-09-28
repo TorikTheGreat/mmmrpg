@@ -14,10 +14,9 @@ from ..model import (
     Encounter, Monster,
 )
 
-from .campaign import _locations_from, _placements_from
 from .fields import (
-    _check_channel_name, _coerce_int, _keyed, _load_dir, _reachable, _read_toml, _require,
-    _require_int, _str_list,
+    _check_channel_name, _coerce_int, _keyed, _load_dir, _locations_from, _noticing,
+    _placements_from, _reachable, _read_toml, _require, _require_int, _str_list,
 )
 from .interactions import (
     ABANDON_FIELDS, _grant_block_from, _interaction_from, _validate_interaction,
@@ -56,17 +55,6 @@ def _monsters_from(raw: dict, ctx: str) -> dict[str, Monster]:
             description=m.get("description", ""),
         )
     return out
-
-
-def _noticing(raw: dict, ctx: str, *, allowed: tuple, default: str) -> str:
-    """The `on_noticing` reaction enum, validated: a typo here would silently
-    fall back to a default reaction and the designer would never know why
-    their guard doesn't raise the alarm."""
-    value = raw.get("on_noticing", default)
-    if value not in allowed:
-        raise ContentError(f"{ctx}: on_noticing must be one of {'/'.join(allowed)}, "
-                           f"got {value!r}")
-    return value
 
 
 # --- Adventures: the close-ended, instanced stories --------------------

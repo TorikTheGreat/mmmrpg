@@ -8,9 +8,7 @@ in something other than a battle.
 """
 
 from engine import story
-from engine.dispatch import handle_message
-from helpers import enter_adventure, new_world, with_char
-from engine.message import Message
+from helpers import attack, enter_adventure, new_world, with_char
 from engine.model import Edge
 
 
@@ -18,10 +16,6 @@ def _in_crypt(node="J1", *, home="plaza", hit_chance=100, attack=5):
     w = new_world()
     with_char(w, node, location=home, hit_chance=hit_chance, attack=attack)
     return w, enter_adventure(w, node)
-
-
-def _attack(w, node="J1"):
-    return handle_message(w, Message(node, "channel", "cripta", None, "!atacar goblin"))
 
 
 # --- conditions --------------------------------------------------------
@@ -51,8 +45,8 @@ def test_unknown_condition_never_fires():
 
 def test_a_creatures_death_raises_the_declared_flag_and_ends_it():
     w, inst = _in_crypt()
-    _attack(w)                                # 10 -> 5
-    _attack(w)                                # 5 -> 0: dies
+    attack(w, "J1", "cripta", "goblin")                                # 10 -> 5
+    attack(w, "J1", "cripta", "goblin")                                # 5 -> 0: dies
     assert "goblin_muerto" in inst.flags      # on_death, exactly as the encounter declared
     assert not w.running
 

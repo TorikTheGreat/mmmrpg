@@ -18,7 +18,7 @@ Two design rules bind these:
 
 from __future__ import annotations
 
-from . import combat, dispatch, interaction, raids, render
+from . import combat, dispatch, interaction, movement, raids, render
 from .errors import GmError
 from .reply import Reply
 from .state import Character, WorldState, full_heal
@@ -137,9 +137,7 @@ def teleport(world: WorldState, node: str, dest: str, now: float = 0.0) -> list[
     char.location = dest
     char.drop_stealth()
     replies += interaction.cancel_if_left(world, node, char)
-    replies += combat.join_if_fighting(world, node, char)
-    replies.append(Reply("dm", node, render.look_text(world, node, char)))
-    return replies + dispatch.aftermath(world)
+    return replies + movement.settle_in(world, node, char) + dispatch.aftermath(world)
 
 
 # --- time ---------------------------------------------------------------

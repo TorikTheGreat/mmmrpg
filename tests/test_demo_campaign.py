@@ -13,7 +13,7 @@ import json
 
 from engine.render import look_text
 from engine.saves import restore, snapshot
-from helpers import ch, content_of, dm, new_world, texts, with_char
+from helpers import ch, content_of, dm, new_world, pick, texts, with_char
 
 
 def _kill(w, nodes, channel, target, deadline=200):
@@ -38,7 +38,7 @@ def test_the_demo_campaign_end_to_end():
         dm(w, "J1", "1")
     dm(w, "J1", "Vino a saldar una deuda que no es suya.")
     ana = w.characters["J1"]
-    assert ana.location == w.spawn
+    assert ana.location == w.spawn_room
     with_char(w, "J2", name="Bruno", location="plaza")
     bruno = w.characters["J2"]
     ana.attack = bruno.attack = 6           # a party that can actually win
@@ -120,11 +120,11 @@ def test_the_demo_campaign_end_to_end():
 
     # --- factions: the town splits, and the world treats them apart ---
     dm(w, "J1", "hablar borin")                          # Ana joins the militia
-    _answer(w, "J1", "borin", "mostrador", "¿Y la Milicia?")
-    _answer(w, "J1", "borin", "milicia", "Unirse")
+    pick(w, "J1", "¿Y la Milicia?", step="mostrador")
+    pick(w, "J1", "Unirse", step="milicia")
     dm(w, "J2", "hablar encapuchado")                    # Bruno takes the mark
-    _answer(w, "J2", "encapuchado", "sombra", "Escuchar")
-    _answer(w, "J2", "encapuchado", "oferta", "Aceptar la marca")
+    pick(w, "J2", "Escuchar", step="sombra")
+    pick(w, "J2", "Aceptar la marca", step="oferta")
     assert ana.faction == "milicia" and bruno.faction == "cuervos"
     # ...and the mark brings the nest's key: a real secret, held only by crows
     assert "J2" in w.secrets["el_nido"].holders
@@ -144,11 +144,11 @@ def test_the_demo_campaign_end_to_end():
     ana.gold = 60
     dm(w, "J1", "ir tienda")
     dm(w, "J1", "hablar borin")
-    _answer(w, "J1", "borin", "mostrador", "Hablar de El Faro")
-    _answer(w, "J1", "borin", "faro", "Tomar la empresa")
+    pick(w, "J1", "Hablar de El Faro", step="mostrador")
+    pick(w, "J1", "Tomar la empresa", step="faro")
     dm(w, "J1", "hablar borin")
-    _answer(w, "J1", "borin", "mostrador", "Hablar de El Faro")
-    replies = _answer(w, "J1", "borin", "faro", "Aportar materiales")
+    pick(w, "J1", "Hablar de El Faro", step="mostrador")
+    replies = pick(w, "J1", "Aportar materiales", step="faro")
     assert "el_faro" in w.founded                         # the world grew
     assert "J1" in w.secrets["el_faro"].holders           # the militia holds the key
     assert "J2" not in w.secrets["el_faro"].holders       # the crow does not
@@ -182,21 +182,14 @@ def test_the_tutorial_walks_a_newcomer_through_the_core_loop():
     assert char.quests["primeros_pasos"].objective == 2   # has.pocion advanced it
     dm(w, "J1", "ir plaza")
     dm(w, "J1", "hablar pregonera")
-    replies = _answer(w, "J1", "pregonera", "saludo", "Ya compré")
+    replies = pick(w, "J1", "Ya compré", step="saludo")
     assert char.quests["primeros_pasos"].done
     assert "rep.vecino" in char.flags
     # ...and the mark buys something: the vecino-only option now shows.
     dm(w, "J1", "9")                                # still in her lessons: leave first
     dm(w, "J1", "hablar pregonera")
-    replies = _answer(w, "J1", "pregonera", "saludo", "¿Algo para un vecino?")
+    replies = pick(w, "J1", "¿Algo para un vecino?", step="saludo")
     assert any("encapuchado" in r.text for r in replies)
-
-
-def _answer(w, node, npc, step_id, prefix):
-    """Answer a pending dialogue with the option whose text starts with `prefix`."""
-    step = w.npcs[npc].dialogue.steps[step_id]
-    target = next(i for i, o in enumerate(step.options) if o.text.startswith(prefix))
-    return dm(w, node, str(w.pending[node].shown.index(target) + 1))
 
 
 def test_defeat_also_marks_the_world():

@@ -1,0 +1,167 @@
+# Backlog: lo que necesita a Marco
+
+Todo lo que quedó esperando una decisión tuya, en un solo lugar (armado la
+noche del 2026-09-27). Cada punto trae la recomendación de Claude cuando la
+hay. Al decidir algo, se registra en DESIGN.md y se borra de aquí.
+
+---
+
+## 1. Decisiones de diseño del juego
+
+### Mecánicas
+- **Objetos como mecánica general** (acordado, a diseñar juntos con cuidado):
+  registro `[items]` de campaña; tiendas (una o varias) que solo venden;
+  `take_items` con solvencia (el trueque: agua por cocos); usar un objeto, el
+  botín y los robos con el vocabulario de efectos de las opciones; tipos de
+  equipo declarados por la campaña (hoy solo `arma`).
+- **Fundar antes de tiempo.** Hoy `found_when` se evalúa al fundar: si la
+  cadena no está completa, el jugador oye «Todavía no es tiempo…», pero el
+  costo de la opción (oro, flags) ya se cobró. Recomendación: que una opción
+  con `found_settlement` se OCULTE mientras la cadena no esté completa
+  (como una condición más), así el aviso nunca hace falta.
+- **Tirada de parlamento con ATQ**: usa el ATQ base, sin el arma equipada,
+  mientras `estado` muestra el ATQ con arma. ¿Con o sin arma?
+- **Recompensas de misiones grupales**: cobran todos los que tienen la
+  misión, aporten o no. Visto por radio: en el pan, Cai no puso nada y
+  terminó con más oro (21) que Ana y Bruno (16). Idea: crédito por aporte
+  personal.
+- **Poción de la puerta** (orden de efectos): una opción que da algo y
+  además entra a una aventura aplica sus flags antes de comprobar la puerta;
+  si la entrada se niega, la recompensa de «una sola vez» se quema. Afecta a
+  la cripta y al molino. Arreglarlo cambia el motor y una prueba.
+- **Leer flags de la aventura desde diálogos**: un NPC dentro de una aventura
+  no puede reaccionar al progreso de la instancia (Ruperta/Nando, Jacinta,
+  lo que ve el espía Pascual). Idea: verbo `aventura.<flag>`.
+- **Condiciones «o»** y **«misión en curso»**: hoy se simulan con flags
+  puente (`tregua_resuelta`, `sabe_del_pan`). ¿Extender el lenguaje?
+- **Plazos**: no hay temporizadores (una tregua de «una semana»).
+- **Acción simultánea**: la coordinación en dos salas son dos flags; un
+  jugador solo siempre la resuelve.
+- **`check` en diálogos de NPC**, no solo en parlamentos.
+- **Tope de 8 opciones**: cuenta también opciones que nunca se ven juntas
+  (condiciones excluyentes). Idea: descontar pares `x`/`not.x` al medir.
+- **Evennia** (pregunta de Marco, 2026-09-27): ¿usar ese motor MUD en vez
+  del propio? Respuesta de Claude: no para este proyecto — Evennia supone
+  conexiones en tiempo real (telnet/web) y textos largos; aquí el medio (180
+  bytes, segundos, 7 canales = salas, canal vs DM) ES la mecánica y habría que
+  construirlo igual; su contenido se escribe en Python y la tesis es TOML sin
+  código; pesa (Django + Twisted + base de datos) frente a un nodo solar con
+  solo la biblioteca estándar; y no apunta a campañas reproducibles por
+  semilla. Tomar ideas (documentación, EvMenu), no el código. ¿Registrarlo en
+  DESIGN.md como alternativa evaluada y descartada?
+- **Reglas de la casa** (7 estadísticas, daño plano, base 50): se quedan hasta
+  que una campaña pida otra cosa (decidido).
+
+### Contenido del demo
+- **El robo de Borin** lo reclaman dos aventuras (Roque: la cripta; Borin:
+  los Cuervos).
+- **El Faro**: el camino de un solo jugador (30 oro) sigue abierto junto al
+  grupal; si la fundación debe exigir varios milicianos, hay que cambiar
+  tres pruebas. Tampoco se pudieron ocultar «Tomar la empresa» / «Aportar
+  materiales» tras fundar (una prueba recorre la cadena dos veces).
+- **Dos anuncios de capítulo del molino no entran en un paquete**: al medir
+  la línea real «Ahora se juega en: …», `la_muela` da 189 bytes y `el_sotano`
+  198 (el límite es 180); la estimación del loader decía 166 y 163, así que no
+  avisaba. Por radio llegarían partidos en dos. Acortar esos `announce`, y
+  decidir si el loader debe medir la línea real (sumaría esos dos avisos).
+- **Venganza del traicionado** (idea): `rotate_channel el_nido` para dejar
+  fuera a un Cuervo traidor.
+- **«Capaz te lo cobran»** en la guía del jugador: «capaz» es rioplatense;
+  «quizás» sería más neutro.
+- **README**: todavía dice «Alpha, phase 1» en el estado del proyecto.
+
+---
+
+## 2. Decisiones técnicas propuestas (de la revisión /simplify)
+
+Implementación, pero cambios grandes o con algo de comportamiento; mejor
+que los veas antes:
+
+- **Un sistema de logs único** (`logging` de Python, un logger por paquete;
+  cada front-end instala su salida). Hoy los avisos salen por cinco caminos y
+  la cabina del GM todavía se pierde algunos (intentos de reaprovisionar,
+  «sala sin canal»). Recomendado.
+- **El idioma como parte del mundo**, no como estado global que fija el
+  loader al leer una campaña. Hoy funciona porque hay un solo idioma y una
+  campaña por proceso. Recomendado antes de la segunda traducción.
+- **Terminar de unificar los otorgamientos**: `grants.py` aplica flags,
+  objetos y efectos, pero las consecuencias que siguen (llaves, fundaciones,
+  deudas, misiones) se repiten en 3–4 lugares. Recomendado.
+- **`host.play` sobre la sesión real** (`HostSession`): hoy el simulador de
+  terminal tiene su propio bucle y muestra los mensajes sin empaquetar
+  (distinto de lo que va por el aire). Cambia lo que imprime el simulador.
+- **Reloj virtual en `--sim`**: el modo simulado acelera las esperas del
+  arnés pero no el reloj del juego (turnos, patrullas, escenas).
+- **Reabrir la radio tras reaprovisionar** con la misma reconexión del host
+  (quita ~20 líneas); cambia el ritmo de reintentos (5 s duplicando, en vez
+  de 5 intentos cada 3 s).
+- **Validar listas de tablas** (`[[monsters]]`, `[[paths]]`…) con el mismo
+  lector estricto: hoy un valor mal escrito puede leerse sin error.
+- **Aviso de `quest.<id>` desconocido** en la higiene del loader (no
+  decidido: los verbos desconocidos son silencio a propósito, pero una
+  misión mal escrita es casi siempre un error).
+
+---
+
+- **Publicar en PyPI** (idea de Marco, 2026-09-27: «como Evennia»). Falta:
+  (1) un espacio de nombres propio (`mmmrpg.engine`, `mmmrpg.host`…; hoy
+  `engine`/`host`/`transport`/`ui` chocarían con otros paquetes) — mecánico
+  pero toca todos los imports: conviene pronto; (2) comandos instalables
+  (`mmmrpg-host`, `mmmrpg-play`, `mmmrpg-check`, `mmmrpg-radio`,
+  `mmmrpg-explore`); (3) un andamiaje `mmmrpg new <campaña>`; (4) versionar
+  el formato del TOML con aviso y migración, como `SAVE_FORMAT`; (5) versión,
+  changelog, CI, nombre libre en PyPI. Recomendación: (1) pronto, (2)–(5)
+  después de la campaña alpha, con el formato estable.
+
+## 3. Radios y red
+
+- **IMPORTANTE (encontrado por radio, 2026-09-27): una radio que se resetea
+  queda muda ante el GM.** El reset de configuración le genera un par de
+  claves nuevo; el GM guarda la clave vieja de ese nodo y la firmware se niega
+  a reemplazarla (protección contra suplantación), así que los DMs del jugador
+  llegan pero el GM no los puede descifrar — sin ningún aviso, ni al jugador
+  ni al GM. Nos pasó con el Heltec `!09d64884` tras la prueba del QR (reset +
+  QR es justo el flujo de onboarding). Esta noche lo destrabé borrando esa
+  entrada vieja de la lista de nodos del GM (no es configuración, no reinicia;
+  el GM reaprende la clave). Opciones para el juego real: que el host detecte
+  al jugador mudo (p.ej. oye su NodeInfo con otra clave) y lo avise/olvide
+  solo; o documentar el paso para el GM; o pedir al jugador que no resetee
+  (poco realista). Decisión tuya: ¿olvidar sola una clave cambiada es seguro,
+  o abre la puerta a suplantar a un jugador?
+
+- **Slot de frecuencia del juego real**: 20 (el público: el GM aparece en la
+  lista de nodos de todos, la «puerta misteriosa» sin configurar nada) o 40
+  (red aparte, sin molestar al mesh). Hoy `radio.toml` dice 40.
+- **T-Deck**: pasarlo al slot 40; el GM ahora es `!53370451`.
+- **T-Echo `!f59a4085`** (el que dejaste en `/dev/ttyACM1` esta noche): tiene
+  los canales del juego pero sigue en el slot por defecto (0 = el 20 público),
+  así que no oye al GM en el 40. No lo cambié (no lo pediste para esta radio);
+  las pruebas de la noche usaron el GM + dos jugadores por radio + uno
+  simulado. Se arregla con el QR o `setup_channels.py /dev/ttyACM1`.
+- **Nodo solar**: sigue en el slot por defecto; si queda ahí, no repite el
+  juego.
+- **Probar el QR**: si la app ofrece «agregar» o solo «reemplazar», y si al
+  importar pisa la potencia propia del jugador (debería quedar la suya).
+- **Probar de punta a punta**: un teléfono nuevo, que nunca habló con el GM,
+  escanea el QR y entra al juego solo con eso.
+- **`LEGACY_NAMES`** en `setup_channels.py`: se retira cuando las 7 radios
+  estén reaprovisionadas (por QR o script).
+- **Duplicado de comando = segunda respuesta**: el reintento de NUESTRO
+  cliente de jugador manda un paquete nuevo y el DM lo aplica a la pregunta
+  siguiente (visto por radio). Opciones: que el cliente de jugador no
+  reintente, o que el DM descarte un texto idéntico del mismo nodo en pocos
+  segundos (riesgo: dos «1» legítimos).
+- **Techo de jugadores**: esta noche dio 16 (en julio, 12); no está aislado
+  por qué subió (slot 40, distancia entre radios, host reescrito). Repetir la
+  medición antes de tomar el 16 como número (DESIGN, Hito 16).
+- **Firmware 2.8** para el T-Beam (el id ya no cambia al reiniciar desde el
+  arreglo del anuncio; actualizar sigue siendo opcional).
+
+---
+
+## 4. Git
+
+Los commits de la limpieza /simplify y de las pruebas de esta noche
+quedan sin hacer; los comandos están al final del informe de la mañana.
+Antes del PR a `main`: borrar `design_docs/playtest_notas.md`,
+`design_docs/revision_legibilidad.md` y este backlog una vez vaciado.

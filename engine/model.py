@@ -71,6 +71,7 @@ EQUIPMENT_SLOTS = {WEAPON_SLOT: "damage"}
 # dataclasses below and by the loader alike.
 DEFAULT_TURN_LIMIT = 120              # seconds a combat turn lasts
 DEFAULT_ADVENTURE_CHANNEL = "aventura"
+DEFAULT_LANGUAGE = "es"                # the alpha runs in Costa Rica (engine/vocab.py)
 DEFAULT_RAID_CHANCE = 50              # % per present character
 DEFAULT_RAID_AMOUNT = "1d6"           # gold taken
 
@@ -173,7 +174,7 @@ class Campaign:
     # Said to every character at birth, after the sheet: where to start (the
     # 2026-09-24 playtest: nothing told a new player the tutorial existed).
     welcome: str = ""
-    language: str = "es"      # the player-facing words the engine speaks (engine/vocab.py)
+    language: str = DEFAULT_LANGUAGE   # the player-facing words the engine speaks (engine/vocab.py)
     # The adventure slots' radio names are `<adventure_channel>1`, `…2`,
     # shared by EVERY adventure and keyed with the campaign's own key (Marco,
     # 2026-09-24): a radio is provisioned once and plays any adventure. Never

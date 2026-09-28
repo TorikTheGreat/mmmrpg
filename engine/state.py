@@ -200,6 +200,9 @@ STAGE_CHOOSE_ORIGIN = "choose_origin"
 STAGE_STEP = "step"
 STAGE_DESCRIBE = "describe"
 CREATION_STAGES = (STAGE_CHOOSE_ORIGIN, STAGE_STEP, STAGE_DESCRIBE)
+# The `kind` a pending creation is saved under — a pending dialogue's is its
+# DIALOGUE_KINDS entry, so the two can never be confused.
+PENDING_CREATION = "creation"
 
 # Who a dialogue is with (`PendingDialogue.kind`): a person, a creature of
 # the player's adventure, or an adventure's entry prologue.
@@ -625,7 +628,7 @@ class WorldState:
         char = self.characters[node]
         inst = self.running.get(char.adventure)
         entry = inst.roster.pop(node, None) if inst else None
-        home = entry.home if entry and entry.home else self.spawn
+        home = entry.home if entry and entry.home else self.spawn_room
         _place(char, "", home)
         if inst is not None and not inst.roster:
             self.running.pop(inst.id, None)
@@ -666,7 +669,7 @@ class WorldState:
             combat.order.remove(node)
             if not combat.order:
                 continue
-            # Not combat.remove_combatant: that one leaves the pointer one
+            # Not combat._remove_combatant: that one leaves the pointer one
             # BEHIND for the caller's `advance` to announce the next turn.
             # Nobody announces here, so the pointer lands on the next
             # combatant directly (wrapping past the end).
@@ -731,7 +734,7 @@ class WorldState:
         return list(self.campaign.world.locations) + list(self.founded)
 
     @property
-    def spawn(self) -> str:
+    def spawn_room(self) -> str:
         """Where a new character is born (see `World.spawn_room`)."""
         return self.campaign.world.spawn_room
 

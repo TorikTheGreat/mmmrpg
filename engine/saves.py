@@ -32,7 +32,7 @@ from .loader import Content
 from .model import MONSTER_NOTICINGS, STATS, Campaign
 from .state import (
     CREATION_STAGES, DIALOGUE_KINDS, DIALOGUE_MODES, DIALOGUE_NPC, DIALOGUE_PARLEY,
-    STAGE_CHOOSE_ORIGIN, STAGE_DESCRIBE, STAGE_STEP, AdventureInstance, Character,
+    PENDING_CREATION, STAGE_CHOOSE_ORIGIN, STAGE_DESCRIBE, STAGE_STEP, AdventureInstance, Character,
     CombatState, MonsterInstance, PendingCreation, PendingDialogue, QuestProgress,
     RosterEntry, SecretChannelState, WorldState, valid_effect,
 )
@@ -121,7 +121,7 @@ def _pending_data(p: PendingCreation | PendingDialogue) -> dict:
         return {"kind": p.kind, "source": p.source, "step": p.step,
                 "shown": list(p.shown), "location": p.location, "mode": p.mode}
     return {
-        "kind": "creation",
+        "kind": PENDING_CREATION,
         "name": p.name, "seed": p.seed, "stage": p.stage,
         "description": p.description, "origin": p.origin, "step": p.step,
         "shown": list(p.shown), "effects": list(p.effects),
@@ -212,30 +212,24 @@ def _restore(data: dict, content: Content) -> WorldState:
     for node, raw in data.get("characters", {}).items():
         world.characters[node] = _restore_character(node, raw, world)
     for node, raw in data.get("pending", {}).items():
-        _restore_pending_into(world, node, raw)
+        if raw.get("kind") not in DIALOGUE_KINDS:
+            world.pending[node] = _restore_pending(node, raw, world)
+            continue
+        # A conversation half-way is the one thing a restore may let go
+        # (Marco, 2026-09-25): content edited mid-talk — an option added, a
+        # step renamed — must not keep the whole game from booting, and
+        # redoing it costs one `hablar`. Everything that has value (items,
+        # quests, gold, places) stays strictly validated.
+        try:
+            world.pending[node] = _restore_pending(node, raw, world)
+        except SaveError as e:
+            world.restore_notes.append(f"closed a stale conversation: {e}")
     for loc, raw in data.get("combats", {}).items():
         world.combats[loc] = _restore_combat(loc, raw, world)
     _restore_secrets(data, world)
     _validate_stock(world)
     _fill_new_stock(world)
     return world
-
-
-def _restore_pending_into(world: WorldState, node: str, raw: dict) -> None:
-    """One pending flow back into `world.pending`.
-
-    A conversation half-way is the one thing a restore may let go (Marco,
-    2026-09-25): content edited mid-talk — an option added, a step renamed —
-    must not keep the whole game from booting, and redoing it costs one
-    `hablar`. Everything that has value (items, quests, gold, places) stays
-    strictly validated."""
-    if raw.get("kind") not in DIALOGUE_KINDS:
-        world.pending[node] = _restore_pending(node, raw, world)
-        return
-    try:
-        world.pending[node] = _restore_pending(node, raw, world)
-    except SaveError as e:
-        world.restore_notes.append(f"closed a stale conversation: {e}")
 
 
 def _restore_secrets(data: dict, world: WorldState) -> None:
@@ -303,7 +297,7 @@ def _migrate(data: dict) -> object:
                     return new + flag[len(old):]
             return flag
         holders = list(data.get("characters", {}).values()) + [
-            p for p in data.get("pending", {}).values() if p.get("kind") == "creation"]
+            p for p in data.get("pending", {}).values() if p.get("kind") == PENDING_CREATION]
         for holder in holders:
             if isinstance(holder.get("flags"), list):
                 holder["flags"] = [renamed(f) for f in holder["flags"]]
@@ -317,7 +311,7 @@ def _restore_character(node: str, raw: dict, world: WorldState) -> Character:
     ctx = f"character '{node}'"
     char = Character(
         name=_require_str(raw, "name", ctx), origin=raw.get("origin", ""),
-        description=raw.get("description", ""), backstory=[str(s) for s in raw.get("backstory", [])],
+        description=raw.get("description", ""), backstory=_str_list(raw, "backstory", ctx),
         max_hp=_require_int(raw, "max_hp", ctx), hp=_require_int(raw, "hp", ctx),
         gold=_require_int(raw, "gold", ctx), attack=_require_int(raw, "attack", ctx),
         hit_chance=_require_int(raw, "hit_chance", ctx),
@@ -419,7 +413,7 @@ def _restore_pending(node: str, raw: dict,
     kind = raw.get("kind")
     if kind in DIALOGUE_KINDS:
         return _restore_dialogue(node, kind, raw, world)
-    if kind != "creation":
+    if kind != PENDING_CREATION:
         raise SaveError(f"pending '{node}': unknown kind {kind!r}")
     ctx = f"pending creation '{node}'"
     p = PendingCreation(
@@ -490,7 +484,9 @@ def _restore_dialogue(node: str, kind: str, raw: dict, world: WorldState) -> Pen
         location=raw.get("location", ""), mode=raw.get("mode", ""),
     )
     if p.mode not in DIALOGUE_MODES:
-        raise SaveError(f"{ctx}: mode must be '', 'scene' or 'decision', got {p.mode!r}")
+        modes = ", ".join(repr(m) for m in DIALOGUE_MODES[:-1])
+        raise SaveError(f"{ctx}: mode must be {modes} or {DIALOGUE_MODES[-1]!r}, "
+                        f"got {p.mode!r}")
     if kind == DIALOGUE_NPC:
         npc = world.npcs.get(p.source)
         if npc is None:
@@ -570,7 +566,8 @@ def _noticing_value(raw: dict, ctx: str) -> str:
     creature as neither quiet, shout nor attack."""
     value = raw.get("on_noticing")
     if value not in MONSTER_NOTICINGS:
-        raise SaveError(f"{ctx}: on_noticing must be shout/quiet/attack, got {value!r}")
+        raise SaveError(f"{ctx}: on_noticing must be {'/'.join(MONSTER_NOTICINGS)}, "
+                        f"got {value!r}")
     return value
 
 

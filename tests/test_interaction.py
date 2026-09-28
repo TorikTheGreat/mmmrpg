@@ -4,13 +4,11 @@ game enters an adventure ONLY through its hook; no `unirse` command exists.
 """
 
 from engine import commands, interaction
-from engine.dispatch import handle_message
 from engine.state import PendingDialogue
 from helpers import (
-    ask_roque_about_the_thief, content_of, dm, new_world, party_in_bodega, pick, texts,
+    ask_roque_about_the_thief, ch, content_of, dm, new_world, party_in_bodega, pick, texts,
     with_char,
 )
-from engine.message import Message
 from engine.model import InteractionOption
 
 
@@ -228,7 +226,7 @@ def test_no_side_door_out_of_a_fight():
     w = _world_at_tavern()
     w.characters["J1"].flags.add("vio_el_robo")
     w.admit("J1", "cripta_del_goblin", at="cripta")
-    handle_message(w, Message("J1", "channel", "cripta", None, "!atacar goblin"), 0.0)
+    ch(w, "J1", "cripta", "!atacar goblin", 0.0)
     char = w.characters["J1"]
     replies = interaction.start_prologue(w, "J1", char, "cripta_del_goblin")
     assert "combate" in texts(replies).lower()

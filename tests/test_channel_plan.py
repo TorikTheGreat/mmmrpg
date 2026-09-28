@@ -42,3 +42,13 @@ def test_refresh_labels_recycled_slot_keeps_the_neutral_name():
     enter_adventure(w, "J1")
     refresh_labels(w, {"cripta_profunda": 4})   # slot 4 is provisioned as 'aventura1'
     assert w.location_labels == {"cripta_profunda": "aventura1"}
+
+
+def test_the_game_budget_matches_the_radio_slot_layout():
+    """The engine's room budget and the radio's slot pools must agree, or
+    rooms would silently go unrouted (an import-time assert until 2026-09-27:
+    asserts vanish under -O)."""
+    from engine.model import ADVENTURE_FREQUENCIES, WORLD_ROOMS
+    from transport.channels import ADVENTURE_SLOTS, WORLD_SLOTS
+    assert len(WORLD_SLOTS) == WORLD_ROOMS
+    assert len(ADVENTURE_SLOTS) == ADVENTURE_FREQUENCIES

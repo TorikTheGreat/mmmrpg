@@ -41,7 +41,7 @@ def main(argv: list[str] | None = None) -> int:
     except ContentError as e:
         print(f"content error: {e}")
         return 1
-    _repl(WorldState.new(c.campaign, c.origins, **c.world_kwargs()), SimTransport())
+    _repl(c.new_world(), SimTransport())
     return 0
 
 
@@ -56,7 +56,8 @@ def _repl(world: WorldState, transport: SimTransport) -> None:
         except EOFError:
             print()
             break
-        if line in ("!quit", "!q"):
+        tag, *rest = parse_line(line, dm_node=transport.dm_node)
+        if tag == "quit":
             break
 
         now = time.monotonic()
@@ -65,7 +66,6 @@ def _repl(world: WorldState, transport: SimTransport) -> None:
         # seconds did (turns expiring, raids, a scene's voice lapsing) first.
         dispatch.send(transport, dispatch.tick(world, now))
 
-        tag, *rest = parse_line(line, dm_node=transport.dm_node)
         if tag == "player":
             print(format_incoming(rest[0]))
             transport.inject(rest[0])

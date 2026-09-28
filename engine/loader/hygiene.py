@@ -13,12 +13,11 @@ from typing import TYPE_CHECKING
 from .. import conditions, reserved_flags, vocab
 from ..delivery import HEADER_RESERVE, PACKET_BUDGET
 from ..interaction import LEAVE_CHOICE, option_label
-from ..model import Adventure, Campaign, Npc, Quest
+from ..model import Adventure
 from ..quests import completion_text
 from ..render import item_refs
 
 from .interactions import _all_interactions
-from .validate import radio_name_clashes
 
 if TYPE_CHECKING:
     from .content import Content
@@ -99,9 +98,8 @@ def content_warnings(content: Content) -> list[str]:
     """
     campaign, adventures, quests = content.campaign, content.adventures, content.quests
     interactions = _all_interactions(content.npcs, content.origins, adventures)
-    warnings = _length_warnings(campaign, interactions, quests, content.npcs, adventures)
-    warnings += _text_warnings(campaign, adventures, content.npcs, content.origins,
-                               quests, content.factions)
+    warnings = _length_warnings(content, interactions)
+    warnings += _text_warnings(content)
     known = _what_can_fire(content, interactions)
 
     def check(where: str, conds: list[str]) -> None:
@@ -131,13 +129,18 @@ def content_warnings(content: Content) -> list[str]:
                             f"it — a prize nobody can win")
         check(f"[settlements.{stid}] found_when", st.found_when)
         check(f"[settlements.{stid}] keep", st.keep)
-    _, radio_clashes = radio_name_clashes(campaign, adventures)
+    # A secret channel named like a room is legal (the loader's radio-name
+    # check refuses only real clashes) but invites pasting the wrong key.
+    rooms = set(campaign.world.locations).union(*(a.locations for a in adventures.values()))
     for scid, sc in campaign.secret_channels.items():
         if scid not in known.given_channels:
             warnings.append(f"[secret_channels.{scid}]: declared but nothing ever "
                             f"gives it — a secret nobody can receive")
-        if scid in radio_clashes:
-            warnings.append(radio_clashes[scid])
+        if sc.name in rooms:
+            warnings.append(f"[secret_channels.{scid}]: its radio name '{sc.name}' "
+                            f"is also a room's channel name — players configure by "
+                            f"typing names, and two channels named alike invite "
+                            f"pasting the wrong key")
         check(f"[secret_channels.{scid}] keep", sc.keep)
     for qid, q in quests.items():
         check(f"quest '{qid}' start_when", q.start_when)
@@ -254,8 +257,7 @@ def _edge_warnings(aid: str, a: Adventure, known: _CanFire) -> list[str]:
 ROOM_LINE_EXTRA_BYTES = 20
 
 
-def _length_warnings(campaign: Campaign, interactions, quests: dict[str, Quest],
-                     npcs: dict[str, Npc], adventures: dict) -> list[str]:
+def _length_warnings(content: Content, interactions: list) -> list[str]:
     """Composed player-facing messages that won't fit the way they are sent.
 
     Delivery (engine/delivery.py) sends a dialogue step as the narrative (the
@@ -273,10 +275,11 @@ def _length_warnings(campaign: Campaign, interactions, quests: dict[str, Quest],
     def size(text: str) -> int:
         return len(text.encode("utf-8"))
 
+    campaign = content.campaign
     options_budget = PACKET_BUDGET - HEADER_RESERVE
     intros = {f"npc '{nid}'": (n.dialogue.start, f"{n.name}: {n.description}"
                                if n.description else n.name)
-              for nid, n in npcs.items()}
+              for nid, n in content.npcs.items()}
     catalog = campaign.item_catalog()
     warnings = []
     for what, inter in interactions:
@@ -306,7 +309,7 @@ def _length_warnings(campaign: Campaign, interactions, quests: dict[str, Quest],
                             f"packet budget")
     if size(campaign.welcome) > PACKET_BUDGET:
         warnings.append("[campaign] welcome: exceeds the packet budget")
-    for aid, a in adventures.items():
+    for aid, a in content.adventures.items():
         for cid, ch in a.chapters.items():
             # The arrival news: the narration plus where each room is played.
             banner = ch.announce or f"{ch.title}: {ch.description}"
@@ -315,7 +318,7 @@ def _length_warnings(campaign: Campaign, interactions, quests: dict[str, Quest],
                 warnings.append(f"adventure '{aid}' [chapters.{cid}]: the arrival news "
                                 f"(announce + where each room is played) likely "
                                 f"exceeds the packet budget")
-    for qid, q in quests.items():
+    for qid, q in content.quests.items():
         first = q.objectives[0].description if q.objectives else ""
         composed = vocab.QUEST_STARTED.format(name=q.name, description=q.description,
                                               objective=first)
@@ -331,7 +334,7 @@ def _length_warnings(campaign: Campaign, interactions, quests: dict[str, Quest],
     return warnings
 
 
-def _text_warnings(*content) -> list[str]:
+def _text_warnings(content: Content) -> list[str]:
     """Player-facing text outside Latin-1, or using the engine's own marks.
 
     The 2026-09-24 radio playtest: the T-Deck's font has no em dash (—) —
@@ -361,8 +364,10 @@ def _text_warnings(*content) -> list[str]:
             for i, v in enumerate(value):
                 walk(v, f"{path}[{i}]")
 
-    for root in content:
-        walk(root, "")
+    # Each part walked from its own root: a path reads «[borin].name».
+    for part in (content.campaign, content.adventures, content.npcs, content.origins,
+                 content.quests, content.factions):
+        walk(part, "")
     return ([f"text at {path.lstrip('.')} uses {''.join(sorted(chars))!r}, outside "
              f"Latin-1 — some radios (the T-Deck) can't show it"
              for path, chars in sorted(found.items())]

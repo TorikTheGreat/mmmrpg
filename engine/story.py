@@ -89,8 +89,15 @@ def _enter_chapter(world: WorldState, inst: AdventureInstance, target: str) -> l
     A terminal chapter ends the adventure and sends everyone back to the room
     they entered from, freeing its channel slots."""
     leaving = inst.locations()
-    _turn_the_page(world, inst, target)
+    # The state half of the transition: the rooms being left lose their
+    # fights, the new chapter's creatures take their places, and the
+    # chapter's outcome marks the world.
+    for loc in leaving:
+        world.combats.pop(loc, None)
+    inst.current_chapter = target
+    inst.monsters = monsters_for_chapter(inst.adventure, target, world.bestiary)
     chapter = inst.chapter()
+    world.flags.update(chapter.set_world_flags)
     banner = chapter.announce or f"{chapter.title}: {chapter.description}"
     # An ending is what the content *declared*, not merely a chapter that happens
     # to have no rooms: a terminal chapter may still carry an epilogue room, and
@@ -99,17 +106,6 @@ def _enter_chapter(world: WorldState, inst: AdventureInstance, target: str) -> l
     if chapter.terminal or not chapter.locations:
         return _end_adventure(world, inst, banner)
     return _stage_chapter(world, inst, banner, leaving)
-
-
-def _turn_the_page(world: WorldState, inst: AdventureInstance, target: str) -> None:
-    """The state half of a transition: the rooms being left lose their fights,
-    the new chapter's creatures take their places, and the chapter's outcome
-    marks the world."""
-    for loc in inst.locations():
-        world.combats.pop(loc, None)
-    inst.current_chapter = target
-    inst.monsters = monsters_for_chapter(inst.adventure, target, world.bestiary)
-    world.flags.update(inst.chapter().set_world_flags)
 
 
 def _end_adventure(world: WorldState, inst: AdventureInstance, banner: str) -> list[Reply]:

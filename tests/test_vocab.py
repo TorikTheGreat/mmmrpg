@@ -21,13 +21,13 @@ def test_every_word_of_the_language_reaches_the_engine():
 
 def test_the_engine_speaks_the_language_in_force():
     vocab.use("es")
-    assert vocab.in_force() == "es" and vocab.KEYWORDS is vocab_es.KEYWORDS
+    assert vocab.KEYWORDS is vocab_es.KEYWORDS
 
 
 def test_an_unknown_language_is_refused():
     with pytest.raises(ValueError, match="klingon"):
         vocab.use("klingon")
-    assert vocab.in_force() == "es"                     # nothing half-switched
+    assert vocab.KEYWORDS is vocab_es.KEYWORDS          # nothing half-switched
 
 
 def test_a_campaign_names_a_language_it_has_words_for(tmp_path):

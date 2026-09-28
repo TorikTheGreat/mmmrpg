@@ -11,9 +11,11 @@ import time
 from dataclasses import dataclass, field
 
 from engine.state import WorldState
-from transport.provision import provision
 
-from .channel_plan import adventure_channel_plan, settlement_channel_plan
+from .channel_plan import (
+    adventure_channel_plan, adventure_frequency_names, running_adventure,
+    settlement_channel_plan,
+)
 from .radio import Backoff, open_radio, warn_stderr
 from .settings import LIVE_PROVISION_ATTEMPTS
 
@@ -23,7 +25,8 @@ class ProvisionState:
     """What the DM radio was last written with, so only what play changed is
     rewritten: each settlement's key, and the adventure slots' plan."""
     settlement_keys: dict[str, str] = field(default_factory=dict)   # settlement id -> psk
-    adventure_plan: list | None = None          # None: the generic frequencies, as at boot
+    # None until first looked at: then the generic frequencies, as at boot.
+    adventure_plan: list | None = None
     # A failing write (a stranger's channel in the slot, say) is retried
     # later — 1 min, then doubling up to 10 — never every loop pass.
     backoff: Backoff = field(default_factory=lambda: Backoff(first=60.0, cap=600.0))
@@ -39,35 +42,41 @@ def provision_live_channels(world: WorldState, transport, port: str,
     slots are written on a fresh connection, and a new transport is returned
     (the caller swaps it in). The game pauses a few seconds exactly at the
     founding — narratable, and rare."""
-    stale = [(slot, name, psk) for slot, name, psk in settlement_channel_plan(world)
-             if state.settlement_keys.get(name) != psk]
-    generic = adventure_channel_plan(world, None, running=False)
-    adventure_plan = adventure_channel_plan(world)
-    if adventure_plan != (state.adventure_plan or generic):
-        stale += adventure_plan
+    campaign = world.campaign
+    stale_settlements = [(slot, name, psk) for slot, name, psk in settlement_channel_plan(world)
+                         if state.settlement_keys.get(name) != psk]
+    if state.adventure_plan is None:
+        state.adventure_plan = adventure_channel_plan(campaign, None)
+    adventure_plan = adventure_channel_plan(campaign, running_adventure(world))
+    stale_adventure = adventure_plan if adventure_plan != state.adventure_plan else []
+    # Settlement keys are stored base64 (a secret the players type); the
+    # adventure plan is already raw bytes.
+    raw_plan = ([(slot, name, base64.b64decode(psk)) for slot, name, psk in stale_settlements]
+                + stale_adventure)
     now = time.monotonic()
-    if not stale or not state.backoff.ready(now):
+    if not raw_plan or not state.backoff.ready(now):
         return transport
-    warn(f"provisioning live channels: {[name for _, name, _ in stale]}")
+    warn(f"provisioning live channels: {[name for _, name, _ in raw_plan]}")
     # Undrained messages must survive the swap: the reader thread kept
     # accepting while we slept and sent, and a founding is exactly when
     # players are typing.
     pending_msgs = list(transport.receive())
     transport.close()
     try:
-        raw_plan = [(slot, name, base64.b64decode(psk)) for slot, name, psk in stale]
+        # Imported here: the host must import where the Meshtastic library
+        # isn't installed (the simulated front-ends never get this far).
+        from transport.provision import provision
         # Ours to overwrite: settlements, and every adventure frequency this
         # content can put in the adventure slots (the generic and each
         # adventure's own).
-        ours = (set(world.campaign.settlements) | {name for _, name, _ in raw_plan}
-                | {name for _, name, _ in generic}
-                | {f for a in world.adventures.values() for f in a.channels})
+        ours = (set(campaign.settlements) | {name for _, name, _ in raw_plan}
+                | adventure_frequency_names(campaign, world.adventures.values()))
         # Few attempts: this runs inside the game loop (nothing else is
         # served meanwhile), and a failure is retried later with backoff.
         if provision(port, raw_plan, ours, attempts=LIVE_PROVISION_ATTEMPTS):
-            for _, name, psk in stale:
+            for _, name, psk in stale_settlements:
                 state.settlement_keys[name] = psk
-            if adventure_plan[0] in stale:
+            if stale_adventure:
                 state.adventure_plan = adventure_plan
             state.backoff.reset()
         else:

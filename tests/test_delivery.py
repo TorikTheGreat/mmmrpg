@@ -5,7 +5,8 @@ exact fits, word-boundary cuts, verbatim resends) and the Reply invariants."""
 
 from engine import delivery
 from engine.reply import Reply
-from engine.delivery import PACKET_BUDGET, pack, split_text
+from engine.delivery import PACKET_BUDGET, pack
+from engine.message import split_text
 import pytest
 
 
@@ -80,7 +81,7 @@ def test_the_last_dm_burst_is_remembered_and_resends_verbatim():
 
 def test_split_text_never_cuts_inside_a_character():
     text = "ñ" * 200                                     # 2 bytes each
-    pieces = delivery.split_text(text, 51)
+    pieces = split_text(text, 51)
     assert "".join(pieces) == text
     assert all(len(p.encode()) <= 51 for p in pieces)
 
