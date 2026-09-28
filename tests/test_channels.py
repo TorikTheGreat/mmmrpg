@@ -8,8 +8,8 @@ import base64
 
 import pytest
 
-from transport import channels
-from transport.channels import allocate, readable_psk
+from mmmrpg.transport import channels
+from mmmrpg.transport.channels import allocate, readable_psk
 
 
 # --- fixed-role slot layout -------------------------------------------------

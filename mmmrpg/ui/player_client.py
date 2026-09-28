@@ -7,9 +7,9 @@ free notes pad that persists per tab. The input line talks to whatever feed
 is selected: a room broadcasts, «✉ DM» writes the engine. `d` sends a
 player-to-player DM — node to node, the engine never sees it.
 
-    python -m ui.player_client --radio /dev/ttyACM0 --radio /dev/ttyUSB1
-    python -m ui.player_client --sim J1 --sim J2
-    python -m ui.player_client --radio /dev/ttyACM0
+    python -m mmmrpg.ui.player_client --radio /dev/ttyACM0 --radio /dev/ttyUSB1
+    python -m mmmrpg.ui.player_client --sim J1 --sim J2
+    python -m mmmrpg.ui.player_client --radio /dev/ttyACM0
 
 Same threading contract as the cockpit: links are touched only by the pump
 worker; the UI enqueues sends and receives feed lines via call_from_thread.
@@ -23,7 +23,7 @@ import sys
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))   # the repo root, so `mmmrpg` imports when run as a file
 
 from textual.app import App, ComposeResult                          # noqa: E402
 from textual.containers import Horizontal, Vertical                 # noqa: E402
@@ -34,12 +34,12 @@ from textual.widgets import (                                       # noqa: E402
 from textual.widgets.option_list import Option                      # noqa: E402
 from textual.worker import get_current_worker                       # noqa: E402
 
-from engine import render, vocab                                    # noqa: E402
-from ui.links import DM_FEED, Feed, SerialLink, SimHub, radio_rooms  # noqa: E402
-from ui.widgets import Prompt                                       # noqa: E402
+from mmmrpg.engine import render, vocab                                    # noqa: E402
+from mmmrpg.ui.links import DM_FEED, Feed, SerialLink, SimHub, radio_rooms  # noqa: E402
+from mmmrpg.ui.widgets import Prompt                                       # noqa: E402
 
 POLL = 0.5
-NOTES_DIR = Path(__file__).resolve().parent.parent / "notes"
+NOTES_DIR = Path(__file__).resolve().parents[2] / "notes"   # at the repo root
 
 
 class Pane:

@@ -1,4 +1,4 @@
-"""The GM's levers (engine/gm.py): engine operations any front-end can drive.
+"""The GM's levers (mmmrpg/engine/gm.py): engine operations any front-end can drive.
 
 The properties these pin: loud refusal on bad references, engine invariants
 respected (a teleport is a REAL relocation, not a raw location write), and
@@ -8,7 +8,7 @@ earned one.
 
 import pytest
 
-from engine import gm
+from mmmrpg.engine import gm
 from helpers import ch, dm, enter_adventure, new_world, with_char
 
 
@@ -179,13 +179,13 @@ def test_expire_turn_skips_the_stalled_player():
 # --- errors ------------------------------------------------------------------
 
 def test_gm_errors_need_a_message():
-    from engine.gm import GmError
+    from mmmrpg.engine.gm import GmError
     with pytest.raises(TypeError):
         GmError("")
 
 
 def test_gm_refuses_unknown_references_but_never_hides_engine_bugs(monkeypatch):
-    from engine import raids
+    from mmmrpg.engine import raids
     w = new_world()
     with pytest.raises(gm.GmError, match="no raid"):
         gm.force_raid(w, "nadie", 0.0)

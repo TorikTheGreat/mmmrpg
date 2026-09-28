@@ -58,7 +58,7 @@ def test_a_lone_player_can_still_do_both_halves():
 
 def _to_the_cellar(w, inst):
     inst.flags.update({"compuerta_abierta", "freno_suelto"})
-    from engine import story
+    from mmmrpg.engine import story
     story.advance_story(w)
     assert inst.current_chapter == "el_sotano"
     for n in ("J1", "J2"):
@@ -99,7 +99,7 @@ def test_freeing_the_mill_marks_the_world_and_aurelia_pays_the_crew():
     inst = _party_at_the_mill(w)
     w.characters["J1"].flags.add("oyo_el_molino")
     inst.flags.add("tizon_caido")
-    from engine import story
+    from mmmrpg.engine import story
     inst.current_chapter = "el_horno"
     story.advance_story(w)
     assert "molino_liberado" in w.flags and MOLINO not in w.running

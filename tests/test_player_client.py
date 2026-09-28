@@ -2,9 +2,9 @@
 
 import asyncio
 
-from ui import player_client
-from ui.player_client import Pane, PlayerClient
-from ui.links import DM_FEED, SimHub
+from mmmrpg.ui import player_client
+from mmmrpg.ui.player_client import Pane, PlayerClient
+from mmmrpg.ui.links import DM_FEED, SimHub
 
 from helpers import CAMPAIGN
 
@@ -39,7 +39,7 @@ def test_two_sim_players_talk_through_the_app(tmp_path, monkeypatch):
 def test_unread_badges_and_status_capture(tmp_path):
     hub = SimHub(CAMPAIGN, save_path=tmp_path / "s.json")
     pane = Pane(hub.link("J1"))
-    from ui.links import Feed
+    from mmmrpg.ui.links import Feed
     pane.deliver(Feed("plaza", "DM", "Ana llega."))
     assert pane.unread["plaza"] == 1                   # DM_FEED was selected
     pane.deliver(Feed(DM_FEED, "DM",

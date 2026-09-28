@@ -10,15 +10,15 @@ Also transport.provision's own retry loop.
 
 import pytest
 
-import host.live_provisioning as host
-import transport.provision
-from engine import settlements
-from host.live_provisioning import ProvisionState, provision_live_channels
-from engine.state import QuestProgress
+import mmmrpg.host.live_provisioning as host
+from mmmrpg.transport import provision as transport_provision
+from mmmrpg.engine import settlements
+from mmmrpg.host.live_provisioning import ProvisionState, provision_live_channels
+from mmmrpg.engine.state import QuestProgress
 from helpers import new_world, with_char
-from engine.message import Message
-from transport.channels import SETTLEMENT_SLOTS
-from transport.sim import SimTransport
+from mmmrpg.engine.message import Message
+from mmmrpg.transport.channels import SETTLEMENT_SLOTS
+from mmmrpg.transport.sim import SimTransport
 
 
 class _Radio(SimTransport):
@@ -50,7 +50,7 @@ def _fake(monkeypatch, *, writes=True, reopen=True, raises=False):
             raise OSError("serial gone")
         return writes
     # Patched at its source: the host imports it only when it writes.
-    monkeypatch.setattr(transport.provision, "provision", provision)
+    monkeypatch.setattr(transport_provision, "provision", provision)
     fresh = _Radio()
 
     def open_radio(port, world, telemetry=None, **kw):
@@ -142,7 +142,7 @@ def test_a_generic_adventure_needs_no_retuning(monkeypatch):
 
 
 def test_provision_does_not_wait_after_its_last_attempt(monkeypatch):
-    import transport.provision as prov
+    import mmmrpg.transport.provision as prov
     sleeps = []
     monkeypatch.setattr(prov.time, "sleep", sleeps.append)
     def boom(*a, **k):

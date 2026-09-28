@@ -7,7 +7,7 @@ editing code. And no DRM: leaving keeps your key; rotation is the remedy.
 import base64
 import json
 
-from engine.saves import restore, snapshot
+from mmmrpg.engine.saves import restore, snapshot
 from helpers import content_of, dm, new_world, pick, texts, with_char
 
 
@@ -118,7 +118,7 @@ def test_the_secret_survives_a_restart():
 def test_a_save_naming_an_undeclared_channel_is_refused():
     import pytest
 
-    from engine.errors import SaveError
+    from mmmrpg.engine.errors import SaveError
 
     w = new_world()
     _join_cuervos(w, "J1")
@@ -135,8 +135,8 @@ def test_channel_names_over_the_radio_cap_are_rejected(tmp_path):
     and the channel would be undiscoverably dead."""
     import pytest
 
-    from engine.errors import ContentError
-    from engine.loader import load_campaign
+    from mmmrpg.engine.errors import ContentError
+    from mmmrpg.engine.loader import load_campaign
 
     src = ('[campaign]\nid = "x"\nname = "X"\nkey_phrase = "x"\n'
            '[world]\nlocations = ["plaza"]\n[locations.plaza]\nname = "Plaza"\n'
@@ -154,7 +154,7 @@ def test_restore_refuses_holders_without_a_key():
     live; restoring it would deliver blank keys and mute rotation."""
     import pytest
 
-    from engine.errors import SaveError
+    from mmmrpg.engine.errors import SaveError
 
     w = new_world()
     _join_cuervos(w, "J1")
@@ -170,8 +170,8 @@ def test_restore_refuses_holders_without_a_key():
 def test_empty_and_duplicate_secret_names_are_rejected(tmp_path):
     import pytest
 
-    from engine.errors import ContentError
-    from engine.loader import Content, load_campaign, validate_content
+    from mmmrpg.engine.errors import ContentError
+    from mmmrpg.engine.loader import Content, load_campaign, validate_content
 
     base = ('[campaign]\nid = "x"\nname = "X"\nkey_phrase = "x"\n'
             '[world]\nlocations = ["plaza"]\n[locations.plaza]\nname = "Plaza"\n'

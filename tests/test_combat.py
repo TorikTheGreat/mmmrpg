@@ -3,8 +3,8 @@ fight's edges: ambushes, empty loot, the turn pointer as combatants leave,
 and creatures that pounce on a running fight."""
 
 from helpers import attack, ch, dm, enter_adventure, new_world, with_char
-from engine.state import CombatState, MonsterInstance
-from engine import combat
+from mmmrpg.engine.state import CombatState, MonsterInstance
+from mmmrpg.engine import combat
 
 
 def goblin_of(world):

@@ -3,7 +3,7 @@
 `SimTransport` implements the transport contract in memory: outgoing messages
 pile up in `outbox`, incoming ones are injected and drained with `receive()`.
 It is the test suite's radio, and the one behind every `--sim` front-end
-(the terminal REPL `python -m host.play`, the cockpit, the player client and
+(the terminal REPL `python -m mmmrpg.host.play`, the cockpit, the player client and
 the RF scenarios).
 
 `parse_line` reads the typed-line syntax the terminal front-ends share:
@@ -18,7 +18,7 @@ from __future__ import annotations
 from collections import deque
 from collections.abc import Iterator
 
-from engine.message import Message
+from mmmrpg.engine.message import Message
 
 from .base import Transport
 

@@ -2,7 +2,7 @@
 
 One healthy snapshot — a fight inside an adventure, an NPC talk, a character
 mid-creation — then one corruption at a time. Restoring is strict on purpose
-(engine/errors.py): a broken reference fails loudly, never cleaned up in
+(mmmrpg/engine/errors.py): a broken reference fails loudly, never cleaned up in
 silence.
 """
 
@@ -10,8 +10,8 @@ import copy
 
 import pytest
 
-from engine.errors import SaveError
-from engine.saves import restore, snapshot
+from mmmrpg.engine.errors import SaveError
+from mmmrpg.engine.saves import restore, snapshot
 from helpers import ch, content_of, dm, enter_adventure, fresh_content, new_world, with_char
 
 

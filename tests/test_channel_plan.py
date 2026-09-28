@@ -1,9 +1,9 @@
-"""The channel plan (host/channel_plan.py): which radio slot carries which
+"""The channel plan (mmmrpg/host/channel_plan.py): which radio slot carries which
 room, and the name each slot is provisioned under."""
 
-from engine.loader import load_content
+from mmmrpg.engine.loader import load_content
 from helpers import CAMPAIGN, enter_adventure, new_world, with_char
-from host.channel_plan import channel_map, player_layout, refresh_labels
+from mmmrpg.host.channel_plan import channel_map, player_layout, refresh_labels
 
 
 def test_the_radio_plan_names_frequencies_not_rooms():
@@ -48,7 +48,7 @@ def test_the_game_budget_matches_the_radio_slot_layout():
     """The engine's room budget and the radio's slot pools must agree, or
     rooms would silently go unrouted (an import-time assert until 2026-09-27:
     asserts vanish under -O)."""
-    from engine.model import ADVENTURE_FREQUENCIES, WORLD_ROOMS
-    from transport.channels import ADVENTURE_SLOTS, WORLD_SLOTS
+    from mmmrpg.engine.model import ADVENTURE_FREQUENCIES, WORLD_ROOMS
+    from mmmrpg.transport.channels import ADVENTURE_SLOTS, WORLD_SLOTS
     assert len(WORLD_SLOTS) == WORLD_ROOMS
     assert len(ADVENTURE_SLOTS) == ADVENTURE_FREQUENCIES

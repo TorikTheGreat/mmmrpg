@@ -27,7 +27,7 @@ Ports: MESH_DM_PORT and MESH_PLAYER_PORT (defaults: the RF bench's, in
 rf_bench.py — the DM port and the first player port); repeat --player-port
 to spread the synthetic load over more radios. All traffic is PKC DMs — no
 channel is written, channel 0 is never touched. Verdict logic lives in
-transport/calibration.py (pure, tested); this file only moves bytes and
+mmmrpg/transport/calibration.py (pure, tested); this file only moves bytes and
 prints the report. Every run also appends to calibration/calibrate.log —
 runs are field data.
 """
@@ -47,16 +47,16 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from rf_bench import DM_PORT, PLAYER_PORTS, close_all, make_log   # noqa: E402
-from engine import dispatch, render, vocab                        # noqa: E402
-from engine.loader import Content, load_content                   # noqa: E402
-from engine.state import WorldState, new_character                # noqa: E402
-from transport.calibration import (                               # noqa: E402
+from mmmrpg.engine import dispatch, render, vocab                        # noqa: E402
+from mmmrpg.engine.loader import Content, load_content                   # noqa: E402
+from mmmrpg.engine.state import WorldState, new_character                # noqa: E402
+from mmmrpg.transport.calibration import (                               # noqa: E402
     PLAYABLE_P90_S, GapTrial, LatencyMatcher, Rung, ceiling, percentile,
     proximity_advice, recommend_gap,
 )
-from transport.channels import SEND_GAP                              # noqa: E402
-from transport.meshtastic_transport import MeshtasticTransport    # noqa: E402
-from transport.telemetry import Telemetry                         # noqa: E402
+from mmmrpg.transport.channels import SEND_GAP                              # noqa: E402
+from mmmrpg.transport.meshtastic_transport import MeshtasticTransport    # noqa: E402
+from mmmrpg.transport.telemetry import Telemetry                         # noqa: E402
 
 PLAYER_PORT = os.environ.get("MESH_PLAYER_PORT", PLAYER_PORTS[0] if PLAYER_PORTS else "")
 RUN_DIR = ROOT / "calibration"        # telemetry CSVs + the run log: field data, kept

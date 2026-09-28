@@ -36,13 +36,13 @@ import random
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 
-from engine import conditions, interaction, quests, reserved_flags, story, vocab
-from engine.delivery import PACKET_BUDGET, pack
-from engine.dispatch import handle_message
-from engine.interaction import LEAVE_CHOICE
-from engine.loader import load_content
-from engine.message import Message
-from engine.state import PendingCreation, PendingDialogue, QuestProgress, WorldState, new_character
+from mmmrpg.engine import conditions, interaction, quests, reserved_flags, story, vocab
+from mmmrpg.engine.delivery import PACKET_BUDGET, pack
+from mmmrpg.engine.dispatch import handle_message
+from mmmrpg.engine.interaction import LEAVE_CHOICE
+from mmmrpg.engine.loader import load_content
+from mmmrpg.engine.message import Message
+from mmmrpg.engine.state import PendingCreation, PendingDialogue, QuestProgress, WorldState, new_character
 
 CAMPAIGN = ROOT / "content" / "campaign.toml"
 MAX_DEPTH = 14
@@ -90,7 +90,7 @@ class Report:
 
 def _atoms(conds):
     """(verb, arg, wanted_truth) for every condition, `not.` unwrapped — read
-    by the engine's own grammar (engine/conditions.py)."""
+    by the engine's own grammar (mmmrpg/engine/conditions.py)."""
     for cond in conds:
         negated, verb, arg = conditions.split(cond)
         yield verb, arg, not negated

@@ -1,12 +1,12 @@
 """Routing a message: medium and presence rules, help, errors answered where
 they were asked, movement, the blocklist, and the transport pump."""
 
-from engine.dispatch import handle_message
-from engine.state import new_character
+from mmmrpg.engine.dispatch import handle_message
+from mmmrpg.engine.state import new_character
 from helpers import ch, dm, enter_adventure, new_world, with_char
-from engine.message import Message
-from engine import dispatch
-from transport.sim import SimTransport
+from mmmrpg.engine.message import Message
+from mmmrpg.engine import dispatch
+from mmmrpg.transport.sim import SimTransport
 
 
 def _world_with_char(node="J1", location="plaza"):
@@ -174,7 +174,7 @@ def test_walking_into_a_fight_joins_it():
     handle_message(w, _msg("J2", "dm", None, "mirar"))       # merely present, has not attacked
     combat_state = w.combats["cripta"]
     assert "J2" not in combat_state.order                    # not yet: they were placed, not moved in
-    from engine import combat as combat_mod
+    from mmmrpg.engine import combat as combat_mod
     combat_mod.join_if_fighting(w, "J2", w2)
     assert "J2" in combat_state.order
 

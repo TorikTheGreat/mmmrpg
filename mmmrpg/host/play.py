@@ -1,6 +1,6 @@
 """Interactive game REPL over the simulated transport.
 
-    python -m host.play content/campaign.toml
+    python -m mmmrpg.host.play content/campaign.toml
 
 Drive the world as different player nodes; the engine processes each message
 and prints the replies it sends back.
@@ -14,11 +14,11 @@ import sys
 import time
 from pathlib import Path
 
-from engine import dispatch
-from engine.errors import ContentError
-from engine.loader import load_content
-from engine.state import WorldState
-from transport.sim import SimTransport, format_incoming, format_outgoing, parse_line
+from mmmrpg.engine import dispatch
+from mmmrpg.engine.errors import ContentError
+from mmmrpg.engine.loader import load_content
+from mmmrpg.engine.state import WorldState
+from mmmrpg.transport.sim import SimTransport, format_incoming, format_outgoing, parse_line
 
 _BANNER = (
     "MMMRPG — game REPL\n"
@@ -33,7 +33,7 @@ def main(argv: list[str] | None = None) -> int:
     engine as the real host, with the radio swapped for a keyboard."""
     argv = sys.argv[1:] if argv is None else argv
     if not argv:
-        print("usage: python -m host.play <campaign.toml>")
+        print("usage: python -m mmmrpg.host.play <campaign.toml>")
         return 2
     path = Path(argv[0])
     try:

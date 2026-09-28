@@ -7,13 +7,13 @@ import json
 
 import pytest
 
-from engine import combat
-from engine.dispatch import handle_message
-from engine.errors import SaveError
-from engine.model import Chapter, Location
-from engine.saves import JsonSaveFile, SAVE_FORMAT, restore, snapshot
+from mmmrpg.engine import combat
+from mmmrpg.engine.dispatch import handle_message
+from mmmrpg.engine.errors import SaveError
+from mmmrpg.engine.model import Chapter, Location
+from mmmrpg.engine.saves import JsonSaveFile, SAVE_FORMAT, restore, snapshot
 from helpers import ch, content_of, dm, enter_adventure, new_world, with_char
-from engine.message import Message
+from mmmrpg.engine.message import Message
 
 
 def _mid_game_world():
@@ -48,8 +48,8 @@ def _mid_game_world():
     dm(w, "J5", "1")     # hear the offer
     dm(w, "J5", "1")     # take the mark -> key minted
 
-    from engine import settlements
-    from engine.state import QuestProgress
+    from mmmrpg.engine import settlements
+    from mmmrpg.engine.state import QuestProgress
     w.characters["J2"].quests["la_fundacion_del_faro"] = QuestProgress(objective=1, done=True)
     settlements.found(w, "J2", w.characters["J2"], "el_faro")   # a town on the map
     return w

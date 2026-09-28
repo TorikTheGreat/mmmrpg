@@ -87,7 +87,7 @@ que los veas antes:
 - **Terminar de unificar los otorgamientos**: `grants.py` aplica flags,
   objetos y efectos, pero las consecuencias que siguen (llaves, fundaciones,
   deudas, misiones) se repiten en 3–4 lugares. Recomendado.
-- **`host.play` sobre la sesión real** (`HostSession`): hoy el simulador de
+- **`mmmrpg.host.play` sobre la sesión real** (`HostSession`): hoy el simulador de
   terminal tiene su propio bucle y muestra los mensajes sin empaquetar
   (distinto de lo que va por el aire). Cambia lo que imprime el simulador.
 - **Reloj virtual en `--sim`**: el modo simulado acelera las esperas del
@@ -104,9 +104,11 @@ que los veas antes:
 ---
 
 - **Publicar en PyPI** (idea de Marco, 2026-09-27: «como Evennia»). Falta:
-  (1) un espacio de nombres propio (`mmmrpg.engine`, `mmmrpg.host`…; hoy
-  `engine`/`host`/`transport`/`ui` chocarían con otros paquetes) — mecánico
-  pero toca todos los imports: conviene pronto; (2) comandos instalables
+  (1) ~~un espacio de nombres propio (`mmmrpg.engine`, `mmmrpg.host`…;
+  `engine`/`host`/`transport`/`ui` chocaban con otros paquetes)~~ **HECHO
+  (2026-09-28):** todo vive bajo `mmmrpg/`; los comandos pasan a
+  `python -m mmmrpg.engine`, `python -m mmmrpg.host`, etc. (DESIGN §8);
+  (2) comandos instalables
   (`mmmrpg-host`, `mmmrpg-play`, `mmmrpg-check`, `mmmrpg-radio`,
   `mmmrpg-explore`); (3) un andamiaje `mmmrpg new <campaña>`; (4) versionar
   el formato del TOML con aviso y migración, como `SAVE_FORMAT`; (5) versión,
@@ -115,9 +117,12 @@ que los veas antes:
 
 ## 3. Radios y red
 
-- **IMPORTANTE (encontrado por radio, 2026-09-27): una radio que se resetea
-  queda muda ante el GM.** El reset de configuración le genera un par de
-  claves nuevo; el GM guarda la clave vieja de ese nodo y la firmware se niega
+- **IMPORTANTE (encontrado por radio, 2026-09-27): una radio con reset DE
+  FÁBRICA (o reflasheada) queda muda ante el GM** — un reinicio normal o
+  borrar la lista de nodos NO lo provoca (las claves se conservan), y los
+  canales siguen funcionando (usan la clave del canal); lo que se rompe son
+  los DMs, que es todo lo personal del juego. El reset de fábrica de la
+  configuración le genera un par de claves nuevo; el GM guarda la clave vieja de ese nodo y la firmware se niega
   a reemplazarla (protección contra suplantación), así que los DMs del jugador
   llegan pero el GM no los puede descifrar — sin ningún aviso, ni al jugador
   ni al GM. Nos pasó con el Heltec `!09d64884` tras la prueba del QR (reset +

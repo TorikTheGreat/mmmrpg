@@ -1,7 +1,7 @@
 """The transport contract over the simulator, plus payload splitting."""
 
-from engine.message import Message
-from transport.sim import SimTransport, parse_line
+from mmmrpg.engine.message import Message
+from mmmrpg.transport.sim import SimTransport, parse_line
 
 
 # --- simulated transport contract -------------------------------------
@@ -69,13 +69,13 @@ def test_parse_unknown_meta_command_is_error():
 # --- telemetry: radio metadata as first-class columns ------------------
 
 def test_link_fields_extracts_snr_rssi_and_hops():
-    from transport.meshtastic_transport import link_fields
+    from mmmrpg.transport.meshtastic_transport import link_fields
     packet = {"rxSnr": 9.5, "rxRssi": -28, "hopStart": 3, "hopLimit": 1}
     assert link_fields(packet) == {"snr": 9.5, "rssi": -28, "hops": 2}
 
 
 def test_link_fields_blanks_what_the_firmware_omitted():
-    from transport.meshtastic_transport import link_fields
+    from mmmrpg.transport.meshtastic_transport import link_fields
     # old firmware may omit hopStart: half a pair must not fake a hop count
     assert link_fields({"rxSnr": None, "hopLimit": 3}) == {"snr": "", "rssi": "", "hops": ""}
 
@@ -83,7 +83,7 @@ def test_link_fields_blanks_what_the_firmware_omitted():
 def test_telemetry_writes_the_link_columns(tmp_path):
     import csv
 
-    from transport.telemetry import Telemetry
+    from mmmrpg.transport.telemetry import Telemetry
 
     t = Telemetry(tmp_path / "t.csv")
     t.log("rx_chan", node="!aa", snr=9.5, rssi=-28, hops=2, text="hola")
@@ -95,7 +95,7 @@ def test_telemetry_writes_the_link_columns(tmp_path):
 def test_telemetry_rotates_a_csv_with_an_old_header(tmp_path):
     """We append across sessions; after a schema change the old header would
     mislabel every new row. The old file is kept — it is playtest data."""
-    from transport.telemetry import FIELDS, Telemetry
+    from mmmrpg.transport.telemetry import FIELDS, Telemetry
 
     path = tmp_path / "t.csv"
     path.write_text("ts_iso,event\n2026-01-01,rx\n", encoding="utf-8")
@@ -109,18 +109,18 @@ def test_telemetry_rotates_a_csv_with_an_old_header(tmp_path):
 def test_the_engines_packet_budget_fits_the_radios_limit():
     """The engine sizes its packets by its own budget (it may not import the
     transport); this keeps that budget inside what the radio will carry."""
-    from engine.delivery import PACKET_BUDGET
-    from transport.meshtastic_transport import MAX_TEXT_BYTES
+    from mmmrpg.engine.delivery import PACKET_BUDGET
+    from mmmrpg.transport.meshtastic_transport import MAX_TEXT_BYTES
     assert PACKET_BUDGET <= MAX_TEXT_BYTES
 
 
 def test_split_payload_passes_short_text_through():
-    from transport.meshtastic_transport import split_payload
+    from mmmrpg.transport.meshtastic_transport import split_payload
     assert split_payload("hola") == ["hola"]
 
 
 def test_split_payload_prefers_line_and_word_breaks():
-    from transport.meshtastic_transport import split_payload
+    from mmmrpg.transport.meshtastic_transport import split_payload
     text = "línea uno con acentos áéíóú\n" * 12          # well over one packet
     chunks = split_payload(text)
     assert len(chunks) > 1
@@ -133,7 +133,7 @@ def test_split_payload_prefers_line_and_word_breaks():
 
 
 def test_split_payload_never_cuts_inside_a_utf8_character():
-    from transport.meshtastic_transport import split_payload
+    from mmmrpg.transport.meshtastic_transport import split_payload
     text = "ñ" * 400                                     # one giant word, 2 bytes each
     chunks = split_payload(text)
     assert all(len(c.encode("utf-8")) <= 180 for c in chunks)
@@ -154,7 +154,7 @@ class _FakeIface:
 
 
 def _announcer(user):
-    from transport.meshtastic_transport import MeshtasticTransport
+    from mmmrpg.transport.meshtastic_transport import MeshtasticTransport
     t = object.__new__(MeshtasticTransport)
     t._iface, t.node, t.announce_slot, t.telemetry = _FakeIface(user), "!00000001", 1, None
     t._throttle = lambda: None
@@ -186,7 +186,7 @@ def test_no_announcement_without_a_mac():
 def test_a_closed_transport_stops_listening():
     """Every reconnect swaps transports; the old one must not keep hearing."""
     from pubsub import pub
-    from transport.meshtastic_transport import MeshtasticTransport
+    from mmmrpg.transport.meshtastic_transport import MeshtasticTransport
 
     class _Iface:
         closed = False
@@ -207,7 +207,7 @@ def test_a_closed_transport_stops_listening():
 # --- retrying through a radio's reboot ------------------------------------
 
 def test_a_reboot_is_waited_out_and_the_job_retried(monkeypatch):
-    import transport.provision as prov
+    import mmmrpg.transport.provision as prov
     monkeypatch.setattr(prov.time, "sleep", lambda s: None)
     calls, logs = [], []
 
@@ -221,7 +221,7 @@ def test_a_reboot_is_waited_out_and_the_job_retried(monkeypatch):
 
 
 def test_retrying_gives_up_after_the_last_attempt(monkeypatch):
-    import transport.provision as prov
+    import mmmrpg.transport.provision as prov
     slept = []
     monkeypatch.setattr(prov.time, "sleep", slept.append)
     assert prov.retry_through_reboot(lambda n: None, attempts=3, label="x",

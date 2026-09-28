@@ -15,7 +15,7 @@ sees): the goblin leaves, the crypt is won without a blow, all go home.
 from __future__ import annotations
 
 from rf_bench import Bench, run            # first: it puts the repo root on sys.path
-from engine.state import PendingDialogue
+from mmmrpg.engine.state import PendingDialogue
 
 ADVENTURE = "cripta_del_goblin"
 

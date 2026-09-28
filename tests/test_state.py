@@ -5,8 +5,8 @@ import random
 import pytest
 
 from helpers import new_world
-from engine.model import CharacterStart
-from engine.state import (
+from mmmrpg.engine.model import CharacterStart
+from mmmrpg.engine.state import (
     WorldState, apply_effects, character_rng, full_heal,
     new_character, roll_effect,
 )

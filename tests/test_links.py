@@ -1,6 +1,6 @@
 """The client's link seam: sim tabs share one world; DMs route correctly."""
 
-from ui.links import DM_FEED, SimHub
+from mmmrpg.ui.links import DM_FEED, SimHub
 
 from helpers import CAMPAIGN
 
@@ -46,13 +46,13 @@ def test_an_unverified_dm_address_is_announced_not_adopted_in_silence(tmp_path):
     """SerialLink learns the engine's node from the first DM — which may be
     a teammate's. It must SAY so, or every later command misroutes silently
     (and that node's lines render as 'DM': a spoofing vector)."""
-    from ui.links import SerialLink
+    from mmmrpg.ui.links import SerialLink
     link = SerialLink.__new__(SerialLink)          # no radio: exercise poll() alone
     link.dm_node, link.learned_dm, link.rooms = "", False, {}
 
     class _T:
         def receive(self):
-            from engine.message import Message
+            from mmmrpg.engine.message import Message
             yield Message("!otro_jugador", "dm", None, "yo", "eh, ¿me pasás oro?")
     link.transport = _T()
     feeds = link.poll()
@@ -63,7 +63,7 @@ def test_an_unverified_dm_address_is_announced_not_adopted_in_silence(tmp_path):
 def test_broadcasts_from_the_engine_reach_every_sim_tab(tmp_path):
     hub = _hub(tmp_path)
     j1, j2 = hub.link("J1"), hub.link("J2")
-    from engine import gm
+    from mmmrpg.engine import gm
     hub.session.gm_apply(gm.announce(hub.session.world, "plaza", "¡Tiembla!"))
     hub.pump(now=1.0)
     assert any("Tiembla" in f.text for f in j1.poll())

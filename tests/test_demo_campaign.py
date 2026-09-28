@@ -11,8 +11,8 @@ it gets a beat here.
 
 import json
 
-from engine.render import look_text
-from engine.saves import restore, snapshot
+from mmmrpg.engine.render import look_text
+from mmmrpg.engine.saves import restore, snapshot
 from helpers import ch, content_of, dm, new_world, pick, texts, with_char
 
 
@@ -130,7 +130,7 @@ def test_the_demo_campaign_end_to_end():
     assert "J2" in w.secrets["el_nido"].holders
     assert "J1" not in w.secrets["el_nido"].holders
 
-    from engine import raids
+    from mmmrpg.engine import raids
     dm(w, "J1", "ir plaza")
     dm(w, "J2", "ir plaza")
     ana_gold, bruno_gold = ana.gold, bruno.gold
@@ -213,7 +213,7 @@ def test_every_chapter_fits_the_channel_budget():
     rooms than there are adventure channel slots, and the world must fit its
     pool — a room past the budget broadcasts into the void (transport drops
     it). This is the test that will catch the alpha campaign too."""
-    from transport.channels import ADVENTURE_SLOTS, WORLD_SLOTS
+    from mmmrpg.transport.channels import ADVENTURE_SLOTS, WORLD_SLOTS
 
     w = new_world()
     # static rooms only: founded settlements ride their own slot pool

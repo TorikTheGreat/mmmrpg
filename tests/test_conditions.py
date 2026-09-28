@@ -1,7 +1,7 @@
 """The condition grammar, read the same way by the game, the chapter edges
-and the loader's checks (engine/conditions.py)."""
+and the loader's checks (mmmrpg/engine/conditions.py)."""
 
-from engine import conditions
+from mmmrpg.engine import conditions
 from helpers import new_world, with_char
 
 

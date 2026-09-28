@@ -1,8 +1,8 @@
-"""Naming things: players type what they read (engine/names.py) — names
+"""Naming things: players type what they read (mmmrpg/engine/names.py) — names
 with capitals or without accents, rooms and creatures by their name, and
 words too short or too ambiguous to name anything."""
 
-from engine import names
+from mmmrpg.engine import names
 from helpers import ch, dm, enter_adventure, new_world, texts, with_char
 
 

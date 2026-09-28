@@ -1,4 +1,4 @@
-"""The player-facing language is a campaign choice (engine/vocab.py).
+"""The player-facing language is a campaign choice (mmmrpg/engine/vocab.py).
 
 Marco, 2026-09-27: infrastructure is English; what players read is
 localizable, Spanish first, and adopting the game in another language must
@@ -7,8 +7,8 @@ be simple — one vocabulary module per language, picked by the campaign.
 
 import pytest
 
-from engine import vocab, vocab_es
-from engine.errors import ContentError
+from mmmrpg.engine import vocab, vocab_es
+from mmmrpg.engine.errors import ContentError
 
 
 def test_every_word_of_the_language_reaches_the_engine():
@@ -34,7 +34,7 @@ def test_a_campaign_names_a_language_it_has_words_for(tmp_path):
     import shutil
     from pathlib import Path
 
-    from engine.loader import load_campaign
+    from mmmrpg.engine.loader import load_campaign
     root = tmp_path / "c"
     shutil.copytree(Path(__file__).resolve().parent.parent / "content", root)
     path = root / "campaign.toml"

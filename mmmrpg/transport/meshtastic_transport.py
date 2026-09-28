@@ -31,7 +31,7 @@ from meshtastic.protobuf import config_pb2, mesh_pb2, portnums_pb2
 from meshtastic.serial_interface import SerialInterface
 from pubsub import pub
 
-from engine.message import Message, split_text
+from mmmrpg.engine.message import Message, split_text
 
 from .base import Transport
 # PRIMARY_SLOT is LongFast — NEVER used for game broadcasts.

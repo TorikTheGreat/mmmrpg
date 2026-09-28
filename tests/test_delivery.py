@@ -1,12 +1,12 @@
-"""Packaging replies for the air (engine/delivery.py) — from the 2026-09-24
+"""Packaging replies for the air (mmmrpg/engine/delivery.py) — from the 2026-09-24
 radio playtest: a 4-DM burst whose order the player couldn't trust, and an
 option list split across two packets. Also the packing edges (numbering,
 exact fits, word-boundary cuts, verbatim resends) and the Reply invariants."""
 
-from engine import delivery
-from engine.reply import Reply
-from engine.delivery import PACKET_BUDGET, pack
-from engine.message import split_text
+from mmmrpg.engine import delivery
+from mmmrpg.engine.reply import Reply
+from mmmrpg.engine.delivery import PACKET_BUDGET, pack
+from mmmrpg.engine.message import split_text
 import pytest
 
 

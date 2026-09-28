@@ -7,12 +7,12 @@ anyone noticing. One healthy content load, then one mistake at a time.
 
 import pytest
 
-from engine import loader
-from engine.errors import ContentError
-from engine.loader.adventures import _validate_adventure
-from engine.loader.campaign import _validate_campaign
-from engine.loader.interactions import _validate_interaction
-from engine.model import (
+from mmmrpg.engine import loader
+from mmmrpg.engine.errors import ContentError
+from mmmrpg.engine.loader.adventures import _validate_adventure
+from mmmrpg.engine.loader.campaign import _validate_campaign
+from mmmrpg.engine.loader.interactions import _validate_interaction
+from mmmrpg.engine.model import (
     Edge, Encounter, Interaction, InteractionOption, InteractionStep, NpcPlacement, Raid,
 )
 from helpers import load_all

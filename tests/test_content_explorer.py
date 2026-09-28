@@ -5,7 +5,7 @@ pueden tomar, cada camino y cada diálogo». This keeps that true for whatever
 content comes next — the alpha campaign included.
 """
 
-from engine import conditions
+from mmmrpg.engine import conditions
 from tools import content_explorer as ce
 
 

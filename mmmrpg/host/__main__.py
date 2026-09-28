@@ -1,6 +1,6 @@
 """Run the game over a real Meshtastic radio (the DM node):
 
-    python -m host content/campaign.toml /dev/ttyUSB0
+    python -m mmmrpg.host content/campaign.toml /dev/ttyUSB0
 
 The engine is exactly the simulator's — only the transport differs.
 """
@@ -9,7 +9,7 @@ import sys
 import time
 from pathlib import Path
 
-from engine.errors import ContentError, SaveError
+from mmmrpg.engine.errors import ContentError, SaveError
 
 from .session import HostSession
 from .settings import DEBUG, POLL_SECONDS, TELEMETRY_PATH, default_telemetry
@@ -23,7 +23,7 @@ def main(argv: list[str] | None = None) -> int:
     change is saved to disk before it is transmitted."""
     argv = sys.argv[1:] if argv is None else argv
     if len(argv) != 2:
-        print("usage: python -m host <campaign.toml> <serial-port>")
+        print("usage: python -m mmmrpg.host <campaign.toml> <serial-port>")
         return 2
     campaign_path, port = Path(argv[0]), argv[1]
     telemetry = default_telemetry()

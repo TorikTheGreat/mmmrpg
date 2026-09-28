@@ -1,8 +1,8 @@
 """Turn-based combat over the channel: whose turn it is, reminders and
 expiry on the clock, victory and defeat, joining and fleeing a fight."""
 
-from engine import combat
-from engine.state import new_character
+from mmmrpg.engine import combat
+from mmmrpg.engine.state import new_character
 from helpers import attack, dm, enter_adventure, new_world, with_char
 
 

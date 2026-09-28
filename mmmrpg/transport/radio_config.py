@@ -25,7 +25,7 @@ from pathlib import Path
 
 from meshtastic.protobuf import apponly_pb2, channel_pb2, config_pb2
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]   # the repo root (mmmrpg/<pkg>/this.py)
 RADIO_TOML = ROOT / "radio.toml"
 JOIN_URL_BASE = "https://meshtastic.org/e/#"   # what the Meshtastic apps import
 

@@ -1,7 +1,7 @@
 """The command grammar: prefix rules per medium, keyword mapping, arg counts."""
 
-from engine import vocab_es
-from engine.commands import VERBS, parse_command
+from mmmrpg.engine import vocab_es
+from mmmrpg.engine.commands import VERBS, parse_command
 
 
 # --- DM: the whole message is a command --------------------------------

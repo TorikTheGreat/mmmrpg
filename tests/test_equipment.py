@@ -7,8 +7,8 @@ is your turn's action, like drinking a potion.
 
 import pytest
 
-from engine.errors import ContentError
-from engine.saves import restore, snapshot
+from mmmrpg.engine.errors import ContentError
+from mmmrpg.engine.saves import restore, snapshot
 from helpers import CAMPAIGN, ch, content_of, dm, enter_adventure, new_world, texts, with_char
 
 
@@ -90,7 +90,7 @@ def test_equipment_survives_a_save():
     ('slot = "arma"\ndamage = 0\n', "positive"),
 ])
 def test_equipment_content_is_checked(tmp_path, extra, match):
-    from engine.loader import load_campaign
+    from mmmrpg.engine.loader import load_campaign
     src = CAMPAIGN.read_text().replace(
         'id = "pocion"\n', 'id = "raro"\n  name = "Raro"\n  price = 1\n' + extra
         + '\n  [[shop.items]]\n  id = "pocion"\n', 1)

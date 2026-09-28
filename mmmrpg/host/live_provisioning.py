@@ -10,7 +10,7 @@ import base64
 import time
 from dataclasses import dataclass, field
 
-from engine.state import WorldState
+from mmmrpg.engine.state import WorldState
 
 from .channel_plan import (
     adventure_channel_plan, adventure_frequency_names, running_adventure,
@@ -65,7 +65,7 @@ def provision_live_channels(world: WorldState, transport, port: str,
     try:
         # Imported here: the host must import where the Meshtastic library
         # isn't installed (the simulated front-ends never get this far).
-        from transport.provision import provision
+        from mmmrpg.transport.provision import provision
         # Ours to overwrite: settlements, and every adventure frequency this
         # content can put in the adventure slots (the generic and each
         # adventure's own).

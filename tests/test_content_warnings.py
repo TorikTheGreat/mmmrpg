@@ -1,8 +1,8 @@
-"""content_warnings (engine/loader/hygiene.py): what the loader flags but
+"""content_warnings (mmmrpg/engine/loader/hygiene.py): what the loader flags but
 still loads — text the radios cannot show, lists or messages that
 cannot fit a packet, negated typos, the engine's own brackets."""
 
-from engine.loader import content_warnings, load_content
+from mmmrpg.engine.loader import content_warnings, load_content
 from helpers import CAMPAIGN
 
 
@@ -29,7 +29,7 @@ def test_the_npc_introduction_counts_toward_the_narrative():
 
 
 def test_the_completion_warning_measures_the_real_message():
-    import engine.loader as L
+    import mmmrpg.engine.loader as L
     c = load_content(CAMPAIGN)
     def warned():
         w = L.content_warnings(c)

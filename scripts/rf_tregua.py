@@ -18,7 +18,7 @@ from __future__ import annotations
 import time
 
 from rf_bench import Bench, run            # first: it puts the repo root on sys.path
-from engine import gm
+from mmmrpg.engine import gm
 
 PATROL_PASSES = 5
 PATROL_GAP = 30                  # s of host loop between passes: the news must go out

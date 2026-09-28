@@ -9,9 +9,9 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from engine.state import WorldState
-from transport.base import Transport
-from transport.channels import SEND_GAP
+from mmmrpg.engine.state import WorldState
+from mmmrpg.transport.base import Transport
+from mmmrpg.transport.channels import SEND_GAP
 
 from .channel_plan import channel_map
 from .settings import DEBUG
@@ -29,7 +29,7 @@ def dm_transport(port: str, world: WorldState, telemetry=None) -> Transport:
     Raises whatever the serial library raises when the radio isn't there."""
     # Imported here: the simulated front-ends (and tests) import the host
     # where the Meshtastic library isn't installed.
-    from transport.meshtastic_transport import MeshtasticTransport
+    from mmmrpg.transport.meshtastic_transport import MeshtasticTransport
     return MeshtasticTransport(port, channel_map(world), send_gap=SEND_GAP, debug=DEBUG,
                                telemetry=telemetry)
 
@@ -37,14 +37,14 @@ def dm_transport(port: str, world: WorldState, telemetry=None) -> Transport:
 def player_transport(port: str, rooms: dict[str, int]) -> Transport:
     """A player's radio on `port`, listening on `rooms` (the channel name ->
     slot map it was provisioned with: `channel_plan.player_rooms`)."""
-    from transport.meshtastic_transport import MeshtasticTransport   # see dm_transport
+    from mmmrpg.transport.meshtastic_transport import MeshtasticTransport   # see dm_transport
     return MeshtasticTransport(port, rooms, send_gap=SEND_GAP)
 
 
 def open_radio(port: str, world: WorldState, telemetry=None, *, attempts: int = 1,
                wait: float = 3.0, warn=warn_stderr):
     """Open the DM radio on the live channel map; None if it won't come up."""
-    from transport.provision import retry_through_reboot   # radio-only (see dm_transport)
+    from mmmrpg.transport.provision import retry_through_reboot   # radio-only (see dm_transport)
     return retry_through_reboot(lambda _: dm_transport(port, world, telemetry),
                                 attempts=attempts, wait=wait, label="open radio", log=warn)
 
@@ -88,7 +88,7 @@ def air_warnings(lora, path: Path | None = None) -> list[str]:
     `scripts/setup_channels.py` on it."""
     # Imported here: radio.toml is validated against the Meshtastic enums,
     # and the host must import where that library isn't installed.
-    from transport.radio_config import RADIO_TOML, load_radio_config, lora_differences
+    from mmmrpg.transport.radio_config import RADIO_TOML, load_radio_config, lora_differences
     path = path or RADIO_TOML
     try:
         cfg = load_radio_config(path)

@@ -33,11 +33,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from engine.errors import ContentError                       # noqa: E402
-from engine.loader import (                                  # noqa: E402
+from mmmrpg.engine.errors import ContentError                       # noqa: E402
+from mmmrpg.engine.loader import (                                  # noqa: E402
     load_adventure, load_bestiary, load_npc, load_origin,
 )
-from engine.model import Interaction, InteractionOption      # noqa: E402
+from mmmrpg.engine.model import Interaction, InteractionOption      # noqa: E402
 
 LEGEND = ("> 🔒 condición · ⚑+/⚑− flag de personaje · 🌍 flag de mundo · "
           "Δ efectos · 🎒 objetos · 📜 quest · 📣 anuncio público")

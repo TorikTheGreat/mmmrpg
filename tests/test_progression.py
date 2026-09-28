@@ -11,7 +11,7 @@ by stage: 3 reads "novice", 20 reads "veteran" — different audiences, same
 category (Marco's framing: thresholds are stages, not rankings).
 """
 
-from engine.loader import content_warnings, load_content
+from mmmrpg.engine.loader import content_warnings, load_content
 from helpers import CAMPAIGN, ch, enter_adventure, new_world, with_char
 
 
@@ -91,7 +91,7 @@ def test_a_creature_avoids_the_politically_heavy():
     the nobody always standing, "avoid" means the heavy one is NEVER struck
     — a rule that merely de-prioritized J1 would fail this."""
     w = new_world()
-    from engine.model import StanceRule
+    from mmmrpg.engine.model import StanceRule
     w.bestiary["goblin"].hit_chance = 100          # every swing lands
     with_char(w, "J1", name="Peso", location="plaza", hit_chance=0)
     enter_adventure(w, "J1")
@@ -114,8 +114,8 @@ def test_a_creature_avoids_the_politically_heavy():
 
 
 def test_a_raid_rule_spares_by_condition():
-    from engine import raids
-    from engine.model import RaidRule
+    from mmmrpg.engine import raids
+    from mmmrpg.engine.model import RaidRule
     w = new_world()
     intocable = with_char(w, "J1", name="Peso", location="plaza", gold=50)
     intocable.flags.update({f"milestone.politica.h{i}" for i in range(5)})
@@ -137,7 +137,7 @@ def test_the_downed_still_earn_the_first_defeat():
     enter_adventure(w, "J1")
     with_char(w, "J2", name="Caído", location="plaza", hit_chance=0)
     enter_adventure(w, "J2")
-    from engine import combat as combat_mod
+    from mmmrpg.engine import combat as combat_mod
     ch(w, "J1", "cripta", "!atacar goblin")
     w.characters["J2"].hp = 0                      # falls mid-fight, stays in the order
     for _ in range(4):                             # expire whoever's turn + J1 strikes
@@ -219,7 +219,7 @@ def test_clearing_an_engine_raised_flag_is_not_a_typo():
 def test_an_edge_gated_on_hitos_is_warned():
     """Chapter edges only understand instance flag.* and world.* — a `hitos`
     gate there silently never fires; hygiene must say so."""
-    from engine.model import Edge
+    from mmmrpg.engine.model import Edge
     c = load_content(CAMPAIGN)
     crypt = c.adventures["cripta_del_goblin"]
     crypt.chapters["descenso"].paths.append(

@@ -15,7 +15,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
 
-from engine.message import Message
+from mmmrpg.engine.message import Message
 
 
 class Transport(ABC):

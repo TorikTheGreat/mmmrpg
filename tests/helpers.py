@@ -10,12 +10,12 @@ import pickle
 from dataclasses import replace
 from pathlib import Path
 
-from engine.dispatch import handle_message
-from engine.interaction import option_number
-from engine.loader import Content, load_content
-from engine.message import Message
-from engine.reply import Reply
-from engine.state import WorldState, new_character
+from mmmrpg.engine.dispatch import handle_message
+from mmmrpg.engine.interaction import option_number
+from mmmrpg.engine.loader import Content, load_content
+from mmmrpg.engine.message import Message
+from mmmrpg.engine.reply import Reply
+from mmmrpg.engine.state import WorldState, new_character
 
 ROOT = Path(__file__).resolve().parent.parent
 CONTENT = ROOT / "content"
@@ -104,7 +104,7 @@ def party_in_bodega(world: WorldState, chapter: str = "la_guarida",
                     nodes: tuple[str, ...] = ("J1", "J2")):
     """Players (named after their nodes, sure to hit and to kill) inside
     la_bodega_del_cuervo, at `chapter` — the stage for scenes and decisions."""
-    from engine import story
+    from mmmrpg.engine import story
     for n in nodes:
         with_char(world, n, name=n, location="plaza", hit_chance=100, attack=100)
         world.admit(n, "la_bodega_del_cuervo", force=True, at="patio")

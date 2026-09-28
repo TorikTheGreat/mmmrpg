@@ -6,7 +6,7 @@ content, the room exists and routes on its own channel, members hold the key
 
 import json
 
-from engine.saves import restore, snapshot
+from mmmrpg.engine.saves import restore, snapshot
 from helpers import content_of, dm, new_world, pick, texts, with_char
 
 
@@ -117,7 +117,7 @@ def test_everything_survives_a_restart():
 def test_restore_refuses_an_undeclared_founded_settlement():
     import pytest
 
-    from engine.errors import SaveError
+    from mmmrpg.engine.errors import SaveError
 
     w = _militia_town()
     _found_el_faro(w)
@@ -130,8 +130,8 @@ def test_restore_refuses_an_undeclared_founded_settlement():
 # --- the DM radio's side (pure planning; serial writing is transport) ----
 
 def test_the_host_plans_the_settlement_slot():
-    from host.channel_plan import channel_map, settlement_channel_plan
-    from transport.channels import SETTLEMENT_SLOTS
+    from mmmrpg.host.channel_plan import channel_map, settlement_channel_plan
+    from mmmrpg.transport.channels import SETTLEMENT_SLOTS
 
     w = _militia_town()
     assert settlement_channel_plan(w) == []            # nothing founded, no plan
@@ -151,7 +151,7 @@ def test_a_refused_door_still_delivers_the_faction_keys():
     recovery path (recruitment options hide once joined)."""
     import dataclasses
 
-    from engine.model import InteractionOption
+    from mmmrpg.engine.model import InteractionOption
 
     w = _militia_town()
     _found_el_faro(w)
@@ -177,8 +177,8 @@ def test_a_refused_door_still_delivers_the_faction_keys():
 def test_settlement_ids_and_names_cannot_collide_with_secret_channels(tmp_path):
     import pytest
 
-    from engine.errors import ContentError
-    from engine.loader import Content, load_campaign, validate_content
+    from mmmrpg.engine.errors import ContentError
+    from mmmrpg.engine.loader import Content, load_campaign, validate_content
 
     base = ('[campaign]\nid = "x"\nname = "X"\nkey_phrase = "x"\n'
             '[world]\nlocations = ["plaza"]\n[locations.plaza]\nname = "Plaza"\n'
@@ -203,8 +203,8 @@ def test_settlement_ids_and_names_cannot_collide_with_secret_channels(tmp_path):
 
 
 def test_an_edge_reading_a_non_edge_verb_is_warned():
-    from engine.loader import Content, content_warnings
-    from engine.model import Edge
+    from mmmrpg.engine.loader import Content, content_warnings
+    from mmmrpg.engine.model import Edge
     from helpers import load_all
 
     campaign, adventures, _, npcs, quests, factions = load_all()
@@ -219,7 +219,7 @@ def test_delivery_and_radio_agree_on_the_channel_name():
     """What the key DM tells the player to type must be EXACTLY what the DM
     radio is provisioned with — Meshtastic matches by hash(name, psk), so a
     mismatch is an unhearable channel (round-2 review regression)."""
-    from host.channel_plan import settlement_channel_plan
+    from mmmrpg.host.channel_plan import settlement_channel_plan
 
     w = _militia_town()
     replies = _found_el_faro(w)
@@ -231,7 +231,7 @@ def test_delivery_and_radio_agree_on_the_channel_name():
 def test_hygiene_survives_settlements_without_secret_channels(tmp_path):
     """Round-2 regression: an indentation slip made content_warnings crash
     (UnboundLocalError) on a campaign with settlements and zero secrets."""
-    from engine.loader import Content, content_warnings, load_campaign
+    from mmmrpg.engine.loader import Content, content_warnings, load_campaign
 
     src = ('[campaign]\nid = "x"\nname = "X"\nkey_phrase = "x"\n'
            '[world]\nlocations = ["plaza"]\n[locations.plaza]\nname = "Plaza"\n'
@@ -271,8 +271,8 @@ def test_an_unaffordable_payment_fails_whole_and_is_retryable():
 def test_a_settlement_is_not_founded_before_its_chain_is_complete():
     """`found_when` is evaluated at founding (Marco, 2026-09-27): a
     `found_settlement` reached early raises nothing, and says so."""
-    from engine import settlements
-    from engine.state import QuestProgress
+    from mmmrpg.engine import settlements
+    from mmmrpg.engine.state import QuestProgress
     w = new_world()
     char = with_char(w, "J1", location="plaza")
     char.faction = "milicia"

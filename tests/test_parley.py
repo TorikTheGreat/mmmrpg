@@ -8,9 +8,9 @@ the creature leaving the room (`retreats`) or striking first (`attacks`).
 
 import pytest
 
-from engine import interaction
-from engine.errors import ContentError
-from engine.saves import restore, snapshot
+from mmmrpg.engine import interaction
+from mmmrpg.engine.errors import ContentError
+from mmmrpg.engine.saves import restore, snapshot
 from helpers import ch, content_of, dm, new_world, pick, texts, with_char
 
 BODEGA = "la_bodega_del_cuervo"
@@ -141,7 +141,7 @@ def test_a_parley_survives_a_save():
 # --- content checks ------------------------------------------------------------
 
 def _graph_with(**option_fields):
-    from engine.model import Interaction, InteractionOption, InteractionStep
+    from mmmrpg.engine.model import Interaction, InteractionOption, InteractionStep
     return Interaction(start="a", steps={"a": InteractionStep(
         id="a", prompt="?", options=[InteractionOption(text="x", **option_fields)])})
 
@@ -157,13 +157,13 @@ def _graph_with(**option_fields):
     ({"creature": "retreats", "next": "a"}, True, "ending"),
 ])
 def test_parley_fields_are_checked(fields, parley, match):
-    from engine.loader.interactions import _validate_interaction
+    from mmmrpg.engine.loader.interactions import _validate_interaction
     with pytest.raises(ContentError, match=match):
         _validate_interaction(_graph_with(**fields), "x", parley=parley)
 
 
 def test_a_parley_needs_a_placed_creature(tmp_path):
-    from engine.loader import load_adventure, load_bestiary
+    from mmmrpg.engine.loader import load_adventure, load_bestiary
     from helpers import CAMPAIGN
     bestiary = load_bestiary(CAMPAIGN.parent / "bestiary")
     src = (CAMPAIGN.parent / "adventures" / "la_bodega_del_cuervo.toml").read_text()

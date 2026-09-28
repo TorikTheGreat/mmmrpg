@@ -8,7 +8,7 @@ refactor quietly moved it.
 
 import pytest
 
-from transport.calibration import (
+from mmmrpg.transport.calibration import (
     PLAYABLE_P90_S, RSSI_TOO_CLOSE, GapTrial, LatencyMatcher, Rung, ceiling,
     percentile, proximity_advice, recommend_gap,
 )

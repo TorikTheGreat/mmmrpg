@@ -5,10 +5,10 @@ its result survives a restart.
 
 import json
 
-from engine import quests
-from engine.model import Quest, QuestObjective
-from engine.state import QuestProgress
-from engine.saves import restore, snapshot
+from mmmrpg.engine import quests
+from mmmrpg.engine.model import Quest, QuestObjective
+from mmmrpg.engine.state import QuestProgress
+from mmmrpg.engine.saves import restore, snapshot
 from helpers import ask_roque_about_the_thief, ch, content_of, dm, new_world, texts, with_char
 
 
@@ -132,8 +132,8 @@ def test_a_bare_string_condition_list_is_rejected_at_load(tmp_path):
     explode into per-character conditions that are silently false forever."""
     import pytest
 
-    from engine.errors import ContentError
-    from engine.loader import load_quest
+    from mmmrpg.engine.errors import ContentError
+    from mmmrpg.engine.loader import load_quest
 
     src = (tmp_path / "q.toml")
     src.write_text('[quest]\nid = "x"\n[[objectives]]\ndescription = "y"\n'
@@ -145,7 +145,7 @@ def test_a_bare_string_condition_list_is_rejected_at_load(tmp_path):
 def test_restore_refuses_a_stringly_done_flag():
     import pytest
 
-    from engine.errors import SaveError
+    from mmmrpg.engine.errors import SaveError
 
     w = new_world()
     _with_quest(w)
@@ -160,7 +160,7 @@ def test_progress_is_saved_by_objective_id_and_drift_fails_loudly():
     mid-quest character onto a different goal."""
     import pytest
 
-    from engine.errors import SaveError
+    from mmmrpg.engine.errors import SaveError
 
     w = new_world()
     _with_quest(w)
@@ -187,7 +187,7 @@ def test_progress_is_saved_by_objective_id_and_drift_fails_loudly():
 def test_restore_refuses_a_stringly_world_flag_list():
     import pytest
 
-    from engine.errors import SaveError
+    from mmmrpg.engine.errors import SaveError
 
     w = new_world()
     with_char(w, "J1")
@@ -203,8 +203,8 @@ def test_duplicate_objective_ids_are_rejected_at_load(tmp_path):
     progress onto the first match."""
     import pytest
 
-    from engine.errors import ContentError
-    from engine.loader import load_quest
+    from mmmrpg.engine.errors import ContentError
+    from mmmrpg.engine.loader import load_quest
 
     src = tmp_path / "q.toml"
     src.write_text('[quest]\nid = "x"\n'
@@ -219,7 +219,7 @@ def test_duplicate_objective_ids_are_rejected_at_load(tmp_path):
 def test_a_cost_nobody_can_refuse_becomes_a_debt():
     """Marco, 2026-09-27: where a gold loss can't be refused, gold stops at 0
     and the character is marked `debtor`; paying it back is the campaign's."""
-    from engine.state import settle_debt
+    from mmmrpg.engine.state import settle_debt
     w = new_world()
     char = with_char(w, "J1", location="plaza", gold=3)
     char.gold -= 10
@@ -229,8 +229,8 @@ def test_a_cost_nobody_can_refuse_becomes_a_debt():
 
 
 def test_walking_out_owing_gold_tells_the_player():
-    from engine import abandon
-    from engine.model import InteractionOption
+    from mmmrpg.engine import abandon
+    from mmmrpg.engine.model import InteractionOption
     from helpers import enter_adventure
     w = new_world()
     char = with_char(w, "J1", location="plaza", gold=2)

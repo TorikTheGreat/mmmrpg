@@ -4,9 +4,9 @@ environment can tune (MESH_REPLY_DELAY, MESH_DEBUG, MESH_TELEMETRY)."""
 import os
 from pathlib import Path
 
-from transport.telemetry import Telemetry
+from mmmrpg.transport.telemetry import Telemetry
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]   # the repo root (mmmrpg/<pkg>/this.py)
 TELEMETRY_PATH = ROOT / "telemetry.csv"   # one CSV row per rx/tx/ack/chapter, for later analysis
 SAVES_DIR = ROOT / "saves"                # one save per campaign id, gitignored
 BLOCKLIST_PATH = ROOT / "blocklist.json"  # JSON array of node ids; deployment config, not state

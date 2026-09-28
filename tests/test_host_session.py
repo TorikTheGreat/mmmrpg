@@ -5,14 +5,14 @@ reconnection, the DM's announcements, scene clocks, sending across a
 channel remap, and the blocklist file.
 """
 
-from engine import gm
-from host.session import HostSession, transition_aware_send
-from engine.message import Message
-from transport.sim import SimTransport
+from mmmrpg.engine import gm
+from mmmrpg.host.session import HostSession, transition_aware_send
+from mmmrpg.engine.message import Message
+from mmmrpg.transport.sim import SimTransport
 
 from helpers import CAMPAIGN, ch, party_in_bodega
-from engine.model import NpcPlacement
-from engine.reply import Reply
+from mmmrpg.engine.model import NpcPlacement
+from mmmrpg.engine.reply import Reply
 
 
 def _session(tmp_path):
@@ -64,7 +64,7 @@ class _Radio(SimTransport):
 def test_a_lost_radio_is_reopened_and_its_inbox_survives(tmp_path, monkeypatch):
     """Playtest 2026-09-24: the T-Beam dropped off USB 8 s after boot and the
     host stayed up but deaf. Now it reopens by itself."""
-    import host.session as host
+    import mmmrpg.host.session as host
     monkeypatch.setattr(host, "REPLY_DELAY", 0)   # no airtime courtesy in a test
     old = _Radio()
     s = HostSession.boot(CAMPAIGN, transport=old, save_path=tmp_path / "s.json")
@@ -81,7 +81,7 @@ def test_a_lost_radio_is_reopened_and_its_inbox_survives(tmp_path, monkeypatch):
 
 def test_a_failed_reopen_keeps_the_salvaged_inbox(tmp_path, monkeypatch):
     """Review: the drained inbox was a local, lost if the first reopen failed."""
-    import host.session as host
+    import mmmrpg.host.session as host
     monkeypatch.setattr(host, "REPLY_DELAY", 0)
     old = _Radio()
     s = HostSession.boot(CAMPAIGN, transport=old, save_path=tmp_path / "s.json")
@@ -129,7 +129,7 @@ class _Announcing(SimTransport):
 
 def test_the_host_announces_itself_at_boot_and_periodically(tmp_path):
     """Bench 2026-09-24: radios that never heard the DM's key cannot DM it."""
-    import host.session as host
+    import mmmrpg.host.session as host
     t = _Announcing()
     s = HostSession.boot(CAMPAIGN, transport=t, save_path=tmp_path / "s.json")
     s.pump_once(now=0.0)
@@ -152,7 +152,7 @@ def test_a_reconnected_radio_announces_again(tmp_path):
 
 
 def test_a_newcomer_radio_gets_an_answer_within_a_minute(tmp_path):
-    import host.session as host
+    import mmmrpg.host.session as host
     t = _Announcing()
     t.newcomer = False
     s = HostSession.boot(CAMPAIGN, transport=t, save_path=tmp_path / "s.json")
@@ -183,7 +183,7 @@ def test_boot_without_radio_or_transport_is_refused(tmp_path):
 
 
 def test_one_newcomer_one_answer(tmp_path):
-    import host.session as host
+    import mmmrpg.host.session as host
     t = _Announcing()
     t.newcomer = False
     s = HostSession.boot(CAMPAIGN, transport=t, save_path=tmp_path / "s.json")
@@ -197,7 +197,7 @@ def test_one_newcomer_one_answer(tmp_path):
 
 
 def test_a_failed_announcement_is_retried_soon(tmp_path):
-    import host.session as host
+    import mmmrpg.host.session as host
     t = _Announcing()
     fails = [True]
 
@@ -217,7 +217,7 @@ def test_the_operator_sees_warnings_in_the_front_end_not_on_stderr(tmp_path, mon
                                                                     capsys):
     """The cockpit is a Textual app: whatever the host printed never reached
     the GM. Warnings go to the session's `on_note` when a front-end gave one."""
-    import host.session as host
+    import mmmrpg.host.session as host
     bad = tmp_path / "blocklist.json"
     bad.write_text("{not json", encoding="utf-8")
     monkeypatch.setattr(host, "BLOCKLIST_PATH", bad)
@@ -237,7 +237,7 @@ def test_every_front_end_gets_the_same_startup_warnings(tmp_path):
 
 
 def test_a_backoff_doubles_up_to_its_cap_and_resets():
-    from host.radio import Backoff
+    from mmmrpg.host.radio import Backoff
     b = Backoff(first=5, cap=12)
     assert b.ready(0)
     assert [b.failed(0), b.failed(0), b.failed(0)] == [5, 10, 12]
@@ -249,7 +249,7 @@ def test_a_backoff_doubles_up_to_its_cap_and_resets():
 # --- reconnection ------------------------------------------------------------
 
 def test_salvaged_messages_are_delivered_once(tmp_path, monkeypatch):
-    import host.session as host
+    import mmmrpg.host.session as host
     monkeypatch.setattr(host, "REPLY_DELAY", 0)
     first, second, third = _Radio(), _Radio(), _Radio()
     s = HostSession.boot(CAMPAIGN, transport=first, save_path=tmp_path / "s.json")
@@ -392,7 +392,7 @@ def test_starting_an_adventure_delivers_both_sides_of_the_move():
 # --- the blocklist -----------------------------------------------------------
 
 def test_load_blocklist_reads_missing_and_bad_files_safely(tmp_path):
-    from host.session import load_blocklist
+    from mmmrpg.host.session import load_blocklist
 
     path = tmp_path / "blocklist.json"
     assert load_blocklist(path, set()) == set()             # no file: nobody blocked

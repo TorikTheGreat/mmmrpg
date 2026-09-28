@@ -7,13 +7,16 @@ load-bearing walls.
 
 ```
 content/    TOML — campaigns, adventures, bestiary, NPCs, quests, factions
-engine/     the game: pure Python, knows nothing of radios (engine/loader/ is
-            the package that turns TOML into validated `Content`)
-host/       runs the game on a radio or the simulator: session loop, channel
-            plan, live provisioning (`python -m host`, `python -m host.play`)
-transport/  a mesh: Meshtastic (serial radios, channels, telemetry) and the
-            simulator; knows nothing of the game
-ui/         terminal front-ends (Textual): GM cockpit and player client
+mmmrpg/     the one installable package (a namespace, so nothing generic lands
+            in site-packages); its four layers:
+  engine/     the game: pure Python, knows nothing of radios (engine/loader/
+              is the package that turns TOML into validated `Content`)
+  host/       runs the game on a radio or the simulator: session loop, channel
+              plan, live provisioning (`python -m mmmrpg.host`,
+              `python -m mmmrpg.host.play`)
+  transport/  a mesh: Meshtastic (serial radios, channels, telemetry) and the
+              simulator; knows nothing of the game
+  ui/         terminal front-ends (Textual): GM cockpit and player client
 scripts/    operations and radios: RF playtests, channel provisioning, calibration
 tools/      for content authors, no radio: dialogue graphs, content explorer
 tests/      pytest suite — fast, hardware-free
@@ -24,7 +27,7 @@ docs/       the guides (this one, campaign design, player)
 The split between the last two is a rule: **`tools/` is for content authors
 and never opens a radio; `scripts/` is operations and radios.**
 
-Runtime files (all gitignored, paths in `host/settings.py`): the world save
+Runtime files (all gitignored, paths in `mmmrpg/host/settings.py`): the world save
 `saves/<campaign id>.json` (the `--sim` front-ends use
 `saves/gm_cockpit_sim.json` / `saves/player_client_sim.json`), the node
 `blocklist.json`, and the optional `telemetry.csv`.
@@ -36,7 +39,7 @@ Two boundaries carry the project (DESIGN §8):
    usually a new *event flag* or *option effect* — a vocabulary extension —
    not a special case. See DESIGN §16 for the full catalogue of what exists.
 2. **Engine / host / transport.** The engine consumes `Message`s and emits
-   `Reply`s (both defined in `engine/`); a transport turns its mesh's traffic
+   `Reply`s (both defined in `mmmrpg/engine/`); a transport turns its mesh's traffic
    into that envelope; the host joins the two. The simulator and the real
    radios implement the same contract, which is why the whole game is
    testable without hardware — and portable to another mesh (MeshCore, say)
@@ -56,7 +59,7 @@ Load-bearing rules you should not "fix" without reading DESIGN first:
   Several mechanics exist *because* of these limits — check DESIGN before
   treating one as an accident.
 - **Strict persistence**: `SAVE_FORMAT` bumps come with an in-place
-  migration in `engine/saves.py`'s `_migrate` and a changelog comment. Restore validates
+  migration in `mmmrpg/engine/saves.py`'s `_migrate` and a changelog comment. Restore validates
   hard and names the broken reference.
 
 ## Working on it
@@ -87,7 +90,7 @@ python -m venv .venv && .venv/bin/pip install -e ".[dev]"   # radio + terminal U
   (`systemd-run --user -p MemoryMax=...`): an unbounded `mutmut` run once
   took the desktop down.
 - Code, comments and commit messages are **English**; player-facing strings
-  live in `engine/vocab_es.py` (localizable layer); game content is Spanish.
+  live in `mmmrpg/engine/vocab_es.py` (localizable layer); game content is Spanish.
 - Every design decision goes into `design_docs/DESIGN.md` *when it is made*,
   and every mechanic change updates the §16 catalogue in the same commit.
 - Milestones get an adversarial review pass before closing (the project's
@@ -96,26 +99,26 @@ python -m venv .venv && .venv/bin/pip install -e ".[dev]"   # radio + terminal U
 ## Adding things
 
 - **A mechanic**: decide the design in DESIGN.md first. Extend the model +
-  loader (`engine/model.py` + the right `engine/loader/` module; validate
+  loader (`mmmrpg/engine/model.py` + the right `mmmrpg/engine/loader/` module; validate
   loudly), the engine module, the player-facing words in `vocab_es.py` (read
-  through `engine/vocab.py`), persistence in `engine/saves.py` (with a
+  through `mmmrpg/engine/vocab.py`), persistence in `mmmrpg/engine/saves.py` (with a
   `SAVE_FORMAT` bump and `_migrate` step if the layout changes), tests, the
   demo campaign beat, and §16.
-- **A language**: write `engine/vocab_<code>.py` with the same names as
-  `vocab_es.py` and list it in `engine/vocab.py`'s `LANGUAGES`; a campaign
+- **A language**: write `mmmrpg/engine/vocab_<code>.py` with the same names as
+  `vocab_es.py` and list it in `mmmrpg/engine/vocab.py`'s `LANGUAGES`; a campaign
   picks it with `[campaign] language`.
 - **Content**: see `docs/campaign-design-guide.md` — no code required.
-- **A transport**: implement `transport/base.py`'s contract; the engine and
+- **A transport**: implement `mmmrpg/transport/base.py`'s contract; the engine and
   tests come for free.
 
 ## Entry points
 
 ```bash
-python -m engine <campaign.toml>                 # load + validate + print a summary (and hygiene warnings)
-python -m host.play <campaign.toml>              # terminal simulator (REPL, several players at once)
-python -m host <campaign.toml> <serial-port>     # the DM node over a real radio
-python -m ui.gm_cockpit <campaign.toml> <serial-port | --sim>   # GM cockpit (Textual)
-python -m ui.player_client --sim J1 --radio <serial-port>       # player client; --sim/--radio repeatable,
+python -m mmmrpg.engine <campaign.toml>          # load + validate + print a summary (and hygiene warnings)
+python -m mmmrpg.host.play <campaign.toml>       # terminal simulator (REPL, several players at once)
+python -m mmmrpg.host <campaign.toml> <serial-port>   # the DM node over a real radio
+python -m mmmrpg.ui.gm_cockpit <campaign.toml> <serial-port | --sim>   # GM cockpit (Textual)
+python -m mmmrpg.ui.player_client --sim J1 --radio <serial-port>       # player client; --sim/--radio repeatable,
                                                  #   plus --campaign <toml> and --dm <node id>
 python scripts/setup_channels.py <serial-port> [--adventure <id>]   # provision a player radio
 python scripts/setup_channels.py --qr [join.png] # or: the one-QR join link; --psk "<phrase>" prints a key
@@ -130,7 +133,7 @@ python tools/content_explorer.py                 # walk every option of the demo
 
 One line per module, from its docstring — read the docstring for the rest.
 
-**engine/** — the game
+**mmmrpg/engine/** — the game
 - `__main__` — content runner: load, validate, print a summary of the world.
 - `model` — the content schema: the fixed shape of everything a campaign declares.
 - `state` — runtime game state (`WorldState`) and the rules that mutate it.
@@ -160,7 +163,7 @@ One line per module, from its docstring — read the docstring for the rest.
 - `gm` — the game master's levers (engine operations, not UI).
 - `saves` — snapshot the runtime state, restore it strictly, keep it on disk.
 
-**engine/loader/** — TOML in, validated `Content` out (`load_content`)
+**mmmrpg/engine/loader/** — TOML in, validated `Content` out (`load_content`)
 - `content` — `Content`: the one boot artifact everything holds.
 - `fields` — small TOML readers that fail with a `ContentError` naming file and field.
 - `campaign` — `campaign.toml`: world, rooms, shop, secret channels, settlements, raids, placements.
@@ -172,7 +175,7 @@ One line per module, from its docstring — read the docstring for the rest.
 - `validate` — cross-file checks; the first problem raises.
 - `hygiene` — warnings for content that loads but will probably go wrong in play.
 
-**host/** — runs the game on a radio or the simulator
+**mmmrpg/host/** — runs the game on a radio or the simulator
 - `__main__` — the DM node over a real Meshtastic radio.
 - `play` — interactive game REPL over the simulated transport.
 - `session` — `HostSession`: one live DM-node session as a loop step every front-end embeds.
@@ -181,7 +184,7 @@ One line per module, from its docstring — read the docstring for the rest.
 - `radio` — opening the DM radio and checking it is tuned like the players'.
 - `settings` — file paths, timings, environment knobs (`MESH_REPLY_DELAY`, `MESH_DEBUG`, `MESH_TELEMETRY`).
 
-**transport/** — a mesh, knows nothing of the game
+**mmmrpg/transport/** — a mesh, knows nothing of the game
 - `base` — the transport contract.
 - `sim` — the simulated transport: the whole game without a radio.
 - `meshtastic_transport` — real Meshtastic over a serial radio.
@@ -191,7 +194,7 @@ One line per module, from its docstring — read the docstring for the rest.
 - `calibration` — pure measurement logic for field calibration.
 - `telemetry` — structured CSV telemetry, one row per event.
 
-**ui/** — Textual front-ends on `HostSession`
+**mmmrpg/ui/** — Textual front-ends on `HostSession`
 - `gm_cockpit` — the GM cockpit (TUI).
 - `player_client` — the player client: one window, many players.
 - `links` — what a client tab talks through (a radio or the simulated hub).

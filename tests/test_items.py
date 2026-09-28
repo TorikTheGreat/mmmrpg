@@ -80,8 +80,8 @@ def test_using_equipment_points_to_equipar():
 
 
 def test_a_reward_names_the_id_too():
-    from engine import interaction
-    from engine.model import InteractionOption
+    from mmmrpg.engine import interaction
+    from mmmrpg.engine.model import InteractionOption
     w = new_world()
     char = with_char(w, "J1", location="plaza")
     out = interaction.apply_block(w, "J1", char, InteractionOption(

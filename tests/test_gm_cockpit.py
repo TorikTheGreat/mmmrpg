@@ -7,12 +7,12 @@ pin is that the app boots, pumps the simulated session, and shows the world.
 
 import asyncio
 
-from engine.message import Message
-from host.session import HostSession
-from transport.sim import SimTransport
-from engine import vocab
-from ui import gm_cockpit
-from ui.gm_cockpit import GmCockpit, gm_actions, status_panel_lines
+from mmmrpg.engine.message import Message
+from mmmrpg.host.session import HostSession
+from mmmrpg.transport.sim import SimTransport
+from mmmrpg.engine import vocab
+from mmmrpg.ui import gm_cockpit
+from mmmrpg.ui.gm_cockpit import GmCockpit, gm_actions, status_panel_lines
 
 from helpers import CAMPAIGN, new_world, with_char
 

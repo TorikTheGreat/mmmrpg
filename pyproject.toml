@@ -11,21 +11,24 @@ dependencies = []          # the engine itself needs nothing outside the stdlib 
 
 [project.optional-dependencies]
 radio = ["meshtastic", "qrcode[pil]"]   # real radios; qrcode for `setup_channels.py --qr`
-ui = ["textual"]                        # the terminal front-ends (ui/gm_cockpit.py, ui/player_client.py)
+ui = ["textual"]                        # the terminal front-ends (mmmrpg.ui.gm_cockpit, mmmrpg.ui.player_client)
 dev = ["mmmrpg[radio,ui]", "pytest"]    # everything the test suite imports
 
-# The repo root also holds content, docs and runtime data (saves, notes), so
-# the packages are named: automatic discovery refuses a root with many dirs.
-[tool.setuptools]
-packages = ["engine", "host", "transport", "ui"]
+# Everything installable lives under the one `mmmrpg` namespace (engine,
+# host, transport, ui and their subpackages), so nothing generic lands at the
+# top of site-packages. The repo root also holds content, docs and runtime
+# data (saves, notes): discovery is limited to `mmmrpg*`.
+[tool.setuptools.packages.find]
+include = ["mmmrpg*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["."]         # so `import engine` works when pytest runs from the root
+pythonpath = ["."]         # so `import mmmrpg` works when pytest runs from the root
 
 # Mutation testing (dev: `pip install mutmut`; run `mutmut run`, then
 # `mutmut results`). Mutates the engine only; the rest is copied so the
 # suite runs unchanged inside mutmut's `mutants/` sandbox.
 [tool.mutmut]
-source_paths = ["engine/"]
-also_copy = ["content/", "transport/", "scripts/", "ui/", "tools/", "tests/"]
+source_paths = ["mmmrpg/engine/"]
+also_copy = ["mmmrpg/__init__.py", "mmmrpg/host/", "mmmrpg/transport/", "mmmrpg/ui/",
+             "content/", "scripts/", "tools/", "tests/"]

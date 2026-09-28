@@ -12,11 +12,11 @@ import json
 import time
 from pathlib import Path
 
-from engine import combat, delivery, dispatch, raids
-from engine.loader import Content, load_content
-from engine.state import WorldState
-from engine.saves import JsonSaveFile, restore, snapshot
-from transport.base import Transport
+from mmmrpg.engine import combat, delivery, dispatch, raids
+from mmmrpg.engine.loader import Content, load_content
+from mmmrpg.engine.state import WorldState
+from mmmrpg.engine.saves import JsonSaveFile, restore, snapshot
+from mmmrpg.transport.base import Transport
 
 from .channel_plan import channel_map, refresh_labels
 from .live_provisioning import ProvisionState, provision_live_channels

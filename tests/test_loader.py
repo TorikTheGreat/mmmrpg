@@ -1,12 +1,12 @@
-"""Loading content from TOML (engine/loader/): campaign, bestiary, adventures
+"""Loading content from TOML (mmmrpg/engine/loader/): campaign, bestiary, adventures
 and origins parse into the model, and malformed files are refused readably."""
 
 from pathlib import Path
 
 import pytest
 
-from engine.errors import ContentError
-from engine.loader import (
+from mmmrpg.engine.errors import ContentError
+from mmmrpg.engine.loader import (
     load_adventure, load_adventures, load_bestiary, load_campaign, load_origin,
     load_origins,
 )
@@ -93,7 +93,7 @@ def test_duplicate_origin_id_raises():
 def test_the_demo_content_has_no_orphan_flags():
     """The shipped content must stay clean — if this fails, someone typo'd a
     flag or removed its setter."""
-    from engine.loader import (
+    from mmmrpg.engine.loader import (
         Content, content_warnings, load_factions, load_npcs, load_quests, validate_content,
     )
 
@@ -113,10 +113,10 @@ def test_the_demo_content_has_no_orphan_flags():
 def test_orphan_flag_reads_are_warned_not_failed():
     """A typo'd flag is legal (aspirational conditions are a feature) but must
     be SEEN: unknown-condition-is-false makes it silent at runtime."""
-    from engine.loader import (
+    from mmmrpg.engine.loader import (
         Content, content_warnings, load_factions, load_npcs, load_quests,
     )
-    from engine.model import Quest, QuestObjective
+    from mmmrpg.engine.model import Quest, QuestObjective
 
     campaign = load_campaign(CONTENT / "campaign.toml")
     bestiary = load_bestiary(CONTENT / "bestiary")
@@ -139,10 +139,10 @@ def test_orphan_flag_reads_are_warned_not_failed():
 
 
 def test_unraisable_edge_and_unobtainable_item_are_warned():
-    from engine.loader import (
+    from mmmrpg.engine.loader import (
         Content, content_warnings, load_factions, load_npcs, load_quests,
     )
-    from engine.model import Edge
+    from mmmrpg.engine.model import Edge
 
     campaign = load_campaign(CONTENT / "campaign.toml")
     bestiary = load_bestiary(CONTENT / "bestiary")

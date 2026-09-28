@@ -97,7 +97,7 @@ def test_killing_the_goblin_still_wins_as_before():
     w = new_world()
     inst = _party_in_the_crypt(w, doors=(("J1", "cripta"),))
     inst.flags.add("goblin_muerto")
-    from engine import story
+    from mmmrpg.engine import story
     story.advance_story(w)
     assert "cripta_limpiada" in w.flags and CRIPTA not in w.running
 

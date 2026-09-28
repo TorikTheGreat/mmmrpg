@@ -2,8 +2,8 @@
 mid-fight or caged; it takes you home, marks you, and costs whatever
 the content says (`on_abandon`)."""
 
-from engine.model import InteractionOption
-from engine.state import PendingDialogue
+from mmmrpg.engine.model import InteractionOption
+from mmmrpg.engine.state import PendingDialogue
 from helpers import ch, dm, enter_adventure, new_world, party_in_bodega, texts, with_char
 
 
@@ -87,7 +87,7 @@ def test_abandoning_ends_any_open_conversation():
     party_in_bodega(w, nodes=("J1",))
     w.pending["J1"] = PendingDialogue(kind="npc", source="prisionero", step="atado",
                                       shown=[0, 1], location="guarida")
-    interaction_abandon = __import__("engine.abandon", fromlist=["abandon"]).abandon
+    interaction_abandon = __import__("mmmrpg.engine.abandon", fromlist=["abandon"]).abandon
     interaction_abandon(w, "J1", w.characters["J1"], "")
     assert "J1" not in w.pending
 

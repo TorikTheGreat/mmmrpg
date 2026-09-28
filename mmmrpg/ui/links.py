@@ -24,14 +24,14 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 
-from engine import vocab
-from engine.loader import load_content
-from engine.message import Message
-from host.channel_plan import player_rooms
-from host.radio import player_transport
-from host.session import HostSession
-from host.settings import SAVES_DIR
-from transport.sim import SimTransport
+from mmmrpg.engine import vocab
+from mmmrpg.engine.loader import load_content
+from mmmrpg.engine.message import Message
+from mmmrpg.host.channel_plan import player_rooms
+from mmmrpg.host.radio import player_transport
+from mmmrpg.host.session import HostSession
+from mmmrpg.host.settings import SAVES_DIR
+from mmmrpg.transport.sim import SimTransport
 
 DM_FEED = "✉ DM"        # the engine's private line, shown as one more "channel"
 

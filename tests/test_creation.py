@@ -127,8 +127,8 @@ def test_an_origin_cannot_leave_a_faction(tmp_path):
 
     import pytest
 
-    from engine.errors import ContentError
-    from engine.loader import load_origin
+    from mmmrpg.engine.errors import ContentError
+    from mmmrpg.engine.loader import load_origin
     from helpers import CAMPAIGN
     text = (Path(CAMPAIGN).parent / "origins" / "mercenario.toml").read_text(encoding="utf-8")
     anchor = "[[steps.primera_sangre.options]]\n"
@@ -169,7 +169,7 @@ def test_creation_choices_accumulate_across_steps():
     first.set_flags, first.give_items = ["juro"], ["pocion"]
     second.set_flags, second.give_items = ["rezo"], ["pocion"]
     dm(w, "J1", "crear Ana")
-    from engine.creation import _origin_order
+    from mmmrpg.engine.creation import _origin_order
     n = _origin_order(w).index("clero") + 1
     for answer in (str(n), "1", "1", "-"):
         dm(w, "J1", answer)

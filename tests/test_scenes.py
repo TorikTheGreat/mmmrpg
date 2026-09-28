@@ -6,11 +6,11 @@ EACH player present, with their own consequences, and a choice can send its
 chooser to another room — disagreement becomes two paths.
 """
 
-from engine import interaction
-from engine.model import InteractionOption, InteractionStep, NpcPlacement
-from engine.saves import restore, snapshot
+from mmmrpg.engine import interaction
+from mmmrpg.engine.model import InteractionOption, InteractionStep, NpcPlacement
+from mmmrpg.engine.saves import restore, snapshot
 from helpers import ch, content_of, dm, new_world, party_in_bodega, with_char
-from engine.state import PendingDialogue
+from mmmrpg.engine.state import PendingDialogue
 
 
 def test_a_public_scene_is_heard_on_the_channel():
@@ -62,7 +62,7 @@ def test_every_loop_runs_the_scene_clock():
     """The host, the terminal simulator and the RF scripts all tick through
     `dispatch.tick`; the simulator once had its own copy without the scene
     clock, so a silent voice never lapsed there."""
-    from engine.dispatch import tick
+    from mmmrpg.engine.dispatch import tick
     w = new_world()
     inst = party_in_bodega(w, "la_guarida")
     inst.chapter().npcs.append(NpcPlacement(npc="borin", location="guarida"))
@@ -195,7 +195,7 @@ def _split_at_patio(w):
 
 
 def test_a_choice_cannot_walk_its_chooser_out_of_a_fight():
-    from engine.state import CombatState
+    from mmmrpg.engine.state import CombatState
     w = new_world()
     _split_at_patio(w)
     w.combats["patio"] = CombatState(location="patio", order=["J2", "bandido"],
@@ -432,7 +432,7 @@ def test_a_public_scene_narrates_on_the_channel():
 
 
 def test_ending_a_public_scene_is_said_on_the_channel():
-    from engine import story
+    from mmmrpg.engine import story
     w = new_world()
     for n in ("J1", "J2"):
         with_char(w, n, name=n, location="plaza")

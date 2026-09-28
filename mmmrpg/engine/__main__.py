@@ -1,6 +1,6 @@
 """Content runner: load, validate, and print a summary of the world.
 
-    python -m engine content/campaign.toml
+    python -m mmmrpg.engine content/campaign.toml
 
 Everything else is loaded from the directories next to the campaign —
 `bestiary/`, `adventures/`, `origins/`, `npcs/`, `quests/`, `factions/` —
@@ -19,7 +19,7 @@ def main(argv: list[str] | None = None) -> int:
     return a process exit code (0 ok, 1 content error, 2 bad usage)."""
     argv = sys.argv[1:] if argv is None else argv
     if not argv:
-        print("usage: python -m engine <campaign.toml>")
+        print("usage: python -m mmmrpg.engine <campaign.toml>")
         return 2
     try:
         content = load_content(argv[0])

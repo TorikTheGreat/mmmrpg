@@ -7,10 +7,10 @@ the prose of DESIGN.md.
 
 import pytest
 
-from engine import story
-from engine.errors import ContentError
-from engine.loader import load_adventure
-from engine.render import look_text
+from mmmrpg.engine import story
+from mmmrpg.engine.errors import ContentError
+from mmmrpg.engine.loader import load_adventure
+from mmmrpg.engine.render import look_text
 from pathlib import Path
 
 from helpers import ADVENTURE, CONTENT, HOOK_FLAG, ch, enter_adventure, new_world, with_char
@@ -145,7 +145,7 @@ def test_forget_keeps_the_turn_pointer_on_the_same_combatant():
     for node in ("J1", "J2", "J3"):
         with_char(w, node, location="plaza", hit_chance=0, attack=1)
         enter_adventure(w, node)
-    from engine.state import CombatState
+    from mmmrpg.engine.state import CombatState
     w.combats["cripta"] = CombatState(location="cripta", order=["J1", "J2", "J3"],
                                       current=2, adventure=ADVENTURE)
     w.forget("J1")                                   # someone *before* the current actor leaves
@@ -177,7 +177,7 @@ def test_an_adventure_starting_on_a_terminal_chapter_is_rejected():
 
 
 def test_a_return_to_that_is_not_a_world_room_is_rejected():
-    from engine.loader import Content, validate_content
+    from mmmrpg.engine.loader import Content, validate_content
     from helpers import load_all
 
     campaign, adventures, _, npcs, quests, factions = load_all()

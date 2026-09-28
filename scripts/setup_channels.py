@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Provision a Meshtastic radio with the game's channels, **by role**.
 
-The runtime addresses channels by role (transport/channels.py): the
+The runtime addresses channels by role (mmmrpg/transport/channels.py): the
 persistent world holds slots 1-3, a running adventure takes 4-5, and 6-7 stay
 on the DM's side (founded settlements, the secret wildcard). This script
 writes a player's share of that layout — `host.channel_plan.player_layout`,
@@ -19,7 +19,7 @@ the content:
 It never touches channel 0 (LongFast / primary) and refuses to clobber a foreign
 channel it finds in a game slot. Writes can be dropped by a serial glitch, so it
 verifies name **and** PSK on a fresh connection, and retries through a reboot
-(transport/provision.py).
+(mmmrpg/transport/provision.py).
 
 The air settings — region, modem preset, frequency slot and (only if the
 organizer set it) power — come from `radio.toml`, and are written after the
@@ -42,13 +42,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from engine.errors import ContentError                                    # noqa: E402
-from engine.loader import Content, load_content                          # noqa: E402
-from engine.model import ADVENTURE_FREQUENCIES                           # noqa: E402
-from host.channel_plan import adventure_frequency_names, player_layout   # noqa: E402
-from transport.channels import readable_psk                              # noqa: E402
-from transport.provision import provision, tune                          # noqa: E402
-from transport.radio_config import join_url, load_radio_config           # noqa: E402
+from mmmrpg.engine.errors import ContentError                                    # noqa: E402
+from mmmrpg.engine.loader import Content, load_content                          # noqa: E402
+from mmmrpg.engine.model import ADVENTURE_FREQUENCIES                           # noqa: E402
+from mmmrpg.host.channel_plan import adventure_frequency_names, player_layout   # noqa: E402
+from mmmrpg.transport.channels import readable_psk                              # noqa: E402
+from mmmrpg.transport.provision import provision, tune                          # noqa: E402
+from mmmrpg.transport.radio_config import join_url, load_radio_config           # noqa: E402
 
 CAMPAIGN = ROOT / "content" / "campaign.toml"
 

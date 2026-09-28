@@ -1,7 +1,7 @@
 """Asking again over a lossy radio: `!!` repeats your last command in the
 same medium; `repetir` resends the last DM burst exactly as it went out."""
 
-from engine.state import PendingCreation
+from mmmrpg.engine.state import PendingCreation
 from helpers import ch, dm, enter_adventure, new_world, texts, with_char
 
 

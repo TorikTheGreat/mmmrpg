@@ -9,8 +9,8 @@ import base64
 import pytest
 from meshtastic.protobuf import apponly_pb2, config_pb2
 
-from host.radio import air_warnings
-from transport.radio_config import (
+from mmmrpg.host.radio import air_warnings
+from mmmrpg.transport.radio_config import (
     RADIO_TOML, apply_lora, join_url, load_radio_config,
 )
 

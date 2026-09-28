@@ -9,9 +9,9 @@ opposed roll (stealth 200 -> nobody notices; perception 200 -> everybody
 does) and these tests never depend on a particular seed.
 """
 
-from engine import stealth
-from engine.render import look_text
-from engine.saves import restore, snapshot
+from mmmrpg.engine import stealth
+from mmmrpg.engine.render import look_text
+from mmmrpg.engine.saves import restore, snapshot
 from helpers import ch, content_of, dm, enter_adventure, new_world, with_char
 
 GHOST = 200        # stealth nobody rolls against successfully
@@ -149,7 +149,7 @@ def test_attacking_reveals_and_joins_the_fight():
 def test_a_monster_that_spots_you_discovers_you_publicly():
     """A creature keeps no secrets: its notice is an immediate broadcast, so
     a hidden character never has to coexist with the fight's public turn
-    order (see engine/stealth.py's docstring)."""
+    order (see mmmrpg/engine/stealth.py's docstring)."""
     w = new_world()
     w.bestiary["goblin"].perception = HAWK
     with_char(w, "J1", name="Sombra", location="plaza", stealth=0)
@@ -177,7 +177,7 @@ def test_a_monster_can_be_slipped_past_too():
 def test_an_ambush_wakes_only_the_victim():
     """A hidden attacker's opening drafts the ambushed creature alone; a
     bystander creature enters the fight when someone attacks IT."""
-    from engine.state import MonsterInstance
+    from mmmrpg.engine.state import MonsterInstance
     w = new_world()
     with_char(w, "J1", name="Sombra", location="plaza",
               stealth=GHOST, hit_chance=100, attack=1)
@@ -199,7 +199,7 @@ def test_an_ambush_wakes_only_the_victim():
 def test_a_chapter_transition_ends_hiding():
     """The story relocates you openly: staying flagged sneaking in a room you
     never snuck into would make you permanently invisible and untargetable."""
-    from engine import story
+    from mmmrpg.engine import story
     w = new_world()
     with_char(w, "J1", location="plaza", hit_chance=100, attack=100)
     enter_adventure(w, "J1")
@@ -260,7 +260,7 @@ def test_a_whiffed_attack_still_reveals():
 def test_an_ambush_into_a_running_fight_lands_the_strike():
     """Joining an existing fight from hiding keeps the ambush edge: the
     opening blow resolves out of order and the victim is drafted."""
-    from engine.state import MonsterInstance
+    from mmmrpg.engine.state import MonsterInstance
     w = new_world()
     with_char(w, "J1", location="plaza", hit_chance=100, attack=1)
     enter_adventure(w, "J1")
@@ -440,7 +440,7 @@ def test_fleeing_past_a_downed_teammate_is_a_defeat_not_a_dissolve():
 
 def test_atrapado_also_bars_dialogue_doors():
     """A door is movement too: the cage must hold against `enter` endings."""
-    from engine.interaction import _door_refusal
+    from mmmrpg.engine.interaction import _door_refusal
     w = new_world()
     char = with_char(w, "J1", location="plaza")
     char.flags.add("trapped.celda")
@@ -466,7 +466,7 @@ def test_atrapado_flags_block_all_movement_until_content_frees_you():
 def test_a_shout_marks_you_seen_by_everyone_present():
     """Marco's rule: the shout reveals you to ALL monsters and NPCs in the
     room, not just the shouter — the content inherits the full memory."""
-    from engine.state import MonsterInstance
+    from mmmrpg.engine.state import MonsterInstance
     w = new_world()
     w.bestiary["goblin"].perception = HAWK        # the shouter (default shout)
     with_char(w, "J1", name="Sombra", location="plaza", stealth=0)

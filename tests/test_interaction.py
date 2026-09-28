@@ -3,13 +3,13 @@ effects, and the diegetic entry — prologue included. The milestone bar: a
 game enters an adventure ONLY through its hook; no `unirse` command exists.
 """
 
-from engine import commands, interaction
-from engine.state import PendingDialogue
+from mmmrpg.engine import commands, interaction
+from mmmrpg.engine.state import PendingDialogue
 from helpers import (
     ask_roque_about_the_thief, ch, content_of, dm, new_world, party_in_bodega, pick, texts,
     with_char,
 )
-from engine.model import InteractionOption
+from mmmrpg.engine.model import InteractionOption
 
 
 def _world_at_tavern(node="J1", **stats):
@@ -66,7 +66,7 @@ def test_walking_away_ends_the_conversation():
 def test_a_dialogue_survives_a_restart():
     import json
 
-    from engine.saves import restore, snapshot
+    from mmmrpg.engine.saves import restore, snapshot
 
     w = _world_at_tavern()
     dm(w, "J1", "hablar tabernero")
@@ -79,7 +79,7 @@ def test_a_dialogue_survives_a_restart():
 # --- the milestone bar: entry happens ONLY through the hook -------------
 
 def test_there_is_no_join_command():
-    assert "unirse" not in __import__("engine.vocab_es", fromlist=["KEYWORDS"]).KEYWORDS
+    assert "unirse" not in __import__("mmmrpg.engine.vocab_es", fromlist=["KEYWORDS"]).KEYWORDS
     assert "join" not in commands.VERBS
 
 
@@ -198,8 +198,8 @@ def test_an_origin_cannot_admit_into_an_adventure():
 
     import pytest
 
-    from engine.errors import ContentError
-    from engine.loader import load_origin
+    from mmmrpg.engine.errors import ContentError
+    from mmmrpg.engine.loader import load_origin
 
     fixture = Path(__file__).resolve().parent / "fixtures" / "origin_with_enter.toml"
     with pytest.raises(ContentError, match="spawn"):
@@ -211,8 +211,8 @@ def test_a_chaining_option_cannot_carry_rewards():
 
     import pytest
 
-    from engine.errors import ContentError
-    from engine.loader import load_npc
+    from mmmrpg.engine.errors import ContentError
+    from mmmrpg.engine.loader import load_npc
 
     fixture = Path(__file__).resolve().parent / "fixtures" / "npc_chain_grant.toml"
     with pytest.raises(ContentError, match="prologue"):
@@ -265,8 +265,8 @@ def test_entry_announces_the_departure_too():
 
 
 def test_an_at_outside_the_start_chapter_is_rejected():
-    from engine.errors import ContentError
-    from engine.loader import Content, validate_content
+    from mmmrpg.engine.errors import ContentError
+    from mmmrpg.engine.loader import Content, validate_content
     from helpers import load_all
 
     import pytest
@@ -283,8 +283,8 @@ def test_an_origin_option_cannot_have_conditions():
 
     import pytest
 
-    from engine.errors import ContentError
-    from engine.loader import load_origin
+    from mmmrpg.engine.errors import ContentError
+    from mmmrpg.engine.loader import load_origin
 
     fixture = Path(__file__).resolve().parent / "fixtures" / "origin_with_conditions.toml"
     with pytest.raises(ContentError, match="conditions"):
@@ -355,7 +355,7 @@ def test_no_reminder_without_an_open_question():
 
 
 def test_a_step_without_options_sends_no_empty_list():
-    from engine.model import InteractionStep
+    from mmmrpg.engine.model import InteractionStep
     replies = interaction.step_replies("J1", InteractionStep(id="s", prompt="Fin."), [])
     assert [r.text for r in replies] == ["Fin."]
 
@@ -366,7 +366,7 @@ def test_a_dialogue_option_can_found_a_settlement():
     w = new_world()
     char = with_char(w, "J1", location="plaza")
     char.faction = "milicia"
-    from engine.state import QuestProgress
+    from mmmrpg.engine.state import QuestProgress
     char.quests["la_fundacion_del_faro"] = QuestProgress(objective=1, done=True)  # found_when
     opt = InteractionOption(text="Fundar.", lore="Se levantan los muros.",
                             found_settlement="el_faro")

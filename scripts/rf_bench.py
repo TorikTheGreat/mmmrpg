@@ -39,13 +39,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from engine import interaction, vocab                                  # noqa: E402
-from engine.message import Message                                     # noqa: E402
-from engine.state import PendingCreation, PendingDialogue              # noqa: E402
-from host.channel_plan import player_rooms                             # noqa: E402
-from host.radio import player_transport                                # noqa: E402
-from host.session import HostSession                                   # noqa: E402
-from transport.sim import SimTransport                                 # noqa: E402
+from mmmrpg.engine import interaction, vocab                                  # noqa: E402
+from mmmrpg.engine.message import Message                                     # noqa: E402
+from mmmrpg.engine.state import PendingCreation, PendingDialogue              # noqa: E402
+from mmmrpg.host.channel_plan import player_rooms                             # noqa: E402
+from mmmrpg.host.radio import player_transport                                # noqa: E402
+from mmmrpg.host.session import HostSession                                   # noqa: E402
+from mmmrpg.transport.sim import SimTransport                                 # noqa: E402
 
 DM_PORT = os.environ.get("MESH_DM_PORT", "/dev/ttyACM0")
 # Fewer ports than players is fine: the rest are simulated.

@@ -6,8 +6,8 @@ real radio (`<campaign> <port>`) or fully simulated (`<campaign> --sim`),
 where an inject box lets you speak as any player — solo prototyping with
 zero hardware.
 
-    python -m ui.gm_cockpit content/campaign.toml /dev/ttyUSB0
-    python -m ui.gm_cockpit content/campaign.toml --sim
+    python -m mmmrpg.ui.gm_cockpit content/campaign.toml /dev/ttyUSB0
+    python -m mmmrpg.ui.gm_cockpit content/campaign.toml --sim
 
 Threading contract (the one rule that keeps this correct): the WORLD IS
 TOUCHED ONLY BY THE PUMP WORKER. The UI thread never calls the engine — it
@@ -23,7 +23,7 @@ import sys
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))   # the repo root, so `mmmrpg` imports when run as a file
 
 from textual.app import App, ComposeResult                          # noqa: E402
 from textual.containers import Horizontal, Vertical                 # noqa: E402
@@ -31,13 +31,13 @@ from textual.widgets import Footer, Header, OptionList, RichLog, Static  # noqa:
 from textual.widgets.option_list import Option                      # noqa: E402
 from textual.worker import get_current_worker                       # noqa: E402
 
-from engine import gm, vocab                                        # noqa: E402
-from engine.errors import ContentError, SaveError                   # noqa: E402
-from engine.state import WorldState                                 # noqa: E402
-from host.session import HostSession                                # noqa: E402
-from host.settings import POLL_SECONDS, SAVES_DIR, default_telemetry  # noqa: E402
-from transport.sim import SimTransport, parse_line                  # noqa: E402
-from ui.widgets import Prompt                                       # noqa: E402
+from mmmrpg.engine import gm, vocab                                        # noqa: E402
+from mmmrpg.engine.errors import ContentError, SaveError                   # noqa: E402
+from mmmrpg.engine.state import WorldState                                 # noqa: E402
+from mmmrpg.host.session import HostSession                                # noqa: E402
+from mmmrpg.host.settings import POLL_SECONDS, SAVES_DIR, default_telemetry  # noqa: E402
+from mmmrpg.transport.sim import SimTransport, parse_line                  # noqa: E402
+from mmmrpg.ui.widgets import Prompt                                       # noqa: E402
 
 # Read at run time (tests speed it up); the host's own poll by default.
 POLL = POLL_SECONDS
@@ -255,7 +255,7 @@ class GmCockpit(App):
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if len(argv) != 2:
-        print("usage: python -m ui.gm_cockpit <campaign.toml> </dev/ttyUSB0 | --sim>")
+        print("usage: python -m mmmrpg.ui.gm_cockpit <campaign.toml> </dev/ttyUSB0 | --sim>")
         return 2
     campaign_path, target = Path(argv[0]), argv[1]
     sim = target == "--sim"
@@ -267,7 +267,7 @@ def main(argv: list[str] | None = None) -> int:
                                        save_path=SAVES_DIR / "gm_cockpit_sim.json")
         else:
             # Field sessions are data: the cockpit must record telemetry
-            # exactly like `python -m host` does.
+            # exactly like `python -m mmmrpg.host` does.
             session = HostSession.boot(campaign_path, port=target,
                                        telemetry=default_telemetry())
             session.log_session_start("(gm_cockpit)")

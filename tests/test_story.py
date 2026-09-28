@@ -7,9 +7,9 @@ reported as the flag the *content* named — which is what lets an adventure end
 in something other than a battle.
 """
 
-from engine import story
+from mmmrpg.engine import story
 from helpers import attack, enter_adventure, new_world, with_char
-from engine.model import Edge
+from mmmrpg.engine.model import Edge
 
 
 def _in_crypt(node="J1", *, home="plaza", hit_chance=100, attack=5):

@@ -2,7 +2,7 @@
 
 import pytest
 
-import engine.errors as errors
+import mmmrpg.engine.errors as errors
 
 
 @pytest.mark.parametrize("error", ["ContentError", "SaveError"])

@@ -5,7 +5,7 @@ clashes; the chapter news says where to play now."""
 
 import pytest
 
-from engine.loader import load_content
+from mmmrpg.engine.loader import load_content
 from helpers import CAMPAIGN, ch, dm, load_all, new_world, texts, with_char
 
 
@@ -54,7 +54,7 @@ def test_the_chapter_change_is_announced_with_where_to_play():
 # --- an adventure's own frequencies ------------------------------------------
 
 def _adventure_with(tmp_path, lines):
-    from engine.loader import load_adventure
+    from mmmrpg.engine.loader import load_adventure
     src = (CAMPAIGN.parent / "adventures" / "cripta_del_goblin.toml").read_text()
     path = tmp_path / "a.toml"
     path.write_text(src.replace('[adventure]\n', '[adventure]\n' + lines, 1))
@@ -87,14 +87,14 @@ def test_an_adventures_own_frequencies_are_what_the_dm_says():
     ('channels = ["eco7", "eco7"]\n', "repeats"),
 ])
 def test_own_frequencies_are_checked(tmp_path, lines, match):
-    from engine.errors import ContentError
+    from mmmrpg.engine.errors import ContentError
     with pytest.raises(ContentError, match=match):
         _adventure_with(tmp_path, lines)
 
 
 def test_own_frequencies_cannot_clash_with_other_radio_names():
-    from engine.errors import ContentError
-    from engine.loader import Content, validate_content
+    from mmmrpg.engine.errors import ContentError
+    from mmmrpg.engine.loader import Content, validate_content
     campaign, adventures, _, npcs, quests, factions = load_all()
     adventures["la_bodega_del_cuervo"].channels = ["plaza", "bunker"]
     with pytest.raises(ContentError, match="world room"):
@@ -109,8 +109,8 @@ def test_own_frequencies_cannot_clash_with_other_radio_names():
 # --- the loader refuses ------------------------------------------------------
 
 def test_a_bad_adventure_channel_is_refused(tmp_path):
-    from engine.errors import ContentError
-    from engine.loader import load_campaign
+    from mmmrpg.engine.errors import ContentError
+    from mmmrpg.engine.loader import load_campaign
     src = CAMPAIGN.read_text().replace('adventure_channel = "aventura"',
                                        'adventure_channel = "Sala Grande"')
     bad = tmp_path / "c.toml"
@@ -120,8 +120,8 @@ def test_a_bad_adventure_channel_is_refused(tmp_path):
 
 
 def test_an_adventure_channel_with_capitals_is_refused(tmp_path):
-    from engine.errors import ContentError
-    from engine.loader import load_campaign
+    from mmmrpg.engine.errors import ContentError
+    from mmmrpg.engine.loader import load_campaign
     bad = tmp_path / "c.toml"
     bad.write_text(CAMPAIGN.read_text().replace('adventure_channel = "aventura"',
                                                 'adventure_channel = "Sala"'))
@@ -130,8 +130,8 @@ def test_an_adventure_channel_with_capitals_is_refused(tmp_path):
 
 
 def test_a_frequency_cannot_reuse_a_world_room_name():
-    from engine.errors import ContentError
-    from engine.loader import Content, validate_content
+    from mmmrpg.engine.errors import ContentError
+    from mmmrpg.engine.loader import Content, validate_content
     campaign, adventures, _, npcs, quests, factions = load_all()
     campaign.world.locations.append("aventura1")
     with pytest.raises(ContentError, match="world room"):
@@ -140,8 +140,8 @@ def test_a_frequency_cannot_reuse_a_world_room_name():
 
 
 def test_a_chapter_with_more_rooms_than_frequencies_is_rejected(tmp_path):
-    from engine.errors import ContentError
-    from engine.loader import load_adventure, load_bestiary
+    from mmmrpg.engine.errors import ContentError
+    from mmmrpg.engine.loader import load_adventure, load_bestiary
     bestiary = load_bestiary(CAMPAIGN.parent / "bestiary")
     src = (CAMPAIGN.parent / "adventures" / "la_bodega_del_cuervo.toml").read_text()
     src = src.replace('locations = ["guarida"]', 'locations = ["guarida", "patio", "bodega"]')

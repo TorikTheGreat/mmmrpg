@@ -6,8 +6,8 @@ in the SAME encounter, with the difference defined only in content.
 
 import json
 
-from engine import raids
-from engine.saves import restore, snapshot
+from mmmrpg.engine import raids
+from mmmrpg.engine.saves import restore, snapshot
 from helpers import ch, content_of, dm, new_world, pick, texts, with_char
 
 
@@ -144,7 +144,7 @@ def test_faction_and_raid_stream_survive_a_restart():
 
     import pytest
 
-    from engine.errors import SaveError
+    from mmmrpg.engine.errors import SaveError
     data = snapshot(w)
     data["characters"]["J1"]["faction"] = "borrada"
     with pytest.raises(SaveError, match="borrada"):
@@ -187,7 +187,7 @@ def test_joining_a_faction_can_open_the_same_options_door():
         entry=["faction.milicia"], prologue=None)
     w.adventures["cuartel"] = adventure
 
-    from engine.model import InteractionOption
+    from mmmrpg.engine.model import InteractionOption
     step = w.npcs["encapuchado"].dialogue.steps["sombra"]
     step.options.append(InteractionOption(
         text="Alistarse y marchar al cuartel.",
@@ -202,8 +202,8 @@ def test_joining_a_faction_can_open_the_same_options_door():
 def test_duplicate_raid_ids_and_zero_every_are_rejected(tmp_path):
     import pytest
 
-    from engine.errors import ContentError
-    from engine.loader import load_campaign
+    from mmmrpg.engine.errors import ContentError
+    from mmmrpg.engine.loader import load_campaign
 
     base = (
         '[campaign]\nid = "x"\nname = "X"\nkey_phrase = "x"\n'
@@ -228,7 +228,7 @@ def test_a_refused_door_still_announces_the_enrollment():
     changed must be said: a silently-joined faction reads as a bug."""
     import dataclasses
 
-    from engine.model import InteractionOption
+    from mmmrpg.engine.model import InteractionOption
 
     w = new_world()
     with_char(w, "J1", location="taberna")

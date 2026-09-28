@@ -11,9 +11,9 @@ import base64
 import sys
 from collections.abc import Iterable
 
-from engine.model import Adventure, Campaign
-from engine.state import WorldState
-from transport.channels import (
+from mmmrpg.engine.model import Adventure, Campaign
+from mmmrpg.engine.state import WorldState
+from mmmrpg.transport.channels import (
     ADVENTURE_SLOTS, SETTLEMENT_SLOTS, WORLD_SLOTS, allocate, readable_psk,
     warn_unallocated,
 )

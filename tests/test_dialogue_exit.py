@@ -82,9 +82,9 @@ def test_an_informative_question_returns_to_the_menu():
 
 
 def test_a_step_is_capped_at_eight_options():
-    from engine.loader.interactions import _validate_interaction
-    from engine.errors import ContentError
-    from engine.model import Interaction, InteractionOption, InteractionStep
+    from mmmrpg.engine.loader.interactions import _validate_interaction
+    from mmmrpg.engine.errors import ContentError
+    from mmmrpg.engine.model import Interaction, InteractionOption, InteractionStep
     graph = Interaction(start="a", steps={"a": InteractionStep(
         id="a", prompt="?", options=[InteractionOption(text=str(i)) for i in range(9)])})
     with pytest.raises(ContentError, match="at most 8"):

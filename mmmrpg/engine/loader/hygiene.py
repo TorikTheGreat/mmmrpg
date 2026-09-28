@@ -1,7 +1,7 @@
 """Hygiene warnings: content that loads but will probably go wrong in play —
 a flag read that nothing raises, a typo after an engine namespace, a
 message that won't fit one packet, text outside Latin-1, reserved marks.
-Printed on every load (`python -m engine`, the host at boot): a warning
+Printed on every load (`python -m mmmrpg.engine`, the host at boot): a warning
 you have to remember to ask for gets forgotten. Never an error — content
 may legally aspire to what doesn't exist yet."""
 

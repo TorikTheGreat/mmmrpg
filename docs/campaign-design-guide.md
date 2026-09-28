@@ -242,7 +242,7 @@ Namespaces with engine meaning on characters: `seen_by.*`, `defeated.*` and
 `abandoned.*` (engine raises, you read) and `trapped.*` (**you** raise/clear,
 engine reads: any such flag blocks ALL movement — the flag is the cage,
 `clear_flags` is the key). These names are the engine's, in English
-whatever your campaign's language (`engine/reserved_flags.py` lists them).
+whatever your campaign's language (`mmmrpg/engine/reserved_flags.py` lists them).
 By convention, reputation marks live under `rep.*` (yours entirely).
 
 ## 4. The interaction graph
@@ -667,7 +667,7 @@ adventure endings.
 
 ## 10. Budgets and hygiene — the loader has your back
 
-Run the loader before playing (`python -m engine content/campaign.toml`).
+Run the loader before playing (`python -m mmmrpg.engine content/campaign.toml`).
 
 **Errors** (`ContentError`, naming the file and field) stop the load:
 broken references (an unknown room, NPC, monster, quest, step), steps or
@@ -865,10 +865,10 @@ of the test suite. To see its report on its own:
 3. An adventure with a hook your world can raise (an NPC option, a prologue).
 4. Wire the loop: adventure `set_world_flags` → quest `done_when` → NPC
    dialogue that reacts (`world.*` conditions) → next hook.
-5. Load it (`python -m engine content/campaign.toml`) and fix every warning
+5. Load it (`python -m mmmrpg.engine content/campaign.toml`) and fix every warning
    before blaming anything else.
 6. Run the content explorer (§12b) and the tests (`python -m pytest`).
-7. Play it in the simulator (`python -m host.play content/campaign.toml`),
+7. Play it in the simulator (`python -m mmmrpg.host.play content/campaign.toml`),
    then on radios: the air finds what the simulator can't.
 
 ## 14. What the engine can't do yet (and the workaround)
