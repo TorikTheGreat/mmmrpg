@@ -1,18 +1,23 @@
-"""Reading TOML values strictly: required keys, integers, lists that are
-really lists, directories of files, reachability of a graph — the small
-readers every content file is parsed with, each failing with a
-`ContentError` that names the file and field."""
+"""Reading TOML values: required keys, integers, lists that are really
+lists, effect blocks, radio-typeable names, directories of files,
+reachability of a graph — the small readers every content file of the
+loader package is parsed with, each failing with a `ContentError` that
+names the file and field.
+
+Numbers are coerced (`"3"` reads as 3): content is typed by a person, and a
+quoted number is a slip, not corruption. A save is the opposite case — the
+engine wrote it — so engine/saves.py reads the same shapes strictly.
+"""
 
 from __future__ import annotations
 
-import random
 import tomllib
 from collections.abc import Callable
 from pathlib import Path
 
 from ..errors import ContentError
-from ..state import roll_effect
 from ..model import STATS
+from ..state import valid_effect
 
 
 # Meshtastic caps a channel name at 11 usable bytes; a longer name would be
@@ -20,30 +25,6 @@ from ..model import STATS
 # the channel would be undiscoverably dead. Location ids double as channel
 # names, so they are held to the same cap.
 MAX_CHANNEL_NAME_BYTES = 11
-
-
-def _valid_expr(expr: str) -> bool:
-    """Whether the real parser accepts one effect/dice expression."""
-    try:
-        roll_effect(expr, random.Random(0))
-        return True
-    except (ValueError, AttributeError):
-        return False
-
-
-def _check_effects(effects: dict, ctx: str) -> None:
-    """Validate an effect block by asking the REAL parser (state.roll_effect)
-    — one grammar, one implementation, no validator/runtime drift. The store
-    already validates the same way ("the real parser is the validator")."""
-    for stat, e in effects.items():
-        if stat not in STATS:
-            raise ContentError(f"{ctx}: effect on unknown stat '{stat}' "
-                               f"(valid: {list(STATS)})")
-        if not _valid_expr(str(e)):
-            raise ContentError(f"{ctx}: malformed effect '{stat}={e}' "
-                               f"(use +2, -1, +1d4)")
-
-# --- helpers -----------------------------------------------------------
 
 
 def _read_toml(path) -> dict:
@@ -66,7 +47,7 @@ def _require(d: dict, key: str, ctx: str):
     return d[key]
 
 
-def _as_int(value, key: str, ctx: str) -> int:
+def _coerce_int(value, key: str, ctx: str) -> int:
     """Coerce a content value to int, or raise a readable ContentError."""
     try:
         return int(value)
@@ -76,7 +57,7 @@ def _as_int(value, key: str, ctx: str) -> int:
 
 def _require_int(d: dict, key: str, ctx: str) -> int:
     """Require `key` and coerce its value to int."""
-    return _as_int(_require(d, key, ctx), key, ctx)
+    return _coerce_int(_require(d, key, ctx), key, ctx)
 
 
 def _str_list(d: dict, key: str, ctx: str) -> list[str]:
@@ -91,6 +72,19 @@ def _str_list(d: dict, key: str, ctx: str) -> list[str]:
     if not isinstance(value, list):
         raise ContentError(f"{ctx}: field '{key}' must be a list, got {value!r}")
     return [str(v) for v in value]
+
+
+def _check_effects(effects: dict, ctx: str) -> None:
+    """Validate an effect block by asking the REAL parser (state.valid_effect)
+    — one grammar, one implementation, no validator/runtime drift; restoring
+    a save validates the same way."""
+    for stat, e in effects.items():
+        if stat not in STATS:
+            raise ContentError(f"{ctx}: effect on unknown stat '{stat}' "
+                               f"(valid: {list(STATS)})")
+        if not valid_effect(str(e)):
+            raise ContentError(f"{ctx}: malformed effect '{stat}={e}' "
+                               f"(use +2, -1, +1d4)")
 
 
 def _load_dir(directory, parse_file: Callable[[Path], dict], what: str) -> dict:

@@ -850,13 +850,13 @@ option reads: no orphan flags, and the tutorial's reward buys something.
 
 ## 12b. The content explorer
 
-`tests/content_explorer.py` answers every option of every conversation, and
+`tools/content_explorer.py` answers every option of every conversation, and
 takes every chapter edge and quest objective, on copies of the world. It
 reports crashes, packets that don't fit or aren't Latin-1, conversations that
 end without «[fin]», and options no character could ever see. It runs as part
 of the test suite. To see its report on its own:
 
-    .venv/bin/python tests/content_explorer.py
+    .venv/bin/python tools/content_explorer.py
 
 ## 13. Checklist for a new campaign
 

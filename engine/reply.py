@@ -1,4 +1,6 @@
-"""The outbound-message value the dispatcher and guided flows produce."""
+"""The outbound-message value every engine flow produces and
+engine/delivery.py packs for the air — the output half of the engine's
+contract with a transport (engine/message.py is the input half)."""
 
 from __future__ import annotations
 

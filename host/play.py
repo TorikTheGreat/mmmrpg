@@ -14,12 +14,11 @@ import sys
 import time
 from pathlib import Path
 
-from transport.sim import SimTransport, format_incoming, format_outgoing, parse_line
-
 from engine import dispatch
 from engine.errors import ContentError
 from engine.loader import load_content
 from engine.state import WorldState
+from transport.sim import SimTransport, format_incoming, format_outgoing, parse_line
 
 _BANNER = (
     "MMMRPG — game REPL\n"

@@ -14,8 +14,10 @@ Checks (`check = {...}`) are walked both ways (pass and fail); options that
 cost gold are also tried with an empty purse. Finally it reports options no
 profile could ever see.
 
-This is a test tool, not engine code: it drives the game only through its
-public entry points (handle_message and the world state), like a player.
+A content-QA tool for authors, not engine code: it drives the game only
+through its public entry points (handle_message and the world state), like a
+player. Run it on its own (`python tools/content_explorer.py`, exit 1 on any
+issue); tests/test_content_explorer.py runs it as part of the suite.
 """
 
 from __future__ import annotations
@@ -23,9 +25,9 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-if __name__ == "__main__":        # run on its own: make the repo and tests/ importable
-    here = Path(__file__).resolve().parent
-    sys.path[:0] = [str(here.parent), str(here)]
+ROOT = Path(__file__).resolve().parent.parent
+if __name__ == "__main__":        # run on its own: make the repo importable
+    sys.path.insert(0, str(ROOT))
 
 import copy
 import random
@@ -36,13 +38,30 @@ from engine import reserved_flags, story, vocab
 from engine.delivery import PACKET_BUDGET, pack
 from engine.dispatch import handle_message
 from engine.interaction import LEAVE_CHOICE, _graph_of
+from engine.loader import load_content
 from engine.message import Message
-from engine.state import PendingCreation, PendingDialogue, QuestProgress
-from helpers import new_world, with_char
+from engine.state import PendingCreation, PendingDialogue, QuestProgress, WorldState, new_character
 
+CAMPAIGN = ROOT / "content" / "campaign.toml"
 MAX_DEPTH = 14
 MAX_BRANCHES = 4000          # per conversation; hitting it is itself reported
 RICH = 200                   # gold for "can afford anything" profiles
+
+
+def new_world(*, with_origins: bool = False) -> WorldState:
+    """A fresh world from the campaign (origins only when asked for)."""
+    c = load_content(CAMPAIGN)
+    return WorldState.new(c.campaign, c.origins if with_origins else {}, **c.world_kwargs())
+
+
+def with_char(world: WorldState, node: str, *, location: str, **stats):
+    """Put a character in `world` at `location`, with `stats` set."""
+    char = new_character("Grognak", world.campaign.character_start, seed=1)
+    char.location = location
+    for stat, value in stats.items():
+        setattr(char, stat, value)
+    world.characters[node] = char
+    return char
 
 
 @dataclass
@@ -251,6 +270,7 @@ def _leave_once(report, label, world, node, channel, step_id):
     except Exception as e:                           # noqa: BLE001
         report.issue(f"{label} [{step_id}] «{LEAVE_CHOICE}»", f"CRASH {type(e).__name__}: {e}")
         return
+    _check_packets(report, f"{label} [{step_id}] «{LEAVE_CHOICE}»", packets)
     if node in w2.pending and isinstance(w2.pending[node], PendingDialogue):
         report.issue(f"{label} [{step_id}] «{LEAVE_CHOICE}»", "leaving did not end the talk")
 
@@ -475,7 +495,6 @@ def explore_all() -> Report:
 
 
 if __name__ == "__main__":
-    import sys
     r = explore_all()
     print(f"options: {len(r.exercised & r.total)}/{len(r.total)} exercised; "
           f"{r.branches} branches; {len(r.issues)} issues")

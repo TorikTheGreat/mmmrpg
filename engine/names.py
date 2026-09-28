@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Sequence
 
 _MIN_WORD = 3
 
@@ -26,7 +27,7 @@ def normalize(text: str) -> str:
     return "".join(c for c in decomposed if unicodedata.category(c) != "Mn")
 
 
-def find(query: str, candidates) -> str | None:
+def find(query: str, candidates: Sequence[tuple[str, str]]) -> str | None:
     """The id of the candidate `query` names, or None.
 
     `candidates` are (id, display name) pairs, in a stable order."""

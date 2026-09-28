@@ -7,29 +7,8 @@ in the SAME encounter, with the difference defined only in content.
 import json
 
 from engine import raids
-from engine.dispatch import handle_message
-from engine.store import restore, snapshot
-from helpers import new_world, with_char
-from engine.message import Message
-
-
-def _dm(w, node, text, now=0.0):
-    return handle_message(w, Message(node, "dm", None, "DM", text), now)
-
-
-def _ch(w, node, channel, text, now=0.0):
-    return handle_message(w, Message(node, "channel", channel, None, text), now)
-
-
-def _texts(replies):
-    return "\n".join(r.text for r in replies)
-
-
-def _pick(w, node, npc, step_id, prefix):
-    """Answer a pending dialogue with the option whose text starts with `prefix`."""
-    step = w.npcs[npc].dialogue.steps[step_id]
-    target = next(i for i, o in enumerate(step.options) if o.text.startswith(prefix))
-    return _dm(w, node, str(w.pending[node].shown.index(target) + 1))
+from engine.saves import restore, snapshot
+from helpers import ch, content_of, dm, new_world, pick, texts, with_char
 
 
 # --- membership: joined, refused, deserted, left — all content-gated ----
@@ -37,14 +16,14 @@ def _pick(w, node, npc, step_id, prefix):
 def test_recruitment_is_gated_by_faction_none():
     w = new_world()
     with_char(w, "J1", location="tienda")
-    _dm(w, "J1", "hablar borin")
-    _pick(w, "J1", "borin", "mostrador", "¿Y la Milicia?")
-    replies = _pick(w, "J1", "borin", "milicia", "Unirse")
+    dm(w, "J1", "hablar borin")
+    pick(w, "J1", "¿Y la Milicia?", step="mostrador")
+    replies = pick(w, "J1", "Unirse", step="milicia")
     assert w.characters["J1"].faction == "milicia"
-    assert "Milicia" in _texts(replies)
+    assert "Milicia" in texts(replies)
 
     # a member no longer sees the recruitment option at all
-    _dm(w, "J1", "hablar borin")
+    dm(w, "J1", "hablar borin")
     step = w.npcs["borin"].dialogue.steps["mostrador"]
     shown_texts = [step.options[i].text for i in w.pending["J1"].shown]
     assert not any(t.startswith("¿Y la Milicia?") for t in shown_texts)
@@ -54,9 +33,9 @@ def test_defection_is_visible_only_to_the_rival_and_announces():
     w = new_world()
     with_char(w, "J1", location="taberna")
     w.characters["J1"].faction = "milicia"
-    _dm(w, "J1", "hablar encapuchado")
-    replies = _pick(w, "J1", "encapuchado", "sombra", "«La Milicia no paga")
-    replies += _pick(w, "J1", "encapuchado", "desercion", "Desertar")
+    dm(w, "J1", "hablar encapuchado")
+    replies = pick(w, "J1", "«La Milicia no paga", step="sombra")
+    replies += pick(w, "J1", "Desertar", step="desercion")
     assert w.characters["J1"].faction == "cuervos"
     assert "rep.desertor" in w.characters["J1"].flags
     assert any(r.kind == "channel" and r.target == "taberna" and "trato" in r.text
@@ -67,8 +46,8 @@ def test_leaving_returns_you_to_none():
     w = new_world()
     with_char(w, "J1", location="taberna")
     w.characters["J1"].faction = "cuervos"
-    _dm(w, "J1", "hablar encapuchado")
-    _pick(w, "J1", "encapuchado", "sombra", "«Quiero salirme")
+    dm(w, "J1", "hablar encapuchado")
+    pick(w, "J1", "«Quiero salirme", step="sombra")
     assert w.characters["J1"].faction == ""
     assert w.condition_met(w.characters["J1"], "faction.none")
 
@@ -77,7 +56,7 @@ def test_status_line_names_your_faction():
     w = new_world()
     with_char(w, "J1")
     w.characters["J1"].faction = "milicia"
-    assert "Milicia" in _texts(_dm(w, "J1", "estado"))
+    assert "Milicia" in texts(dm(w, "J1", "estado"))
 
 
 # --- the milestone bar: same encounter, different factions, content-only --
@@ -99,8 +78,8 @@ def test_same_encounter_treats_factions_differently():
     w = new_world(world_seed=3)
     cuervo_member, miliciano = _party_in_the_patio(w)
     for now in range(1, 30):
-        _ch(w, "J1", "patio", "!atacar bandido", float(now))
-        _ch(w, "J2", "patio", "!atacar bandido", float(now))
+        ch(w, "J1", "patio", "!atacar bandido", float(now))
+        ch(w, "J2", "patio", "!atacar bandido", float(now))
         if "patio" not in w.combats:
             break
     assert cuervo_member.hp == cuervo_member.max_hp   # never touched: one of ours
@@ -115,7 +94,7 @@ def test_avoided_members_are_still_hit_when_alone():
     char.flags.add("acepte_el_encargo")
     char.faction = "cuervos"
     w.admit("J1", "la_bodega_del_cuervo", at="patio")
-    _ch(w, "J1", "patio", "!atacar bandido", 1.0)
+    ch(w, "J1", "patio", "!atacar bandido", 1.0)
     # alone, the cuervo IS the target — but the -100 hit_mod still means a miss
     assert char.hp == char.max_hp
     assert "patio" in w.combats and "J1" in w.combats["patio"].order
@@ -159,8 +138,7 @@ def test_faction_and_raid_stream_survive_a_restart():
     w = _raid_world()
     raids.rearm(w, now=0.0)
     raids.tick(w, now=w.raid_next["patrulla_de_cuervos"] + 1)
-    w2 = restore(json.loads(json.dumps(snapshot(w))), w.campaign, w.origins,
-                 w.adventures, w.bestiary, w.npcs, w.quests, w.factions)
+    w2 = restore(json.loads(json.dumps(snapshot(w))), content_of(w))
     assert w2.characters["J1"].faction == "cuervos"
     assert w2.raid_counter == w.raid_counter           # the seeded stream keeps its place
 
@@ -170,8 +148,7 @@ def test_faction_and_raid_stream_survive_a_restart():
     data = snapshot(w)
     data["characters"]["J1"]["faction"] = "borrada"
     with pytest.raises(SaveError, match="borrada"):
-        restore(data, w.campaign, w.origins, w.adventures, w.bestiary,
-                w.npcs, w.quests, w.factions)
+        restore(data, content_of(w))
 
 
 # --- review regressions -------------------------------------------------
@@ -215,11 +192,11 @@ def test_joining_a_faction_can_open_the_same_options_door():
     step.options.append(InteractionOption(
         text="Alistarse y marchar al cuartel.",
         join_faction="milicia", enter="cuartel", at="patio"))
-    _dm(w, "J1", "hablar encapuchado")
-    replies = _pick(w, "J1", "encapuchado", "sombra", "Alistarse")
+    dm(w, "J1", "hablar encapuchado")
+    replies = pick(w, "J1", "Alistarse", step="sombra")
     assert w.characters["J1"].faction == "milicia"    # enrolled...
     assert w.characters["J1"].adventure == "cuartel"  # ...and through the door it keys
-    assert "Milicia" in _texts(replies)
+    assert "Milicia" in texts(replies)
 
 
 def test_duplicate_raid_ids_and_zero_every_are_rejected(tmp_path):
@@ -265,8 +242,8 @@ def test_a_refused_door_still_announces_the_enrollment():
         join_faction="milicia", enter="cuartel", at="patio"))
 
     w.max_running = 0                                 # the door cannot open now
-    _dm(w, "J1", "hablar encapuchado")
-    replies = _pick(w, "J1", "encapuchado", "sombra", "Alistarse")
+    dm(w, "J1", "hablar encapuchado")
+    replies = pick(w, "J1", "Alistarse", step="sombra")
     assert w.characters["J1"].faction == "milicia"    # enrolled, entry deferred...
     assert any("Milicia" in r.text for r in replies)  # ...and TOLD so
     assert any("más tarde" in r.text.lower() for r in replies)

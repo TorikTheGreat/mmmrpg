@@ -12,8 +12,8 @@ import pytest
 
 from engine.dispatch import handle_message
 from engine.errors import SaveError
-from engine.store import restore, snapshot
-from helpers import enter_adventure, load_all, new_world, with_char
+from engine.saves import restore, snapshot
+from helpers import content_of, enter_adventure, new_world, with_char
 from engine.message import Message
 
 
@@ -33,10 +33,7 @@ def healthy():
 def _restore(data):
     from engine.loader import load_content
     from helpers import CAMPAIGN
-    c = load_content(CAMPAIGN)
-    campaign, adventures, bestiary, npcs, quests, factions = load_all()
-    return restore(data, campaign, c.origins, adventures, bestiary,
-                   npcs=npcs, quests=quests, factions=factions)
+    return restore(data, load_content(CAMPAIGN))
 
 
 def test_the_healthy_snapshot_restores(healthy):
@@ -116,3 +113,11 @@ def test_a_stale_conversation_is_closed_and_the_rest_loads(healthy, what, corrup
     assert "J2" not in w.pending and "J2" in w.characters
     assert "J3" in w.pending                        # the creation is untouched
     assert any(match in note for note in w.restore_notes)
+
+
+def test_a_save_wearing_what_it_does_not_carry_is_refused():
+    w = new_world()
+    char = with_char(w, "J1", location="plaza")
+    char.equipped = {"arma": "espada_corta"}           # not in the inventory
+    with pytest.raises(SaveError, match="does not carry"):
+        restore(snapshot(w), content_of(w))

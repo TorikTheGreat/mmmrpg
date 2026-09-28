@@ -11,8 +11,8 @@ from engine import combat
 from engine.dispatch import handle_message
 from engine.errors import SaveError
 from engine.model import Chapter, Location
-from engine.store import SAVE_FORMAT, JsonStore, restore, snapshot
-from helpers import enter_adventure, new_world, with_char
+from engine.saves import JsonSaveFile, SAVE_FORMAT, restore, snapshot
+from helpers import content_of, enter_adventure, new_world, with_char
 from engine.message import Message
 
 
@@ -57,8 +57,7 @@ def _mid_game_world():
 
 def _restore(w, data):
     """Restore against the same content the world was built from."""
-    return restore(data, w.campaign, w.origins, w.adventures, w.bestiary, w.npcs,
-                   w.quests, w.factions)
+    return restore(data, content_of(w))
 
 
 def _roundtrip(w):
@@ -266,7 +265,7 @@ def test_a_conversation_with_a_removed_npc_is_closed_not_fatal():
     with_char(w, "J1", location="taberna")
     handle_message(w, Message("J1", "dm", None, "DM", "hablar tabernero"))
     data = snapshot(w)
-    w2 = restore(data, w.campaign, w.origins, w.adventures, w.bestiary, {})   # npc gone
+    w2 = restore(data, content_of(w, npcs={}))   # npc gone
     assert "J1" not in w2.pending and "J1" in w2.characters
     assert any("tabernero" in note for note in w2.restore_notes)
 
@@ -302,21 +301,21 @@ def test_non_integer_stat_is_refused():
 
 def test_json_store_roundtrips_through_disk(tmp_path):
     w = _mid_game_world()
-    store = JsonStore(tmp_path / "saves" / "game.json")
+    store = JsonSaveFile(tmp_path / "saves" / "game.json")
     store.save(snapshot(w))
     assert snapshot(_restore(w, store.load())) == snapshot(w)
     assert not store.path.with_name(store.path.name + ".tmp").exists()   # replaced, not left over
 
 
 def test_json_store_missing_file_is_a_fresh_game(tmp_path):
-    assert JsonStore(tmp_path / "none.json").load() is None
+    assert JsonSaveFile(tmp_path / "none.json").load() is None
 
 
 def test_json_store_corrupt_file_fails_loudly(tmp_path):
     path = tmp_path / "game.json"
     path.write_text("{truncated", encoding="utf-8")
     with pytest.raises(SaveError, match="JSON"):
-        JsonStore(path).load()
+        JsonSaveFile(path).load()
 
 
 # --- /code-review regressions ------------------------------------------
@@ -347,7 +346,7 @@ def test_a_conversation_with_nothing_shown_is_closed_at_restore():
     assert any("shown" in note for note in w2.restore_notes)
 
 
-# --- format 2 -> 3 migration (hito 15) ---------------------------------
+# --- format 2 -> 3 migration (stealth) ---------------------------------
 
 def _as_format_2(data):
     """Strip a fresh snapshot back to what a format-2 save looked like."""

@@ -44,7 +44,7 @@ from engine.message import Message                                     # noqa: E
 from engine.state import PendingCreation, PendingDialogue              # noqa: E402
 from host.channel_plan import player_rooms                             # noqa: E402
 from host.session import HostSession                                   # noqa: E402
-from transport.channels import DM_CHANNEL, SEND_GAP                    # noqa: E402
+from transport.channels import ANNOUNCE_SLOT, SEND_GAP                    # noqa: E402
 from transport.sim import SimTransport                                 # noqa: E402
 
 DM_PORT = os.environ.get("MESH_DM_PORT", "/dev/ttyACM0")
@@ -157,7 +157,7 @@ class Bench:
             # Imported here: --sim must run where the radio library isn't installed.
             from transport.meshtastic_transport import MeshtasticTransport
             rooms = player_rooms(self.world.campaign)
-            self.players = [MeshtasticTransport(p, rooms, dm_channel=DM_CHANNEL,
+            self.players = [MeshtasticTransport(p, rooms, announce_slot=ANNOUNCE_SLOT,
                                                 send_gap=SEND_GAP)
                             for p in self.player_ports]
         while len(self.players) < len(self.names):

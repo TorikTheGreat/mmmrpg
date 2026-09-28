@@ -114,7 +114,8 @@ def relocate(world: WorldState, node: str, char: Character, dest: str) -> list[R
     return announce_move(char, origin, dest) + settle_in(world, node, char)
 
 
-def _destination(world: WorldState, node: str, char: Character, query: str):
+def _destination(world: WorldState, node: str, char: Character,
+                 query: str) -> tuple[str | None, list[Reply]]:
     """Where `ir`/`colarse` is headed, or (None, the refusal): not while
     caged, only a live room, and not the one you're in."""
     if is_trapped(char):

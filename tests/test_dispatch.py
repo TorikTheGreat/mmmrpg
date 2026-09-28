@@ -1,7 +1,12 @@
+"""Routing a message: medium and presence rules, help, errors answered where
+they were asked, movement, the blocklist, and the transport pump."""
+
 from engine.dispatch import handle_message
 from engine.state import new_character
-from helpers import enter_adventure, new_world, with_char
+from helpers import ch, dm, enter_adventure, new_world, with_char
 from engine.message import Message
+from engine import dispatch
+from transport.sim import SimTransport
 
 
 def _world_with_char(node="J1", location="plaza"):
@@ -256,3 +261,18 @@ def test_without_labels_rooms_read_as_before():
     w, _ = _world_with_char()
     replies = handle_message(w, _msg("J1", "dm", None, "mirar"))
     assert not any("(plaza)" in r.text for r in replies)   # sim/tests: no host, no labels
+
+
+def test_a_number_with_no_open_question_says_so():
+    w = new_world()
+    with_char(w, "J1", location="plaza")
+    for reply in (dm(w, "J1", "2"), ch(w, "J1", "plaza", "!1")):
+        assert reply[0].kind == "dm" and "ninguna pregunta abierta" in reply[0].text
+
+
+def test_pump_answers_what_the_transport_heard():
+    w = new_world()
+    t = SimTransport()
+    t.inject(Message("J1", "dm", None, "DM", "ayuda"))
+    dispatch.pump(w, t)
+    assert any(m.to == "J1" for m in t.outbox)

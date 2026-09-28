@@ -1,6 +1,6 @@
 """The host: runs the game on a real radio (or the simulator).
 
-Three layers, each ignorant of the one it doesn't touch (DESIGN §8):
+Three layers, each ignorant of the one it doesn't touch:
 
     engine/     the game — rules, state, content; knows nothing of radios
     host/       this package — the session loop, which channel carries which

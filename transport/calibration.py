@@ -2,8 +2,7 @@
 
 `scripts/calibrate.py` drives the radios and feeds what happened into these
 evaluators; keeping them pure makes every verdict testable without hardware
-and every threshold visible in one place. Three measurements, one per
-deliverable of the field milestone:
+and every threshold visible in one place. Three measurements:
 
 - **Proximity**: bench radios sit centimeters apart, which overloads the
   LNA and *worsens* delivery. RSSI above `RSSI_TOO_CLOSE` means "lower the
@@ -134,9 +133,7 @@ class Rung:
     def p90(self) -> float | None:
         """p90 over everything sent: an unanswered command counts as slower
         than any answered one (None = worse than any number)."""
-        if self.unanswered:
-            return None
-        if not self.latencies:
+        if self.unanswered or not self.latencies:
             return None
         return percentile(self.latencies, 90)
 

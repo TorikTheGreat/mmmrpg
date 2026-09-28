@@ -1,25 +1,28 @@
 """Secret channels: keys as game objects — minted, delivered, rotated.
 
-The mechanic that turns the medium's hardest limit into its central economy
-(14.2): a secret channel is a REAL pre-shared key. Holding it is physically
+The mechanic that turns the medium's hardest limit (a handful of channels,
+each just a name and a key) into its central economy: a secret channel is a
+REAL pre-shared key. Holding it is physically
 hearing a frequency; leaking it is a real, irreversible act; and the only
 remedy for a leak is the one this module provides — rotate the key and hand
 the new one only to those who still pass the channel's `keep` test.
 
 Boundary note: nothing here touches a radio. Delivery is a DM carrying the
-channel name and the base64 key — the player pastes both into the stock app
-(§5); writing the DM node's own slot at runtime arrives with settlements.
-The engine treats the PSK as an opaque string throughout.
+channel name and the base64 key — the player pastes both into the stock app,
+since players run unmodified Meshtastic clients; the DM node provisions its
+own slot for a settlement at runtime (host.live_provisioning). The engine
+treats the PSK as an opaque string throughout.
 """
 
 from __future__ import annotations
 
 from . import vocab
+from .model import SecretChannel, Settlement
 from .reply import Reply
 from .state import Character, SecretChannelState, WorldState, mint_psk
 
 
-def declaration(world: WorldState, channel_id: str):
+def declaration(world: WorldState, channel_id: str) -> SecretChannel | Settlement | None:
     """The content declaring a keyed channel — a secret channel, or a founded
     settlement (whose channel state lives under its settlement id). One
     resolver so grant/rotate/`canales` treat both alike."""
@@ -70,24 +73,21 @@ def rotate(world: WorldState, channel_id: str) -> list[Reply]:
     return replies
 
 
-def held_lines(world: WorldState, node: str) -> str:
+def held_channels_text(world: WorldState, node: str) -> str:
     """The `canales` view: every secret channel this node holds, key included —
     recovery for lost deliveries, and the player's record of what they own."""
     lines = []
     for cid, state in world.secrets.items():
         declared = declaration(world, cid)
         if declared is not None and state and node in state.holders:
-            lines.append(vocab.CHANNEL_LINE.format(name=radio_name(declared),
+            lines.append(vocab.CHANNEL_LINE.format(name=declared.radio_name,
                                                    psk=state.psk))
     return "\n".join(lines) if lines else vocab.NO_CHANNELS
 
 
-def radio_name(declared) -> str:
-    """What the player must TYPE into the app — each keyed-channel type
-    declares its own convention (see the `radio_name` properties in model)."""
-    return declared.radio_name
-
-
-def _delivery(node: str, declared, state: SecretChannelState) -> Reply:
+def _delivery(node: str, declared: SecretChannel | Settlement,
+              state: SecretChannelState) -> Reply:
+    """The key DM. The name is what the player must TYPE into the app — each
+    keyed-channel type declares its own convention (`radio_name` in model)."""
     return Reply("dm", node, vocab.CHANNEL_DELIVERED.format(
-        name=radio_name(declared), psk=state.psk))
+        name=declared.radio_name, psk=state.psk))

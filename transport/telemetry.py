@@ -18,7 +18,7 @@ from pathlib import Path
 
 # snr/rssi/hops are first-class columns, not free text in `detail`: they are
 # what post-playtest analysis actually filters on (the tx-power rule triggers
-# on RSSI, `calibrar` reasons per hop count), and a column can be plotted
+# on RSSI, `scripts/calibrate.py` reasons per hop count), and a column can be plotted
 # straight from the CSV while a "snr=9.5 rssi=-28" string has to be parsed.
 FIELDS = ["ts_iso", "ts_mono", "event", "direction", "node", "channel",
           "pki", "routing", "latency_s", "snr", "rssi", "hops", "detail", "text"]
@@ -33,11 +33,11 @@ class Telemetry:
     def __init__(self, path) -> None:
         self._lock = threading.Lock()
         _rotate_if_schema_changed(path)
-        self._f = open(path, "a", newline="", encoding="utf-8")
-        self._w = csv.DictWriter(self._f, fieldnames=FIELDS, extrasaction="ignore")
-        if self._f.tell() == 0:
-            self._w.writeheader()
-            self._f.flush()
+        self._file = open(path, "a", newline="", encoding="utf-8")
+        self._writer = csv.DictWriter(self._file, fieldnames=FIELDS, extrasaction="ignore")
+        if self._file.tell() == 0:
+            self._writer.writeheader()
+            self._file.flush()
 
     def log(self, event: str, *, direction: str = "", node: str = "", channel="",
             pki="", routing: str = "", latency_s="", snr="", rssi="", hops="",
@@ -51,13 +51,13 @@ class Telemetry:
             "detail": detail, "text": text,
         }
         with self._lock:
-            self._w.writerow(row)
-            self._f.flush()
+            self._writer.writerow(row)
+            self._file.flush()
 
     def close(self) -> None:
         with self._lock:
             try:
-                self._f.close()
+                self._file.close()
             except Exception:
                 pass
 

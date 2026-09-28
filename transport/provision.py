@@ -20,7 +20,7 @@ import time
 from meshtastic.protobuf import channel_pb2
 from meshtastic.serial_interface import SerialInterface
 
-from .channels import PRIMARY_CHANNEL
+from .channels import PRIMARY_SLOT
 from .radio_config import apply_lora, lora_differences
 
 SECONDARY = channel_pb2.Channel.Role.SECONDARY
@@ -91,7 +91,7 @@ def _write_missing(port: str, plan: Plan, ours: set[str], log) -> None:
         node = iface.localNode
         pending = []
         for slot, name, psk in plan:
-            if slot == PRIMARY_CHANNEL:
+            if slot == PRIMARY_SLOT:
                 continue                                   # never touch LongFast
             ch = node.channels[slot]
             if _is_correct(ch, name, psk):

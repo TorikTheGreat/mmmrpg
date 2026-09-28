@@ -171,7 +171,8 @@ def test_a_broken_reference_across_bundles_is_refused(what, mutate, match):
     campaign, adventures, _, npcs, quests, factions = load_all()
     mutate(campaign, adventures, npcs, quests, factions)
     with pytest.raises(ContentError, match=match):
-        loader.validate_content(campaign, adventures, npcs, quests=quests, factions=factions)
+        loader.validate_content(loader.Content(campaign, adventures=adventures,
+                                               npcs=npcs, quests=quests, factions=factions))
 
 
 # --- list fields: a forgotten pair of brackets fails loudly ---------------
@@ -201,7 +202,8 @@ def test_a_quest_and_an_adventure_cannot_share_an_id():
     quests = dict(quests)
     quests["cripta_del_goblin"] = next(iter(quests.values()))
     with pytest.raises(ContentError, match="share an id"):
-        loader.validate_content(campaign, adventures, npcs, quests=quests, factions=factions)
+        loader.validate_content(loader.Content(campaign, adventures=adventures,
+                                               npcs=npcs, quests=quests, factions=factions))
 
 
 def test_a_world_with_more_rooms_than_channels_is_refused(tmp_path):

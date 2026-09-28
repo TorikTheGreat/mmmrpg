@@ -1,25 +1,31 @@
 """The campaign file (`campaign.toml`): the persistent world, its rooms and
-knobs, the shop, secret channels, settlements, raids and world placements."""
+knobs, the shop, secret channels, settlements, raids and world placements.
+
+What one file can check is checked here; what needs the other files (a
+placement names a real NPC, radio names are unique against the adventures'
+frequencies) waits for validate.py.
+"""
 
 from __future__ import annotations
 
 import re
 
-from ..errors import ContentError
 from .. import vocab
+from ..errors import ContentError
 from ..model import (
+    DEFAULT_ADVENTURE_CHANNEL, DEFAULT_RAID_AMOUNT, DEFAULT_RAID_CHANCE, DEFAULT_TURN_LIMIT,
     EQUIPMENT_SLOTS, WORLD_ROOMS, Campaign, CharacterStart, Location, NpcPlacement, Raid,
-    RaidRule, RaidStance, SecretChannel, Settlement, Shop, ShopItem, World,
+    SecretChannel, Settlement, Shop, ShopItem, World,
 )
+from ..state import valid_effect
 
 from .fields import (
-    _as_int, _check_channel_name, _read_toml, _require, _require_int, _str_list,
-    _valid_expr,
+    _check_channel_name, _coerce_int, _read_toml, _require, _require_int, _str_list,
 )
+from .stances import _raid_rules, _raid_stances_from
 
 
-# --- shared pieces -----------------------------------------------------
-
+# --- shared pieces (adventures place NPCs and declare rooms the same way)
 
 def _locations_from(raw: dict) -> dict[str, Location]:
     return {
@@ -36,8 +42,8 @@ def _placements_from(raw: dict, ctx: str) -> list[NpcPlacement]:
         for p in raw.get("npcs", [])
     ]
 
-# --- Campaign: the persistent world ------------------------------------
 
+# --- Campaign: the persistent world ------------------------------------
 
 def load_campaign(path) -> Campaign:
     """Load the campaign: its persistent world (a flat map — no story graph),
@@ -64,63 +70,78 @@ def load_campaign(path) -> Campaign:
         raise ContentError(f"{ctx} [world]: {len(world.locations)} rooms, but the world has "
                            f"{WORLD_ROOMS} channels — scarce rooms keep the players together")
 
-    cs = _require(raw, "character_start", ctx)
-    csctx = f"{ctx} [character_start]"
-    character_start = CharacterStart(
-        max_hp=_require_int(cs, "max_hp", csctx),
-        gold=_require_int(cs, "gold", csctx),
-        attack=_require_int(cs, "attack", csctx),
-        hit_chance=_require_int(cs, "hit_chance", csctx),
-        stealth=_as_int(cs.get("stealth", 0), "stealth", csctx),
-        perception=_as_int(cs.get("perception", 0), "perception", csctx),
-        initiative=_as_int(cs.get("initiative", 0), "initiative", csctx),
+    character_start = _character_start_from(_require(raw, "character_start", ctx),
+                                            f"{ctx} [character_start]")
+    shop = _shop_from(raw["shop"], ctx) if "shop" in raw else None
+    turn_limit = (_coerce_int(camp["turn_limit"], "turn_limit", f"{ctx} [campaign]")
+                  if "turn_limit" in camp else DEFAULT_TURN_LIMIT)
+    secret_channels = _secret_channels_from(raw, ctx)
+    settlements = _settlements_from(raw, ctx, secret_channels)
+
+    campaign = Campaign(
+        id=cid, name=name, description=camp.get("description", ""), key_phrase=key_phrase,
+        world=world, locations=locations, character_start=character_start,
+        shop=shop, npcs=_placements_from(raw, ctx), raids=_raids_from(raw, ctx),
+        secret_channels=secret_channels, settlements=settlements,
+        turn_limit=turn_limit, welcome=str(camp.get("welcome", "")), language=language,
+        adventure_channel=str(camp.get("adventure_channel", DEFAULT_ADVENTURE_CHANNEL)),
+    )
+    _check_adventure_channel(campaign.adventure_channel, ctx)
+    _validate_campaign(campaign, ctx)
+    return campaign
+
+
+def _character_start_from(cs: dict, ctx: str) -> CharacterStart:
+    return CharacterStart(
+        max_hp=_require_int(cs, "max_hp", ctx),
+        gold=_require_int(cs, "gold", ctx),
+        attack=_require_int(cs, "attack", ctx),
+        hit_chance=_require_int(cs, "hit_chance", ctx),
+        stealth=_coerce_int(cs.get("stealth", 0), "stealth", ctx),
+        perception=_coerce_int(cs.get("perception", 0), "perception", ctx),
+        initiative=_coerce_int(cs.get("initiative", 0), "initiative", ctx),
         default_description=cs.get("default_description", ""),
     )
 
-    shop = None
-    if "shop" in raw:
-        s = raw["shop"]
-        items = []
-        for it in s.get("items", []):
-            iid = _require(it, "id", f"{ctx} [[shop.items]]")
-            props = {k: v for k, v in it.items() if k not in ("id", "name", "price", "stock")}
-            if "heal" in props:
-                # `usar` applies it: validate now, not mid-fight.
-                heal = _as_int(props["heal"], "heal", f"{ctx} shop item '{iid}'")
-                if heal <= 0:
-                    raise ContentError(f"{ctx} shop item '{iid}': heal must be positive")
-                props["heal"] = heal
-            _check_equipment(props, f"{ctx} shop item '{iid}'")
-            stock = (_as_int(it["stock"], "stock", f"{ctx} shop item '{iid}'")
-                     if "stock" in it else None)
-            items.append(ShopItem(
-                id=iid, name=it.get("name", iid),
-                price=_require_int(it, "price", f"{ctx} shop item '{iid}'"),
-                stock=stock, props=props,
-            ))
-        shop = Shop(location=_require(s, "location", f"{ctx} [shop]"), items=items)
 
-    turn_limit = (_as_int(camp["turn_limit"], "turn_limit", f"{ctx} [campaign]")
-                  if "turn_limit" in camp else 120)
-    secret_channels = {}
+def _shop_from(s: dict, ctx: str) -> Shop:
+    items = []
+    for it in s.get("items", []):
+        iid = _require(it, "id", f"{ctx} [[shop.items]]")
+        ictx = f"{ctx} shop item '{iid}'"
+        props = {k: v for k, v in it.items() if k not in ("id", "name", "price", "stock")}
+        if "heal" in props:
+            # `usar` applies it: validate now, not mid-fight.
+            heal = _coerce_int(props["heal"], "heal", ictx)
+            if heal <= 0:
+                raise ContentError(f"{ictx}: heal must be positive")
+            props["heal"] = heal
+        _check_equipment(props, ictx)
+        stock = _coerce_int(it["stock"], "stock", ictx) if "stock" in it else None
+        items.append(ShopItem(id=iid, name=it.get("name", iid),
+                              price=_require_int(it, "price", ictx), stock=stock, props=props))
+    return Shop(location=_require(s, "location", f"{ctx} [shop]"), items=items)
+
+
+def _secret_channels_from(raw: dict, ctx: str) -> dict[str, SecretChannel]:
+    out = {}
     for scid, sc in raw.get("secret_channels", {}).items():
         scctx = f"{ctx} [secret_channels.{scid}]"
-        secret_channels[scid] = SecretChannel(
+        out[scid] = SecretChannel(
             id=scid, name=_require(sc, "name", scctx),
             description=sc.get("description", ""),
             keep=_str_list(sc, "keep", scctx),
         )
-        _check_channel_name(secret_channels[scid].name, scctx)
-    names = [sc.name for sc in secret_channels.values()]
-    for dup in {n for n in names if names.count(n) > 1}:
-        # Two secrets sharing a radio name: deliveries and `canales` lines
-        # become indistinguishable, and someone WILL paste the wrong key.
-        raise ContentError(f"{ctx}: two secret channels share the name '{dup}'")
+        _check_channel_name(out[scid].name, scctx)
+    return out
 
-    settlements = {}
+
+def _settlements_from(raw: dict, ctx: str,
+                      secret_channels: dict[str, SecretChannel]) -> dict[str, Settlement]:
+    out = {}
     for stid, st in raw.get("settlements", {}).items():
         stctx = f"{ctx} [settlements.{stid}]"
-        settlements[stid] = Settlement(
+        out[stid] = Settlement(
             id=stid, name=_require(st, "name", stctx),
             description=st.get("description", ""),
             region=_require(st, "region", stctx),
@@ -132,35 +153,25 @@ def load_campaign(path) -> Campaign:
         # (rooms are named by id on the radio), so both id and display name
         # must fit the radio cap.
         _check_channel_name(stid, stctx)
-        _check_channel_name(settlements[stid].name, stctx)
-        if not settlements[stid].found_when:
+        _check_channel_name(out[stid].name, stctx)
+        if not out[stid].found_when:
             raise ContentError(f"{stctx}: needs `found_when` — a settlement is "
                                f"the PRIZE of a chain, never free")
         if stid in secret_channels:
             # Both systems keep their live state in world.secrets by id: a
             # shared id would silently alias PSK, holders and rotation.
             raise ContentError(f"{stctx}: its id collides with a secret channel")
-    # Radio names must be unique across everything keyed: secret channels go
-    # by display name, settlements by id (the room convention).
-    keyed_names = names + list(settlements)
-    for dup in {n for n in keyed_names if keyed_names.count(n) > 1}:
-        raise ContentError(f"{ctx}: two keyed channels share the name '{dup}'")
+    return out
 
-    campaign = Campaign(
-        id=cid, name=name, description=camp.get("description", ""), key_phrase=key_phrase,
-        world=world, locations=locations, character_start=character_start,
-        shop=shop, npcs=_placements_from(raw, ctx), raids=_raids_from(raw, ctx),
-        secret_channels=secret_channels, settlements=settlements,
-        turn_limit=turn_limit, welcome=str(camp.get("welcome", "")), language=language,
-        adventure_channel=str(camp.get("adventure_channel", "aventura")),
-    )
-    base = campaign.adventure_channel
+
+def _check_adventure_channel(base: str, ctx: str) -> None:
+    """The generic adventure frequencies are `<base>1`, `<base>2`: typed by
+    players into the radio app, so plain lowercase, and short enough to
+    carry a digit."""
     if not re.fullmatch(r"[a-z0-9]+", base):
         raise ContentError(f"{ctx} [campaign]: adventure_channel '{base}' must be lowercase "
                            f"letters and digits only — players type it into their radio app")
     _check_channel_name(f"{base}9", f"{ctx} [campaign] adventure_channel (+ number)")
-    _validate_campaign(campaign, ctx)
-    return campaign
 
 
 def _check_equipment(props: dict, ctx: str) -> None:
@@ -181,7 +192,7 @@ def _check_equipment(props: dict, ctx: str) -> None:
                            f"not both")
     bonus = EQUIPMENT_SLOTS[slot]
     if bonus in props:
-        value = _as_int(props[bonus], bonus, ctx)
+        value = _coerce_int(props[bonus], bonus, ctx)
         if value <= 0:
             raise ContentError(f"{ctx}: {bonus} must be positive")
         props[bonus] = value
@@ -241,20 +252,11 @@ def _raids_from(raw: dict, ctx: str) -> list[Raid]:
             # never fire (the twins fight over one next-pass slot).
             raise ContentError(f"{ctx}: duplicate raid id '{rid}'")
         seen.add(rid)
-        amount = str(r.get("amount", "1d6"))
-        if not _valid_expr(amount):
+        amount = str(r.get("amount", DEFAULT_RAID_AMOUNT))
+        if not valid_effect(amount):
             raise ContentError(f"{rctx}: malformed amount '{amount}' (use 3, 1d6, 2d4)")
-        stances = {fid: RaidStance(chance_mod=_as_int(st.get("chance_mod", 0),
-                                                     "chance_mod", f"{rctx} [factions.{fid}]"))
-                   for fid, st in r.get("factions", {}).items()}
-        rules = [RaidRule(when=_str_list(st, "when", f"{rctx} [stances #{i + 1}]"),
-                          chance_mod=_as_int(st.get("chance_mod", 0), "chance_mod",
-                                             f"{rctx} [stances #{i + 1}]"))
-                 for i, st in enumerate(r.get("stances", []))]
-        for i, rule in enumerate(rules):
-            if not rule.when:
-                raise ContentError(f"{rctx} [stances #{i + 1}]: needs `when` — an "
-                                   f"unconditional attitude belongs in [factions]")
+        factions = _raid_stances_from(r, rctx)
+        rules = _raid_rules(r, rctx)
         every = _require_int(r, "every", rctx)
         if every <= 0:
             # `every = 0` would fire on every poll tick: an airtime flood and
@@ -264,7 +266,7 @@ def _raids_from(raw: dict, ctx: str) -> list[Raid]:
             id=rid, description=_require(r, "description", rctx),
             locations=_str_list(r, "locations", rctx),
             every=every,
-            chance=_as_int(r.get("chance", 50), "chance", rctx),
-            amount=amount, factions=stances, stances=rules,
+            chance=_coerce_int(r.get("chance", DEFAULT_RAID_CHANCE), "chance", rctx),
+            amount=amount, factions=factions, stances=rules,
         ))
     return out

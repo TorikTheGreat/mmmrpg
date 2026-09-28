@@ -2,7 +2,7 @@
 
 import asyncio
 
-from ui.player_client import PlayerClient, Pane
+from ui.player_client import Pane, PlayerClient
 from ui.links import DM_FEED, SimHub
 
 from helpers import CAMPAIGN

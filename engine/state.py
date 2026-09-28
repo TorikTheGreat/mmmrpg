@@ -1,10 +1,11 @@
 """Runtime game state and the rules that mutate it.
 
 Unlike `model.py` (immutable content loaded from TOML), these structures
-change during play. Randomness is *seeded* and reproducible: every roll
-comes from a character's `creation_seed` (or, later, a world seed), so a
-given state plus seed always produces the same result — never a bare
-`random()`.
+change during play; every engine module reads and mutates them, and
+engine/saves.py persists them. Randomness is *seeded* and reproducible:
+creation rolls come from a character's `creation_seed`, everything else from
+the world seed's named streams (`WorldState._stream`), so a given state plus
+seed always produces the same result — never a bare `random()`.
 """
 
 from __future__ import annotations
@@ -17,8 +18,8 @@ from dataclasses import dataclass, field
 
 from . import conditions, reserved_flags
 from .model import (
-    STATS, Adventure, Campaign, Chapter, CharacterStart, Faction, Location, Monster,
-    Npc, NpcPlacement, Origin, Quest, Settlement,
+    EQUIPMENT_SLOTS, NOTICING_SHOUT, STATS, WEAPON_SLOT, Adventure, Campaign, Chapter,
+    CharacterStart, Faction, Location, Monster, Npc, NpcPlacement, Origin, Quest, ShopItem,
 )
 
 # An effect is "<sign><value>", value being an integer or NdM dice.
@@ -32,7 +33,7 @@ _EFFECT_RE = re.compile(r"^([+-]?)(?:(\d*)d(\d+)|(\d+))$")
 class Character:
     """A player's character: runtime state, mutated during play.
 
-    `max_hp`/`gold`/`attack`/`hit_chance` are the live stats. `backstory`
+    Every name in `model.STATS` is a live stat field. `backstory`
     accumulates the events chosen during creation; `description` is the
     player's own words. `creation_seed` makes creation rolls reproducible.
     """
@@ -52,32 +53,33 @@ class Character:
     inventory: list[str] = field(default_factory=list)
     creation_seed: int = 0
     adventure: str = ""            # id of the adventure they were admitted to ("" = in the world)
+    # Earned markers, set by content (a prologue, an NPC, an interaction) and read by
+    # `flag.<name>` conditions. The engine never decides *how* a flag is earned — that
+    # is exactly what lets each adventure design its own idiosyncratic hook.
+    # Reputation is a naming convention on these, not a separate system: a
+    # `rep.*` flag is raised/cleared by content and read by content; the
+    # engine only remembers.
     flags: set[str] = field(default_factory=set)
-    #  Earned markers, set by content (a prologue, an NPC, an interaction) and read by
-    #  `flag.<name>` conditions. The engine never decides *how* a flag is earned — that
-    #  is exactly what lets each adventure design its own idiosyncratic hook.
-    #  Reputation is a naming convention on these, not a separate system: a
-    #  `rep.*` flag is raised/cleared by content and read by content; the
-    #  engine only remembers.
+    # Sidequest tracking, by quest id. Progress is per character; a group
+    # quest reads `world.*` flags, whose state everyone shares.
     quests: dict[str, "QuestProgress"] = field(default_factory=dict)
-    #  Sidequest tracking, by quest id. Progress is per character; a group
-    #  quest reads `world.*` flags, whose state everyone shares.
+    # The one faction this character belongs to ("" = none). Exclusive by
+    # design: a faction's settlement is a single channel slot, so belonging
+    # must force a choice. Joined, left and switched only through content
+    # (`join_faction`/`leave_faction` options, gated by whatever conditions
+    # the designer wrote).
     faction: str = ""
-    #  The one faction this character belongs to ("" = none). Exclusive by
-    #  design (§6: one settlement slot forces choosing); joined, left and
-    #  switched only through content (`join_faction`/`leave_faction` options,
-    #  gated by whatever conditions the designer wrote).
+    # slot -> item id (see model.EQUIPMENT_SLOTS). Equipping never removes
+    # the item from the inventory: it stays carried, marked as in use.
     equipped: dict[str, str] = field(default_factory=dict)
-    #  slot -> item id (see model.EQUIPMENT_SLOTS). Equipping never removes
-    #  the item from the inventory: it stays carried, marked as in use.
+    # The awareness layer, soft by design: sneaking hides you from broadcasts,
+    # `mirar` and monster targeting — never from authorization (you ARE in the
+    # room and may act). `noticed_by` holds the entity ids (player nodes and
+    # npc ids; a monster that notices discovers you outright instead) whose
+    # perception beat your stealth at entry. Acting in public, or being hit,
+    # reveals you.
     sneaking: bool = False
     noticed_by: set[str] = field(default_factory=set)
-    #  The awareness layer, soft by design: sneaking hides you from broadcasts,
-    #  `mirar` and monster targeting — never from authorization (you ARE in the
-    #  room and may act). `noticed_by` holds the entity ids (player nodes and
-    #  npc ids; a monster that notices discovers you outright instead) whose
-    #  perception beat your stealth at entry. Acting in public, or being hit,
-    #  reveals you.
 
     @property
     def alive(self) -> bool:
@@ -154,6 +156,17 @@ def roll_effect(expr: str, rng: random.Random) -> int:
     return -value if sign == "-" else value
 
 
+def valid_effect(expr) -> bool:
+    """Whether `expr` is a well-formed effect expression — asked of the real
+    parser, so the loader's and the save's validation can never drift from
+    what `roll_effect` accepts."""
+    try:
+        roll_effect(expr, random.Random(0))
+        return True
+    except (ValueError, AttributeError):
+        return False
+
+
 def roll_effects(effects: dict[str, str], rng: random.Random) -> dict[str, int]:
     """Evaluate every effect expression to its concrete delta, in one pass.
 
@@ -182,6 +195,26 @@ def apply_effects(character: Character, effects: dict[str, str], rng: random.Ran
 
 # --- Pending interactions ---------------------------------------------
 
+# Where a character creation stands (`PendingCreation.stage`), in order.
+STAGE_CHOOSE_ORIGIN = "choose_origin"
+STAGE_STEP = "step"
+STAGE_DESCRIBE = "describe"
+CREATION_STAGES = (STAGE_CHOOSE_ORIGIN, STAGE_STEP, STAGE_DESCRIBE)
+
+# Who a dialogue is with (`PendingDialogue.kind`): a person, a creature of
+# the player's adventure, or an adventure's entry prologue.
+DIALOGUE_NPC = "npc"
+DIALOGUE_PARLEY = "parley"
+DIALOGUE_PROLOGUE = "prologue"
+DIALOGUE_KINDS = (DIALOGUE_NPC, DIALOGUE_PROLOGUE, DIALOGUE_PARLEY)
+
+# How a dialogue is being held (`PendingDialogue.mode`).
+MODE_PRIVATE = ""
+MODE_SCENE = "scene"
+MODE_DECISION = "decision"
+DIALOGUE_MODES = (MODE_PRIVATE, MODE_SCENE, MODE_DECISION)
+
+
 @dataclass
 class PendingCreation:
     """A character being built through the guided origin flow.
@@ -195,7 +228,7 @@ class PendingCreation:
     """
     name: str
     seed: int
-    stage: str = "choose_origin"   # choose_origin -> step -> describe -> (finalize)
+    stage: str = STAGE_CHOOSE_ORIGIN   # choose_origin -> step -> describe -> (finalize)
     description: str = ""
     origin: str | None = None
     step: str | None = None
@@ -238,8 +271,8 @@ class QuestProgress:
 
 @dataclass
 class PendingDialogue:
-    """A dialogue interaction in progress: an NPC conversation or an adventure
-    prologue, walked one DM at a time.
+    """A dialogue interaction in progress: an NPC conversation, a parley with
+    a creature, or an adventure prologue, walked one DM at a time.
 
     `shown` holds the indices (into the step's full option list) that were
     displayed — options may be hidden by conditions, and the state can shift
@@ -250,15 +283,15 @@ class PendingDialogue:
     uses that today, it exists for DM-only flows like the tutorial). Only
     serializable data.
     """
-    kind: str                        # "npc" | "prologue"
-    source: str                      # npc id, or adventure id for a prologue
+    kind: str                        # one of DIALOGUE_KINDS
+    source: str                      # npc id, creature id (parley), or adventure id (prologue)
     step: str
     shown: list[int] = field(default_factory=list)
     location: str = ""
-    mode: str = ""
-    #  "" = private (by DM, the default); "scene" = a public scene this player
-    #  is voicing (narration on the room's channel); "decision" = this player's
-    #  own answer to a scene's decision point (Marco, playtest 2026-09-24).
+    # "" = private (by DM, the default); "scene" = a public scene this player
+    # is voicing (narration on the room's channel); "decision" = this player's
+    # own answer to a scene's decision point (Marco, playtest 2026-09-24).
+    mode: str = MODE_PRIVATE
 
 
 @dataclass
@@ -274,7 +307,7 @@ class MonsterInstance:
     loot_gold: int
     perception: int = 0
     initiative: int = 0
-    on_noticing: str = "shout"
+    on_noticing: str = NOTICING_SHOUT
 
     @property
     def alive(self) -> bool:
@@ -292,10 +325,10 @@ class CombatState:
     current: int = 0
     deadline: float = 0.0
     reminders: int = 0
+    # The instance this fight belongs to. Rooms are named per-adventure, so two
+    # bundles can both call a room "cripta"; resolving creatures by room id alone
+    # would let a blow in one adventure kill the other's monster.
     adventure: str = ""
-    #  The instance this fight belongs to. Rooms are named per-adventure, so two
-    #  bundles can both call a room "cripta"; resolving creatures by room id alone
-    #  would let a blow in one adventure kill the other's monster.
 
 
 # --- Running adventures ------------------------------------------------
@@ -305,9 +338,8 @@ def monsters_for_chapter(adventure: Adventure, chapter_id: str,
     """Instantiate the creatures a chapter places.
 
     The *definition* comes from the bestiary (or the adventure's own inline
-    overrides); the *placement* comes from the chapter's encounters. Placing the
-    same creature id twice in one chapter is not supported yet — the second
-    placement would collapse onto the first.
+    overrides); the *placement* comes from the chapter's encounters, keyed by
+    creature id (the loader refuses placing one id twice in a chapter).
     """
     out: dict[str, MonsterInstance] = {}
     for e in adventure.chapters[chapter_id].encounters:
@@ -344,13 +376,13 @@ class AdventureInstance:
     adventure: Adventure
     current_chapter: str
     monsters: dict[str, MonsterInstance] = field(default_factory=dict)
+    # This adventure's own state ("the goblin is dead", "the timer ran out"), raised by
+    # engine events the content declared (`on_death`, `on_all_down`) and read by the
+    # chapters' `flag.<name>` conditions. Distinct from a Character's personal flags,
+    # which are what open an adventure's entry hook.
     flags: set[str] = field(default_factory=set)
-    #  This adventure's own state ("the goblin is dead", "the timer ran out"), raised by
-    #  engine events the content declared (`on_death`, `on_all_down`) and read by the
-    #  chapters' `flag.<name>` conditions. Distinct from a Character's personal flags,
-    #  which are what open an adventure's entry hook.
+    # node id -> membership record. Its keys are the membership.
     roster: dict[str, RosterEntry] = field(default_factory=dict)
-    #  node id -> membership record. Its keys are the membership.
 
     @property
     def id(self) -> str:
@@ -386,67 +418,67 @@ class WorldState:
     npcs: dict[str, Npc] = field(default_factory=dict)               # people definitions
     quests: dict[str, Quest] = field(default_factory=dict)           # sidequest definitions
     factions: dict[str, Faction] = field(default_factory=dict)       # faction registry
+    # Live secret-channel state by channel id (see SecretChannelState); the
+    # declarations live in campaign.secret_channels — and founded settlements
+    # keep their channel state here too, keyed by settlement id.
     secrets: dict[str, SecretChannelState] = field(default_factory=dict)
-    #  Live secret-channel state by channel id (see SecretChannelState); the
-    #  declarations live in campaign.secret_channels — and founded settlements
-    #  keep their channel state here too, keyed by settlement id.
+    # Settlement ids activated by play, in founding order (order IS the slot
+    # assignment, so it must survive a restart deterministically). This is
+    # the world's mutable topology: these rooms exist because players made
+    # them exist.
     founded: list[str] = field(default_factory=list)
-    #  Settlement ids activated by play, in founding order (order IS the slot
-    #  assignment, so it must survive a restart deterministically). This is
-    #  the world's mutable topology: these rooms exist because players made
-    #  them exist.
     running: dict[str, AdventureInstance] = field(default_factory=dict)   # live instances by id
     pending: dict[str, "PendingCreation | PendingDialogue"] = field(default_factory=dict)
     shop_stock: dict[str, int] = field(default_factory=dict)      # live count of finite-stock items
     combats: dict[str, CombatState] = field(default_factory=dict)        # active combats by location
+    # WORLD flags: the persistent, shared state of the world itself, read by
+    # `world.<name>` conditions anywhere (options, entry hooks, story edges,
+    # quest objectives) and raised by content (`set_world_flags` on options
+    # and chapters). This — not a graph — is how the overarching story is
+    # recorded: the sequence of adventures that ran leaves its marks here.
     flags: set[str] = field(default_factory=set)
-    #  WORLD flags: the persistent, shared state of the world itself, read by
-    #  `world.<name>` conditions anywhere (options, entry hooks, story edges,
-    #  quest objectives) and raised by content (`set_world_flags` on options
-    #  and chapters). This — not a graph — is how the overarching story is
-    #  recorded: the sequence of adventures that ran leaves its marks here.
     world_seed: int = 0
     seed_counter: int = 0
     combat_counter: int = 0
     dialogue_counter: int = 0
     raid_counter: int = 0
     stealth_counter: int = 0
+    # When each raid next passes (host clock). NOT persisted — like turn
+    # deadlines, wall-clock schedules are re-armed by the new process after
+    # a restart; only `raid_counter` (the seeded stream position) survives.
     raid_next: dict[str, float] = field(default_factory=dict)
-    #  When each raid next passes (host clock). NOT persisted — like turn
-    #  deadlines, wall-clock schedules are re-armed by the new process after
-    #  a restart; only `raid_counter` (the seeded stream position) survives.
+    # How many adventures may run at once. It is a plain number, not a channel
+    # import, so the engine stays transport-agnostic — the host sets it from its
+    # own slot budget. Beyond it, two adventures would be handed the same
+    # physical channels and one's commands would vanish.
     max_running: int = 1
-    #  How many adventures may run at once. It is a plain number, not a channel
-    #  import, so the engine stays transport-agnostic — the host sets it from its
-    #  own slot budget. Beyond it, two adventures would be handed the same
-    #  physical channels and one's commands would vanish.
 
     # --- host-provided operational config, NOT game state -----------------
     # These two are set by the host at runtime and are deliberately excluded
     # from the save: they describe the *deployment* (this node, these radios),
     # not the world, so they travel with the node rather than with the game.
+    # Node ids whose messages the engine ignores entirely. The list lives in a
+    # host config file; the *check* lives in the engine so the game state is
+    # protected no matter which transport delivered the message.
     blocked: set[str] = field(default_factory=set)
-    #  Node ids whose messages the engine ignores entirely. The list lives in a
-    #  host config file; the *check* lives in the engine so the game state is
-    #  protected no matter which transport delivered the message.
+    # location id -> the radio-channel name currently carrying that room. The
+    # engine treats labels as opaque text to show next to a room's name (the
+    # stock app has no idea which channel a room rides, so the DM says it);
+    # only the host knows real channels, and refreshes this on every remap.
     location_labels: dict[str, str] = field(default_factory=dict)
-    #  location id -> the radio-channel name currently carrying that room. The
-    #  engine treats labels as opaque text to show next to a room's name (the
-    #  stock app has no idea which channel a room rides, so the DM says it);
-    #  only the host knows real channels, and refreshes this on every remap.
 
     # --- conversational memory, NOT game state (a restart losing it is fine) ---
+    # node -> the packets of the last DM burst sent to it, for `repetir`.
     last_burst: dict[str, list[str]] = field(default_factory=dict)
-    #  node -> the packets of the last DM burst sent to it, for `repetir`.
+    # (node, medium) -> the last command text it sent that way, for `!!`.
     last_command: dict[tuple[str, str], str] = field(default_factory=dict)
-    #  (node, medium) -> the last command text it sent that way, for `!!`.
+    # room -> when its public scene's voice lapses (then anyone may answer).
+    # Wall-clock, so never saved: a restored scene gets a fresh clock.
     scene_deadlines: dict[str, float] = field(default_factory=dict)
-    #  room -> when its public scene's voice lapses (then anyone may answer).
-    #  Wall-clock, so never saved: a restored scene gets a fresh clock.
+    # rooms whose lapse was already announced (said once, not every second).
     scene_lapsed: set[str] = field(default_factory=set)
-    #  rooms whose lapse was already announced (said once, not every second).
+    # what the last restore let go instead of refusing the save (for the host log).
     restore_notes: list[str] = field(default_factory=list)
-    #  what the last restore let go instead of refusing the save (for the host log).
 
     @classmethod
     def new(cls, campaign: Campaign, origins: dict[str, Origin] | None = None, *,
@@ -464,22 +496,7 @@ class WorldState:
                    bestiary=bestiary or {}, npcs=npcs or {}, quests=quests or {},
                    factions=factions or {}, shop_stock=stock, world_seed=world_seed)
 
-    # --- adventures ----------------------------------------------------
-    def start_adventure(self, adventure_id: str) -> AdventureInstance | None:
-        """Instantiate an adventure at its start chapter (idempotent).
-
-        Returns None when every slot is already taken — see `max_running`."""
-        if adventure_id in self.running:
-            return self.running[adventure_id]
-        if len(self.running) >= self.max_running:
-            return None                # no free slot: refuse rather than share channels
-        adventure = self.adventures[adventure_id]
-        inst = AdventureInstance(
-            adventure=adventure, current_chapter=adventure.start_chapter,
-            monsters=monsters_for_chapter(adventure, adventure.start_chapter, self.bestiary))
-        self.running[adventure_id] = inst
-        return inst
-
+    # --- conditions ------------------------------------------------------
     def condition_met(self, char: Character | None, cond: str) -> bool:
         """THE condition evaluator — options, entry hooks, quest objectives and
         (for `world.*`) story edges all resolve through here, so a condition
@@ -529,6 +546,32 @@ class WorldState:
             return sum(1 for f in char.flags if f.startswith(prefix)) >= count
         return False
 
+    def stance_toward(self, char: Character, rules: list, by_faction: dict):
+        """How a creature (or a raiding band) treats `char`, or None for no
+        opinion: the first conditional rule whose `when` holds — the specific
+        beats the general, so "avoids anyone with political weight" wins over
+        "prefers militia members" — else the faction table's entry."""
+        for rule in rules:
+            if all(self.condition_met(char, c) for c in rule.when):
+                return rule
+        return by_faction.get(char.faction) if char.faction else None
+
+    # --- adventures: starting, entering, leaving -------------------------
+    def start_adventure(self, adventure_id: str) -> AdventureInstance | None:
+        """Instantiate an adventure at its start chapter (idempotent).
+
+        Returns None when every slot is already taken — see `max_running`."""
+        if adventure_id in self.running:
+            return self.running[adventure_id]
+        if len(self.running) >= self.max_running:
+            return None                # no free slot: refuse rather than share channels
+        adventure = self.adventures[adventure_id]
+        inst = AdventureInstance(
+            adventure=adventure, current_chapter=adventure.start_chapter,
+            monsters=monsters_for_chapter(adventure, adventure.start_chapter, self.bestiary))
+        self.running[adventure_id] = inst
+        return inst
+
     def may_enter(self, node: str, adventure_id: str) -> bool:
         """Whether this player has earned an adventure's hook.
 
@@ -569,11 +612,10 @@ class WorldState:
         # ends — and poison the save (home must be a world room).
         prior = inst.roster.get(node)
         home = prior.home if prior else char.location
-        char.adventure = adventure_id
         rooms = inst.locations()
-        char.location = at if at in rooms else (rooms[0] if rooms else char.location)
-        char.drop_stealth()             # you walk in through a door, seen
-        inst.roster[node] = RosterEntry(home=home, door=char.location)
+        door = at if at in rooms else (rooms[0] if rooms else char.location)
+        _place(char, adventure_id, door)        # you walk in through a door, seen
+        inst.roster[node] = RosterEntry(home=home, door=door)
         return inst
 
     def leave_adventure(self, node: str) -> str:
@@ -584,9 +626,7 @@ class WorldState:
         inst = self.running.get(char.adventure)
         entry = inst.roster.pop(node, None) if inst else None
         home = entry.home if entry and entry.home else self.spawn
-        char.adventure = ""
-        char.location = home
-        char.drop_stealth()
+        _place(char, "", home)
         if inst is not None and not inst.roster:
             self.running.pop(inst.id, None)
         return home
@@ -603,10 +643,48 @@ class WorldState:
         for node, entry in inst.roster.items():
             char = self.characters.get(node)
             if char is not None:
-                char.adventure = ""
-                char.location = dest or entry.home
-                char.drop_stealth()     # the ending stages everyone openly
+                _place(char, "", dest or entry.home)   # the ending stages everyone openly
         self.running.pop(inst.id, None)
+
+    def forget(self, node: str) -> None:
+        """Drop a node from every adventure roster.
+
+        Called when a character is replaced. It must clear **both** the roster and
+        any turn order: a reborn character left in `combat.order` still reads as a
+        live combatant, so the fight would announce turns for someone standing in
+        another room and `_live_players` would never go false — the very stranding
+        this is here to prevent.
+        """
+        for inst in self.running.values():
+            inst.roster.pop(node, None)
+        for char in self.characters.values():
+            char.noticed_by.discard(node)   # the successor never rolled perception
+        for combat in self.combats.values():
+            if node not in combat.order:
+                continue
+            i = combat.order.index(node)
+            combat.order.remove(node)
+            if not combat.order:
+                continue
+            # Not combat.remove_combatant: that one leaves the pointer one
+            # BEHIND for the caller's `advance` to announce the next turn.
+            # Nobody announces here, so the pointer lands on the next
+            # combatant directly (wrapping past the end).
+            if i < combat.current:          # keep the turn pointer on the same combatant
+                combat.current -= 1
+            combat.current %= len(combat.order)
+
+    # --- lookups ---------------------------------------------------------
+    def instance_for(self, char: Character) -> AdventureInstance | None:
+        """The adventure a character is inside — the only safe way to resolve
+        their rooms, since room ids are local to each bundle."""
+        return self.running.get(char.adventure) if char.adventure else None
+
+    def instance_with_parley(self, creature_id: str) -> AdventureInstance | None:
+        """The running adventure whose content holds a parley with this
+        creature (a creature's talk lives in the adventure that placed it)."""
+        return next((inst for inst in self.running.values()
+                     if creature_id in inst.adventure.parleys), None)
 
     def channel_label(self, location: str) -> str | None:
         """The radio name a player must use to act in `location`.
@@ -622,11 +700,80 @@ class WorldState:
                 return self.campaign.frequency(rooms.index(location), inst.adventure)
         return self.location_labels.get(location)
 
-    def instance_for(self, char: Character) -> AdventureInstance | None:
-        """The adventure a character is inside — the only safe way to resolve
-        their rooms, since room ids are local to each bundle."""
-        return self.running.get(char.adventure) if char.adventure else None
+    def location(self, location_id: str) -> Location | None:
+        """Resolve a room by id, wherever it lives: the world's map, or the rooms
+        a running adventure brought with it. Rendering must not care which half
+        of the content a room came from."""
+        loc = self.campaign.locations.get(location_id)
+        if loc is not None:
+            return loc
+        if location_id in self.founded:
+            s = self.campaign.settlements.get(location_id)
+            if s is not None:
+                return Location(id=s.id, name=s.name, description=s.description)
+        for inst in self.running.values():
+            loc = inst.adventure.locations.get(location_id)
+            if loc is not None:
+                return loc
+        return None
 
+    def occupants(self, location: str) -> list[Character]:
+        """Characters currently present in a location."""
+        return [c for c in self.characters.values() if c.location == location]
+
+    @property
+    def world_locations(self) -> list[str]:
+        """The persistent world's rooms — always active, for everyone.
+
+        Static content first, then the settlements play has founded, in
+        founding order: the world's topology is additive, and the order is
+        part of the state (it decides physical slot assignment)."""
+        return list(self.campaign.world.locations) + list(self.founded)
+
+    @property
+    def spawn(self) -> str:
+        """Where a new character is born (see `World.spawn_room`)."""
+        return self.campaign.world.spawn_room
+
+    def locations_for(self, char: Character) -> list[str]:
+        """Where this character may currently move: their adventure's active
+        rooms while they are inside one, the persistent world otherwise."""
+        inst = self.instance_for(char)
+        return inst.locations() if inst else self.world_locations
+
+    def npcs_for(self, char: Character) -> list[Npc]:
+        """The NPCs this character can see and talk to.
+
+        Resolved through the character's own context — the adventure they are
+        inside, or the world — because room ids may collide across bundles
+        (the same reason CombatState carries its adventure): a bare room-id
+        lookup could surface a world NPC inside an adventure room of the same
+        name."""
+        if char.adventure:
+            inst = self.instance_for(char)
+            placements: list[NpcPlacement] = inst.chapter().npcs if inst else []
+        else:
+            placements = self.campaign.npcs
+        return [self.npcs[p.npc] for p in placements
+                if p.location == char.location and p.npc in self.npcs]
+
+    # --- equipment -------------------------------------------------------
+    def equipped_item(self, char: Character, slot: str) -> ShopItem | None:
+        """The shop item `char` has on in `slot`, or None. Only while still
+        carried: an item that left the inventory stops counting, whatever
+        took it."""
+        item_id = char.equipped.get(slot)
+        if not item_id or item_id not in char.inventory:
+            return None
+        return self.campaign.item_catalog().get(item_id)
+
+    def attack_of(self, char: Character) -> int:
+        """The damage a blow deals: ATQ plus the equipped weapon's bonus."""
+        weapon = self.equipped_item(char, WEAPON_SLOT)
+        bonus = EQUIPMENT_SLOTS[WEAPON_SLOT]
+        return char.attack + (int(weapon.props.get(bonus, 0)) if weapon else 0)
+
+    # --- rng streams -----------------------------------------------------
     def _stream(self, tag: str, counter_attr: str) -> random.Random:
         """One draw's worth of seeded randomness from a named stream.
 
@@ -638,19 +785,11 @@ class WorldState:
         setattr(self, counter_attr, n + 1)
         return random.Random(f"{self.world_seed}:{tag}:{n}")
 
-    def equipped_item(self, char: Character, slot: str):
-        """The shop item `char` has on in `slot`, or None. Only while still
-        carried: an item that left the inventory stops counting, whatever
-        took it."""
-        item_id = char.equipped.get(slot)
-        if not item_id or item_id not in char.inventory or not self.campaign.shop:
-            return None
-        return self.campaign.shop.by_id().get(item_id)
-
-    def attack_of(self, char: Character) -> int:
-        """The damage a blow deals: ATQ plus the equipped weapon's `damage`."""
-        weapon = self.equipped_item(char, "arma")
-        return char.attack + (int(weapon.props.get("damage", 0)) if weapon else 0)
+    def next_seed(self) -> int:
+        """Mint a fresh, deterministic per-character creation seed."""
+        seed = random.Random(f"{self.world_seed}:{self.seed_counter}").randrange(2 ** 31)
+        self.seed_counter += 1
+        return seed
 
     def combat_roll(self, sides: int) -> int:
         """A deterministic combat die roll (1..sides), advancing the combat stream."""
@@ -674,90 +813,11 @@ class WorldState:
         """One raid decision's worth of randomness (jitter, victims, dice)."""
         return self._stream("raid", "raid_counter")
 
-    def npcs_for(self, char: Character) -> list[Npc]:
-        """The NPCs this character can see and talk to.
 
-        Resolved through the character's own context — the adventure they are
-        inside, or the world — because room ids may collide across bundles
-        (the same reason CombatState carries its adventure): a bare room-id
-        lookup could surface a world NPC inside an adventure room of the same
-        name."""
-        if char.adventure:
-            inst = self.running.get(char.adventure)
-            placements: list[NpcPlacement] = inst.chapter().npcs if inst else []
-        else:
-            placements = self.campaign.npcs
-        return [self.npcs[p.npc] for p in placements
-                if p.location == char.location and p.npc in self.npcs]
-
-    def next_seed(self) -> int:
-        """Mint a fresh, deterministic per-character creation seed."""
-        seed = random.Random(f"{self.world_seed}:{self.seed_counter}").randrange(2 ** 31)
-        self.seed_counter += 1
-        return seed
-
-    def location(self, location_id: str) -> Location | None:
-        """Resolve a room by id, wherever it lives: the world's map, or the rooms
-        a running adventure brought with it. Rendering must not care which half
-        of the content a room came from."""
-        loc = self.campaign.locations.get(location_id)
-        if loc is not None:
-            return loc
-        if location_id in self.founded:
-            s = self.campaign.settlements.get(location_id)
-            if s is not None:
-                return Location(id=s.id, name=s.name, description=s.description)
-        for inst in self.running.values():
-            loc = inst.adventure.locations.get(location_id)
-            if loc is not None:
-                return loc
-        return None
-
-    def forget(self, node: str) -> None:
-        """Drop a node from every adventure roster.
-
-        Called when a character is replaced. It must clear **both** the roster and
-        any turn order: a reborn character left in `combat.order` still reads as a
-        live combatant, so the fight would announce turns for someone standing in
-        another room and `_live_players` would never go false — the very stranding
-        this is here to prevent.
-        """
-        for inst in self.running.values():
-            inst.roster.pop(node, None)
-        for char in self.characters.values():
-            char.noticed_by.discard(node)   # the successor never rolled perception
-        for combat in self.combats.values():
-            if node not in combat.order:
-                continue
-            i = combat.order.index(node)
-            combat.order.remove(node)
-            if not combat.order:
-                continue
-            if i < combat.current:          # keep the turn pointer on the same combatant
-                combat.current -= 1
-            combat.current %= len(combat.order)
-
-    def occupants(self, location: str) -> list[Character]:
-        """Characters currently present in a location."""
-        return [c for c in self.characters.values() if c.location == location]
-
-    @property
-    def world_locations(self) -> list[str]:
-        """The persistent world's rooms — always active, for everyone.
-
-        Static content first, then the settlements play has founded, in
-        founding order: the world's topology is additive, and the order is
-        part of the state (it decides physical slot assignment)."""
-        return list(self.campaign.world.locations) + list(self.founded)
-
-    @property
-    def spawn(self) -> str:
-        """Where a new character is born: the world's declared spawn, or its first room."""
-        world = self.campaign.world
-        return world.spawn or (world.locations[0] if world.locations else "")
-
-    def locations_for(self, char: Character) -> list[str]:
-        """Where this character may currently move: their adventure's active
-        rooms while they are inside one, the persistent world otherwise."""
-        inst = self.running.get(char.adventure) if char.adventure else None
-        return inst.locations() if inst else self.world_locations
+def _place(char: Character, adventure: str, location: str) -> None:
+    """Move a character by the engine's hand — into an adventure ("" = the
+    world) and a room. Hiding can't carry over an engine relocation, so it
+    drops silently (see Character.drop_stealth)."""
+    char.adventure = adventure
+    char.location = location
+    char.drop_stealth()

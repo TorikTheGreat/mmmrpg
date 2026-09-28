@@ -1,9 +1,13 @@
-"""Spanish player-facing vocabulary — the localizable UI layer.
+"""Spanish: every word a player (or the GM at a front-end) types or reads.
 
-Kept separate from the (English) parser logic, mirroring the content vs
-engine split: canonical verb ids are English; what the player types and
-reads is localizable text. To localize to another language, add a sibling
-`vocab_<lang>.py` with the same shape.
+One module per language, all with the same names; engine/vocab.py puts the
+campaign's language in force and every module reads its words through it.
+The engine's logic stays English — canonical verb ids, flags, messages to
+the operator — so translating the game is writing a sibling
+`vocab_<lang>.py`, never touching an engine module.
+
+Names starting with `_` are helpers of this file, not vocabulary (vocab.use
+copies only the public ones).
 """
 
 # Typed keyword -> canonical verb id (see engine/commands.py). Several
@@ -34,7 +38,7 @@ KEYWORDS = {
 }
 
 # Player-facing messages (Spanish). Two rules bind every string here:
-#   - it must fit the ~180-byte packet budget after formatting (§3) — the
+#   - it must fit the ~180-byte packet budget after formatting — the
 #     transport splits longer texts, but each split costs airtime;
 #   - placeholders ({name}, {gold}...) are part of the localization contract:
 #     a translation must keep them, the engine formats with keywords only.
@@ -58,6 +62,9 @@ NO_CHARACTER = "aún no tienes personaje. Escribe «crear <nombre>» para empeza
 NOT_IMPLEMENTED = "«{verb}» todavía no está disponible."
 USE_ON_CHANNEL = "«{verb}» se hace en el canal del lugar (con !)."
 USE_BY_DM = "«{verb}» se hace por privado (DM al motor)."
+# Spelled out rather than composed from STAT_LABELS: the sheet shows current
+# over max PV and a % on PREC, which the labels (made for effect deltas like
+# «PV máx +2») don't carry.
 STATUS = ("{name}: PV {hp}/{max_hp} · ATQ {attack} · PREC {hit_chance}% "
           "· SIG {stealth} · PCP {perception} · INI {initiative} · Oro {gold}")
 STATUS_FACTION = " · {faction}"    # appended when the character belongs to one
@@ -125,8 +132,14 @@ SNEAK_SPOTTED = "¡{watcher} descubre a {name} colándose!"
 SNEAK_POUNCED = "¡{watcher} descubre a {name} colándose y se le echa encima!"
 SNEAK_OK = "Te cuelas en {location}."
 
+# A room named with the channel that carries it, when the two differ.
+LOC_REF_CHANNEL = "{name} (canal {channel})"
+DEST_REF_CHANNEL = "{name} ({id}, canal {channel})"   # a place to `ir`: name, id to type, channel
+
 # --- Shop ---
 SHOP_HEADER = "En venta:"
+SHOP_LINE = "{name} ({id}): {price}o{stock}"
+SHOP_STOCK = " [x{n}]"      # appended to SHOP_LINE for an item of limited stock
 BUY_EQUIP_HINT = "Es equipo: escribe «equipar {id}» para que cuente."
 BUY_OK = "Compras {item} por {price}o. Te quedan {gold}o."
 BUY_NO_SHOP_HERE = "aquí no hay tienda."
@@ -139,10 +152,10 @@ LOOK_NPCS = "Puedes hablar con: {who}."
 NO_NPC = "aquí no hay nadie que se llame «{npc}»."
 END_MARK = "[fin]"      # every conversation's last line (Marco, 2026-09-25)
 OPTION_LEAVE = "Terminar"   # the engine's own last option, always numbered LEAVE_CHOICE
-DIALOGUE_LEFT = "Dejas la conversación atrás. [fin]"
-DIALOGUE_OVER = "No hay más que decir. [fin]"
-DIALOGUE_ENDED = "Terminas la conversación. [fin]"
-SCENE_ENDED = "{name} termina la conversación. [fin]"
+DIALOGUE_LEFT = f"Dejas la conversación atrás. {END_MARK}"
+DIALOGUE_OVER = f"No hay más que decir. {END_MARK}"
+DIALOGUE_ENDED = f"Terminas la conversación. {END_MARK}"
+SCENE_ENDED = "{name} termina la conversación. " + END_MARK
 CREATURE_SILENT = "{name} no está para charlas."
 PARLEY_IN_COMBAT = "En plena pelea no hay charla con {name}."
 CREATURE_RETREATS = "{name} se retira."
@@ -160,14 +173,21 @@ DECISION_WAITING = "{who} espera tu decisión. Responde con un número:"
 DECISION_OPEN = "Cada uno decide por su cuenta: responde !número aquí, o por mensaje directo."
 DECISION_CHOICE = "{name}: {choice}"
 CANT_AFFORD = "No te alcanza: cuesta {cost}o y tienes {gold}o. Reúne más e inténtalo."
+
+# --- Items, gold & equipment ---
 RECEIVED = "Recibes: {items}."
+IN_DEBT = "No te alcanza: quedas debiendo {amount} de oro."
+# An item is always shown with its id, the one word to type (Marco,
+# 2026-09-25): the shop listed it, the inventory and rewards didn't.
+ITEM_REF = "{name} ({id})"
+ITEM_REF_WORN = "{name} ({id}, en uso)"
+ITEM_COUNT = "{ref} x{n}"
 USE_NOT_CARRIED = "no llevas «{item}»."
-ABANDON_WHAT = "No estás en ninguna aventura. Para dejar una misión: «abandonar <misión>»."
-ABANDON_NOTHING = "no tienes ninguna misión ni aventura llamada «{what}»."
-ABANDON_IN_COMBAT = "no puedes abandonar en pleno combate: primero huye («ir <lugar>»)."
-ABANDONED_QUEST = "Dejas la misión {name}."
-ABANDONED_ADVENTURE = "Abandonas {title}."
 USE_IS_EQUIPMENT = "{item} no se usa: se equipa. Escribe «equipar {id}»."
+USE_NO_EFFECT = "{item} no tiene un uso directo."
+USE_ALREADY_FULL = "Ya estás al máximo de PV; guardas {item}."
+USE_HEALED = "Usas {item}: recuperas {hp} PV ({now}/{max})."
+USE_HEALED_PUBLIC = "{name} usa {item} y recupera {hp} PV."
 EQUIP_NOT_EQUIPMENT = "{item} no es equipo."
 EQUIP_ALREADY = "Ya tienes equipado: {item}."
 EQUIP_DONE = "Te equipas con {item} ({bonus}). Antes: {old}."
@@ -175,16 +195,18 @@ EQUIP_DONE_FIRST = "Te equipas con {item} ({bonus})."
 EQUIP_PUBLIC = "{name} se equipa con {item}."
 EQUIP_BONUS = {"damage": "daño +{n}"}
 STATUS_EQUIPPED = " · {slot}: {item}"
-# An item is always shown with its id, the one word to type (Marco,
-# 2026-09-25): the shop listed it, the inventory and rewards didn't.
-ITEM_REF = "{name} ({id})"
-ITEM_REF_WORN = "{name} ({id}, en uso)"
-ITEM_COUNT = "{ref} x{n}"
-USE_NO_EFFECT = "{item} no tiene un uso directo."
-USE_ALREADY_FULL = "Ya estás al máximo de PV; guardas {item}."
-USE_HEALED = "Usas {item}: recuperas {hp} PV ({now}/{max})."
-USE_HEALED_PUBLIC = "{name} usa {item} y recupera {hp} PV."
+
+# --- Adventure entry ---
 ENTRY_LOCKED = "Todavía no ves cómo entrar ahí."
+NO_ADVENTURE_SLOT = "Ahora no es el momento; inténtalo más tarde."
+ALREADY_INSIDE = "Ya estás en medio de otra aventura."
+
+# --- Abandon ---
+ABANDON_WHAT = "No estás en ninguna aventura. Para dejar una misión: «abandonar <misión>»."
+ABANDON_NOTHING = "no tienes ninguna misión ni aventura llamada «{what}»."
+ABANDON_IN_COMBAT = "no puedes abandonar en pleno combate: primero huye («ir <lugar>»)."
+ABANDONED_QUEST = "Dejas la misión {name}."
+ABANDONED_ADVENTURE = "Abandonas {title}."
 
 # --- Secret channels ---
 CHANNEL_DELIVERED = "Canal secreto. Nombre: {name}\nclave: {psk}\nAñádelo en la app con ese nombre y clave, tal cual."
@@ -194,7 +216,6 @@ NO_CHANNELS = "No tienes canales secretos."
 # --- Settlements ---
 SETTLEMENT_FOUNDED = "¡{name} se alza! Un asentamiento nuevo existe desde hoy."
 SETTLEMENT_NOT_YET = "Todavía no es tiempo de fundar {name}."
-IN_DEBT = "No te alcanza: quedas debiendo {amount} de oro."
 
 # --- Factions and raids ---
 JOINED_FACTION = "Ahora perteneces a {name}."
@@ -213,9 +234,9 @@ QUEST_LINE = "{{{name}}} {objective}"
 QUEST_LINE_DONE = "{{{name}}} cumplida"
 NO_QUESTS = "No tienes misiones activas. Las terminadas: «misiones cumplidas»."
 NO_DONE_QUESTS = "Todavía no cumpliste ninguna misión."
-DONE_KEYWORD = "cumplidas"
-NO_ADVENTURE_SLOT = "Ahora no es el momento; inténtalo más tarde."
-ALREADY_INSIDE = "Ya estás en medio de otra aventura."
+# «misiones cumplidas»: any word starting like this asks for the finished
+# quests (cumplida, cumplidos, cumplí...) — typed on a phone, the ending varies.
+DONE_KEYWORD_PREFIX = "cumpli"
 
 # --- Combat ---
 ATTACK_NO_TARGET = "no hay «{target}» aquí."

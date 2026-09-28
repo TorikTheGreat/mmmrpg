@@ -27,20 +27,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from textual.app import App, ComposeResult                          # noqa: E402
 from textual.containers import Horizontal, Vertical                 # noqa: E402
-from textual.screen import ModalScreen                              # noqa: E402
-from textual.worker import get_current_worker                       # noqa: E402
-from textual.widgets import (                                       # noqa: E402
-    Footer, Header, Input, Label, OptionList, RichLog, Static,
-)
+from textual.widgets import Footer, Header, OptionList, RichLog, Static  # noqa: E402
 from textual.widgets.option_list import Option                      # noqa: E402
+from textual.worker import get_current_worker                       # noqa: E402
 
 from engine import gm, vocab                                        # noqa: E402
 from engine.errors import ContentError, SaveError                   # noqa: E402
 from engine.state import WorldState                                 # noqa: E402
 from host.session import HostSession                                # noqa: E402
 from host.settings import SAVES_DIR, TELEMETRY_ON, TELEMETRY_PATH   # noqa: E402
-from transport.telemetry import Telemetry                           # noqa: E402
 from transport.sim import SimTransport, parse_line                  # noqa: E402
+from transport.telemetry import Telemetry                           # noqa: E402
+from ui.widgets import Prompt                                       # noqa: E402
 
 POLL = 1.0
 
@@ -132,40 +130,6 @@ def gm_actions(world: WorldState) -> list:
     ]
 
 
-class Prompt(ModalScreen[dict | None]):
-    """A tiny field form for one GM action. Enter on the last field submits;
-    Escape cancels."""
-
-    def __init__(self, title: str, fields: list[tuple[str, str, str]]) -> None:
-        super().__init__()
-        self._title, self._fields = title, fields
-
-    def compose(self) -> ComposeResult:
-        with Vertical(id="prompt-box"):
-            yield Label(f"[b]{self._title}[/b]")
-            for i, (_, label, example) in enumerate(self._fields):
-                yield Label(label)
-                yield Input(placeholder=example, id=f"f{i}")
-
-    def on_mount(self) -> None:
-        self.query(Input).first().focus()
-
-    def key_escape(self) -> None:
-        self.dismiss(None)
-
-    def on_input_submitted(self, event: Input.Submitted) -> None:
-        # Stop the bubble: without this the host App's own handler also sees
-        # this submission (and looks for a tab that isn't there).
-        event.stop()
-        inputs = list(self.query(Input))
-        i = inputs.index(event.input)
-        if i + 1 < len(inputs):
-            inputs[i + 1].focus()
-            return
-        self.dismiss({key: inp.value.strip()
-                      for (key, _, _), inp in zip(self._fields, inputs)})
-
-
 class GmCockpit(App):
     """The cockpit app. See the module docstring for the threading contract."""
 
@@ -174,10 +138,8 @@ class GmCockpit(App):
     #center { width: 44%; }
     #log    { height: 1fr; border: solid $secondary; }
     #actions { width: 22%; border: solid $accent; }
-    #prompt-box { width: 60; padding: 1 2; background: $surface;
-                  border: thick $primary; align: center middle; }
-    Prompt { align: center middle; }
     """
+
     def __init__(self, session: HostSession, *, sim: bool) -> None:
         super().__init__()
         self.session = session
@@ -211,7 +173,7 @@ class GmCockpit(App):
             self._log, f"[green]-> {r.kind}:{r.target}[/green] {r.text}")
         s.on_note = lambda t: self.call_from_thread(self._log, f"[yellow]{t}[/yellow]")
         mode = vocab.UI_MODE_SIM if self.sim else vocab.UI_MODE_RADIO
-        self._log(f"[b]{vocab.UI_COCKPIT_READY.format(mode=mode, save=s.store.path.name)}[/b]")
+        self._log(f"[b]{vocab.UI_COCKPIT_READY.format(mode=mode, save=s.save_file.path.name)}[/b]")
         for warning in s.startup_warnings():
             self._log(f"[yellow]{vocab.UI_WARNING.format(text=warning)}[/yellow]")
         self.run_worker(self._pump_forever, thread=True, exclusive=True)

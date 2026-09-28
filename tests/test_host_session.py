@@ -1,14 +1,19 @@
 """HostSession: the host loop as an embeddable object (for the cockpit).
 
-Runs entirely over SimTransport — the same loop main() drives, no radio.
+Runs entirely over SimTransport — the same loop main() drives, no radio:
+reconnection, the DM's announcements, scene clocks, sending across a
+channel remap, and the blocklist file.
 """
 
 from engine import gm
-from host.session import HostSession
+from host.session import HostSession, transition_aware_send
 from engine.message import Message
 from transport.sim import SimTransport
 
-from helpers import CAMPAIGN
+from helpers import CAMPAIGN, party_in_bodega
+from engine.dispatch import handle_message
+from engine.model import NpcPlacement
+from engine.reply import Reply
 
 
 def _session(tmp_path):
@@ -240,3 +245,161 @@ def test_a_backoff_doubles_up_to_its_cap_and_resets():
     assert not b.ready(11) and b.ready(12)
     b.reset()
     assert b.ready(0) and b.failed(0) == 5
+
+
+# --- reconnection ------------------------------------------------------------
+
+def test_salvaged_messages_are_delivered_once(tmp_path, monkeypatch):
+    import host.session as host
+    monkeypatch.setattr(host, "REPLY_DELAY", 0)
+    first, second, third = _Radio(), _Radio(), _Radio()
+    s = HostSession.boot(CAMPAIGN, transport=first, save_path=tmp_path / "s.json")
+    s.port = "/dev/fake"
+    radios = [second, third]
+    s.opener = lambda: radios.pop(0)
+    first.inject(Message("J1", "dm", None, "DM", "ayuda"))
+    first.lost = True
+    s.pump_once(now=0.0)
+    second.lost = True                               # drops again before reading
+    s.pump_once(now=100.0)
+    # processed on the first reopen; a second drop must not replay it
+    answers = [m for r in (second, third) for m in r.outbox if m.to == "J1"]
+    assert len(answers) == 1
+
+
+def test_reconnect_waits_grow(tmp_path):
+    old = _Radio()
+    s = HostSession.boot(CAMPAIGN, transport=old, save_path=tmp_path / "s.json")
+    s.port = "/dev/fake"
+    tries = []
+    s.opener = lambda: tries.append(1)
+    old.lost = True
+    s.pump_once(now=0.0)          # try 1; next wait 5 s, then doubling
+    s.pump_once(now=6.0)          # try 2; the wait after it is longer
+    s.pump_once(now=12.0)         # too soon for the doubled wait
+    assert len(tries) == 2
+
+
+# --- scenes on the host's clock -------------------------------------------------
+
+def test_the_host_announces_a_silent_speaker(tmp_path):
+    s = HostSession.boot(CAMPAIGN, transport=SimTransport(), save_path=tmp_path / "s.json")
+    w = s.world
+    inst = party_in_bodega(w)
+    inst.chapter().npcs.append(NpcPlacement(npc="borin", location="guarida"))
+    handle_message(w, Message("J1", "channel", "guarida", None, "!hablar borin"), 0.0)
+    s.transport.outbox.clear()
+    s.pump_once(now=w.campaign.turn_limit + 1)
+    assert any("se queda callado" in m.text for m in s.transport.outbox)
+
+
+# --- sending across a channel remap ------------------------------------------
+# Regression (PoC radio run): remapping the physical channels *before* sending
+# dropped every reply aimed at a room that had just lost its slot — the killing
+# blow's «Goblin cae» / «¡Victoria!» vanished as the adventure ended.
+
+class FakeTransport:
+    """Records what actually goes out; a broadcast to an unmapped location is
+    dropped (idx None), exactly as MeshtasticTransport.broadcast would drop it."""
+
+    def __init__(self, location_channels):
+        self.location_channels = dict(location_channels)
+        self.sent = []
+
+    def set_channels(self, mapping):
+        self.location_channels = dict(mapping)
+
+    def broadcast(self, location, text):
+        self.sent.append(("channel", location, self.location_channels.get(location), text))
+
+    def send_dm(self, node, text):
+        self.sent.append(("dm", node, None, text))
+
+
+class FakeWorld:
+    """Only what channel_map reads: the world's static rooms, founded
+    settlements, and any running adventure."""
+    class _Inst:
+        def __init__(self, rooms):
+            self.id, self._rooms = "adv", rooms
+
+        def locations(self):
+            return self._rooms
+
+    class _World:
+        def __init__(self, rooms):
+            self.locations = rooms
+
+    class _Campaign:
+        def __init__(self, rooms):
+            self.world = FakeWorld._World(rooms)
+
+    def __init__(self, world_rooms, adventure_rooms=None, founded=None):
+        self.world_locations = world_rooms
+        self.campaign = self._Campaign(world_rooms)
+        self.founded = founded or []
+        self.running = {"adv": self._Inst(adventure_rooms)} if adventure_rooms else {}
+        self.last_burst = {}               # delivery remembers DM bursts here
+
+
+def test_ending_still_delivers_the_old_rooms_replies():
+    # Killing blow: the feedback targets the crypt, but the adventure just ended
+    # and freed its slots, leaving only the world's rooms mapped.
+    old_map = {"plaza": 1, "cripta": 4}
+    t = FakeTransport(old_map)
+    w = FakeWorld(["plaza"])                       # no adventure running any more
+    replies = [
+        Reply("channel", "cripta", "Goblin cae"),
+        Reply("channel", "cripta", "Victoria!"),
+        Reply("dm", "!player", "Victoria: el goblin cae"),
+    ]
+
+    now_map = transition_aware_send(t, replies, w, old_map)
+
+    dropped = [e for e in t.sent if e[0] == "channel" and e[2] is None]
+    assert not dropped, f"old-room replies were dropped: {dropped}"
+    crypt = [e[3] for e in t.sent if e[:3] == ("channel", "cripta", 4)]
+    assert crypt and "Goblin cae" in crypt[0] and "Victoria!" in crypt[0]   # one packet
+    # ...and the transport settles on the new map, so future receives route right.
+    assert now_map == {"plaza": 1}
+    assert t.location_channels == {"plaza": 1}
+
+
+def test_no_remap_sends_normally():
+    world_map = {"plaza": 1}
+    t = FakeTransport(world_map)
+    w = FakeWorld(["plaza"])
+    transition_aware_send(t, [Reply("channel", "plaza", "hola")], w, world_map)
+    assert t.sent == [("channel", "plaza", 1, "hola")]
+
+
+def test_starting_an_adventure_delivers_both_sides_of_the_move():
+    # An adventure opens: replies still name the world rooms its members left,
+    # while the new crypt room has just claimed an adventure slot.
+    world_only = {"plaza": 1, "tienda": 2, "taberna": 3}
+    t = FakeTransport(world_only)
+    w = FakeWorld(["plaza", "tienda", "taberna"], ["cripta"])
+    replies = [
+        Reply("channel", "tienda", "Grognak se marcha"),
+        Reply("channel", "cripta", "Asalto a la cripta"),
+    ]
+    transition_aware_send(t, replies, w, world_only)
+    dropped = [e for e in t.sent if e[0] == "channel" and e[2] is None]
+    assert not dropped, f"replies were dropped across the remap: {dropped}"
+    # the world keeps its slots; the crypt took the first adventure slot
+    assert t.location_channels == {"plaza": 1, "tienda": 2, "taberna": 3, "cripta": 4}
+
+
+# --- the blocklist -----------------------------------------------------------
+
+def test_load_blocklist_reads_missing_and_bad_files_safely(tmp_path):
+    from host.session import load_blocklist
+
+    path = tmp_path / "blocklist.json"
+    assert load_blocklist(path, set()) == set()             # no file: nobody blocked
+
+    path.write_text('["!aa", "!bb"]', encoding="utf-8")
+    assert load_blocklist(path, set()) == {"!aa", "!bb"}
+
+    path.write_text('{oops', encoding="utf-8")              # a botched edit must not
+    assert load_blocklist(path, {"!aa"}) == {"!aa"}         # silently unblock anyone

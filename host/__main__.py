@@ -43,7 +43,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     world = session.world
     if world.characters or world.running:
-        print(f"restored save {session.store.path.name}: {len(world.characters)} "
+        print(f"restored save {session.save_file.path.name}: {len(world.characters)} "
               f"characters, {len(world.running)} adventures running")
     if telemetry:
         telemetry.log("session_start",
@@ -51,7 +51,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"DM node {session.transport.node} up on {port}  (debug={DEBUG}, "
           f"telemetry={TELEMETRY_PATH.name if telemetry else 'OFF'})")
     print(f"world: {session.channels}  |  adventures available: "
-          f"{sorted(session.content.adventures)}  |  save: {session.store.path.name}  "
+          f"{sorted(session.content.adventures)}  |  save: {session.save_file.path.name}  "
           f"|  blocked: {len(world.blocked)}")
 
     for warning in session.startup_warnings():

@@ -89,38 +89,55 @@ def _enter_chapter(world: WorldState, inst: AdventureInstance, target: str) -> l
     A terminal chapter ends the adventure and sends everyone back to the room
     they entered from, freeing its channel slots."""
     leaving = inst.locations()
-    for loc in leaving:                          # the rooms we are leaving
-        world.combats.pop(loc, None)
-    inst.current_chapter = target
-    inst.monsters = monsters_for_chapter(inst.adventure, target, world.bestiary)
-
+    _turn_the_page(world, inst, target)
     chapter = inst.chapter()
-    world.flags.update(chapter.set_world_flags)  # the outcome marks the world
     banner = chapter.announce or f"{chapter.title}: {chapter.description}"
-    dest = chapter.locations[0] if chapter.locations else None
-
     # An ending is what the content *declared*, not merely a chapter that happens
     # to have no rooms: a terminal chapter may still carry an epilogue room, and
     # if we inferred endings from emptiness that adventure would never close and
     # its channel slots would stay taken for the rest of the session.
-    if chapter.terminal or dest is None:
-        # An ending: tell the roster how it went, then put them back in the world.
-        members = list(inst.roster)
-        replies = [Reply("dm", node, banner) for node in members]
-        world.send_home(inst, to=chapter.return_to)
-        for node in members:
-            char = world.characters.get(node)
-            if char is not None:
-                replies.append(Reply("dm", node, render.look_text(world, node, char)))
-        return replies
+    if chapter.terminal or not chapter.locations:
+        return _end_adventure(world, inst, banner)
+    return _stage_chapter(world, inst, banner, leaving)
 
-    # Relocate the living members first, so each player's "who's here" is
-    # consistent when we render their context.
-    for node in inst.roster:
+
+def _turn_the_page(world: WorldState, inst: AdventureInstance, target: str) -> None:
+    """The state half of a transition: the rooms being left lose their fights,
+    the new chapter's creatures take their places, and the chapter's outcome
+    marks the world."""
+    for loc in inst.locations():
+        world.combats.pop(loc, None)
+    inst.current_chapter = target
+    inst.monsters = monsters_for_chapter(inst.adventure, target, world.bestiary)
+    world.flags.update(inst.chapter().set_world_flags)
+
+
+def _end_adventure(world: WorldState, inst: AdventureInstance, banner: str) -> list[Reply]:
+    """An ending: tell the roster how it went, then put them back in the
+    world and show each where they stand."""
+    members = list(inst.roster)
+    replies = [Reply("dm", node, banner) for node in members]
+    world.send_home(inst, to=inst.chapter().return_to)
+    for node in members:
         char = world.characters.get(node)
-        if char is not None and char.alive:
-            char.location = dest
-            char.drop_stealth()         # relocated by the story: openly
+        if char is not None:
+            replies.append(Reply("dm", node, render.look_text(world, node, char)))
+    return replies
+
+
+def _stage_chapter(world: WorldState, inst: AdventureInstance, banner: str,
+                   leaving: list[str]) -> list[Reply]:
+    """A chapter with rooms: the living members walk to its first room, and
+    the news goes out where every member will hear it."""
+    chapter = inst.chapter()
+    dest = chapter.locations[0]
+    living = {node: world.characters[node] for node in inst.roster
+              if node in world.characters and world.characters[node].alive}
+    # Relocated first, so each player's "who's here" is consistent when the
+    # room is rendered.
+    for char in living.values():
+        char.location = dest
+        char.drop_stealth()         # relocated by the story: openly
 
     # The news goes out on EVERY frequency the adventure was using, so whoever
     # was in any room hears it; a frequency now carrying a new room is
@@ -129,18 +146,16 @@ def _enter_chapter(world: WorldState, inst: AdventureInstance, target: str) -> l
                                                 channel=world.channel_label(loc))
                       for loc in chapter.locations)
     news = f"{banner}\n{vocab.CHAPTER_WHERE.format(where=where)}"
-    by_frequency = dict(enumerate(leaving))
-    by_frequency.update(enumerate(chapter.locations))
+    room_on_frequency = dict(enumerate(leaving))
+    room_on_frequency.update(enumerate(chapter.locations))
     # Where the group now stands also hears the room itself — once, for all
     # (Marco, 2026-09-25: it came by DM to each, and belongs on the channel).
-    living = [world.characters[n] for n in inst.roster
-              if n in world.characters and world.characters[n].alive]
-    staged = f"{news}\n{render.room_text(world, living[0])}" if living else news
+    first = next(iter(living.values()), None)
+    staged = f"{news}\n{render.room_text(world, first)}" if first else news
     replies = [Reply("channel", room, staged if room == dest else news)
-               for room in by_frequency.values()]
+               for room in room_on_frequency.values()]
     # By DM only a pointer: DM-only readers must not miss that the story
     # moved (playtest 2026-09-24), without the whole text twice on the air.
     pointer = vocab.CHAPTER_POINTER.format(channel=world.channel_label(dest) or dest)
-    replies += [Reply("dm", node, pointer) for node in inst.roster
-                if node in world.characters and world.characters[node].alive]
+    replies += [Reply("dm", node, pointer) for node in living]
     return replies

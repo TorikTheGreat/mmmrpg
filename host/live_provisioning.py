@@ -19,8 +19,6 @@ from .settings import LIVE_PROVISION_ATTEMPTS
 
 
 @dataclass
-
-
 class ProvisionState:
     """What the DM radio was last written with, so only what play changed is
     rewritten: each settlement's key, and the adventure slots' plan."""
@@ -81,7 +79,7 @@ def provision_live_channels(world: WorldState, transport, port: str,
     # The reopen sits in the same danger window (the radio may still be
     # rebooting from the writes) — retry briefly rather than die holding
     # everyone's undelivered messages.
-    fresh = open_radio(port, world, getattr(transport, "telemetry", None), attempts=5,
+    fresh = open_radio(port, world, transport.telemetry, attempts=5,
                        warn=warn)
     if fresh is None:
         # Still not back: hand it to the host's reconnection (spaced retries)

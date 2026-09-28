@@ -19,17 +19,9 @@ Two design rules bind these:
 from __future__ import annotations
 
 from . import combat, dispatch, interaction, raids, render
+from .errors import GmError
 from .reply import Reply
-from .state import Character, WorldState
-
-
-class GmError(ValueError):
-    """A GM op refused: bad reference or impossible request, said plainly."""
-
-    def __init__(self, message: str) -> None:
-        if not isinstance(message, str) or not message:
-            raise TypeError(f"GmError needs a message, got {message!r}")
-        super().__init__(message)
+from .state import Character, WorldState, full_heal
 
 
 def _char(world: WorldState, node: str) -> Character:
@@ -89,7 +81,7 @@ def clear_flag(world: WorldState, node: str | None, flag: str) -> list[Reply]:
 def heal(world: WorldState, node: str) -> list[Reply]:
     """Restore a character to full hp (the classic unstick)."""
     char = _char(world, node)
-    char.hp = char.max_hp
+    full_heal(char)
     return [Reply("dm", node, render.status_line(world, char))]
 
 
@@ -105,6 +97,7 @@ def give_gold(world: WorldState, node: str, amount: int) -> list[Reply]:
 
 
 def give_item(world: WorldState, node: str, item_id: str) -> list[Reply]:
+    """Put an item of the campaign in a character's pack."""
     char = _char(world, node)
     if item_id not in world.campaign.item_ids():
         raise GmError(f"no item '{item_id}' in this campaign "
@@ -140,15 +133,7 @@ def teleport(world: WorldState, node: str, dest: str, now: float = 0.0) -> list[
     replies: list[Reply] = []
     fight = combat.fight_of(world, node, char)
     if fight is not None:
-        was_current = fight.order[fight.current] == node
-        combat.remove_combatant(fight, node)
-        ended = combat.player_left(world, fight)
-        if ended is not None:
-            replies += ended               # no zombie fight left behind
-        elif was_current:
-            # We vacated the turn that was in play: hand it on, or the fight
-            # freezes forever pointing at a creature nobody can act for.
-            replies += combat.advance(world, fight, now)
+        replies += combat.leave_fight(world, fight, node, now)
     char.location = dest
     char.drop_stealth()
     replies += interaction.cancel_if_left(world, node, char)

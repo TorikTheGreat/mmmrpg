@@ -11,6 +11,7 @@ from engine import story
 from engine.dispatch import handle_message
 from helpers import enter_adventure, new_world, with_char
 from engine.message import Message
+from engine.model import Edge
 
 
 def _in_crypt(node="J1", *, home="plaza", hit_chance=100, attack=5):
@@ -96,3 +97,44 @@ def test_a_transition_never_touches_players_in_the_world():
     story.advance_story(w)
     assert bystander.location == "taberna"    # never in the roster, never moved
     assert bystander.adventure == ""
+
+
+# --- chapter edges read the condition grammar ---------------------------------
+
+def _crypt(w):
+    with_char(w, "J1", location="plaza")
+    enter_adventure(w, "J1")
+    inst = w.running["cripta_del_goblin"]
+    inst.chapter().paths[:] = []
+    return inst
+
+
+def test_a_chapter_edge_can_read_the_world():
+    w = new_world()
+    inst = _crypt(w)
+    inst.chapter().paths.append(Edge(to="victoria", conditions=["world.alarma"]))
+    story.advance_story(w)
+    assert "cripta_del_goblin" in w.running             # not yet
+    w.flags.add("alarma")
+    story.advance_story(w)
+    assert "cripta_del_goblin" not in w.running         # the terminal chapter ran
+
+
+def test_a_chapter_edge_can_negate():
+    w = new_world()
+    inst = _crypt(w)
+    inst.chapter().paths.append(Edge(to="victoria", conditions=["not.flag.goblin_vivo"]))
+    inst.flags.add("goblin_vivo")
+    story.advance_story(w)
+    assert "cripta_del_goblin" in w.running
+    inst.flags.discard("goblin_vivo")
+    story.advance_story(w)
+    assert "cripta_del_goblin" not in w.running
+
+
+def test_an_unknown_edge_verb_never_fires():
+    w = new_world()
+    inst = _crypt(w)
+    inst.chapter().paths.append(Edge(to="victoria", conditions=["rumor.x"]))
+    story.advance_story(w)
+    assert "cripta_del_goblin" in w.running

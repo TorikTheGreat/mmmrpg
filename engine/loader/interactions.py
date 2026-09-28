@@ -1,13 +1,18 @@
 """The interaction graph: steps with a prompt and numbered options — one shape
 for origins, adventure prologues, NPC dialogue and creature parleys — plus the
 option-vocabulary blocks outside a dialogue (`[abandon]`, a quest's
-`[complete]`)."""
+`[complete]`). Every file kind that carries a graph parses it here; the
+cross-file references its options make (a quest, a room, an adventure) are
+checked by validate.py."""
 
 from __future__ import annotations
 
 from ..errors import ContentError
 from ..interaction import LEAVE_CHOICE, MAX_OPTIONS
-from ..model import Interaction, InteractionOption, InteractionStep
+from ..model import (
+    CREATURE_CHECK_STATS, CREATURE_OUTCOMES, PLAYER_CHECK_STATS, Interaction,
+    InteractionOption, InteractionStep,
+)
 
 from .fields import _check_effects, _reachable, _require, _str_list
 
@@ -24,8 +29,8 @@ def _all_interactions(npcs, origins, adventures) -> list:
             for aid, a in adventures.items() for mid, graph in a.parleys.items()]
     return out
 
-# --- The interaction graph (shared by origins, NPCs and prologues) -----
 
+# --- The interaction graph (origins, NPCs, prologues, parleys) ---------
 
 def _option_from(opt: dict, ctx: str, *, text_required: bool = True) -> InteractionOption:
     """One option in the shared vocabulary (dialogue options, and blocks that
@@ -58,12 +63,6 @@ def _option_from(opt: dict, ctx: str, *, text_required: bool = True) -> Interact
         fail_next=opt.get("fail_next"),
         fail_creature=str(opt.get("fail_creature", "")),
     )
-
-PLAYER_CHECK_STATS = ("attack", "hit_chance", "stealth", "perception", "initiative")
-
-CREATURE_CHECK_STATS = ("damage", "hit_chance", "perception", "initiative")
-
-CREATURE_OUTCOMES = ("", "retreats", "attacks")
 
 
 def _check_of(opt: dict, side: str, ctx: str) -> str:

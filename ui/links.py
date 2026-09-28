@@ -25,11 +25,13 @@ import time
 from dataclasses import dataclass
 
 from engine import vocab
+from engine.loader import load_content
 from engine.message import Message
+from host.channel_plan import player_rooms
 from host.session import HostSession
 from host.settings import SAVES_DIR
-from host.channel_plan import player_rooms
-from transport.channels import DM_CHANNEL, SEND_GAP
+from transport.channels import ANNOUNCE_SLOT, SEND_GAP
+from transport.meshtastic_transport import MeshtasticTransport
 from transport.sim import SimTransport
 
 DM_FEED = "✉ DM"        # the engine's private line, shown as one more "channel"
@@ -38,18 +40,18 @@ DM_FEED = "✉ DM"        # the engine's private line, shown as one more "channe
 @dataclass
 class Feed:
     """One line for one tab: which feed it lands in, who said it, the text."""
-    channel: str        # room id, or DM_FEED
+    where: str          # room id, or DM_FEED
     sender: str
     text: str
 
 
 class SerialLink:
-    """A tab riding one real radio."""
+    """A tab riding one real radio. `rooms` is the channel name -> slot map
+    the radio was provisioned with; the tab lists its names as feeds."""
 
     def __init__(self, port: str, rooms: dict[str, int], *, dm_node: str = "",
                  label: str = "") -> None:
-        from transport.meshtastic_transport import MeshtasticTransport
-        self.transport = MeshtasticTransport(port, rooms, dm_channel=DM_CHANNEL,
+        self.transport = MeshtasticTransport(port, rooms, announce_slot=ANNOUNCE_SLOT,
                                             send_gap=SEND_GAP)
         self.node = self.transport.node
         self.label = label or port.rsplit("/", 1)[-1]
@@ -130,7 +132,9 @@ class SimLink:
 
     def __init__(self, hub: SimHub, node: str) -> None:
         self.hub, self.node, self.label = hub, node, node
-        self.rooms = dict.fromkeys(hub.session.world.world_locations, 0)
+        # Only the names matter to a tab (it lists them as feeds); the hub
+        # routes by room, so a simulated player has no slots to map.
+        self.rooms = list(hub.session.world.world_locations)
         self.inbox: list[Feed] = []
 
     def poll(self) -> list[Feed]:
@@ -163,6 +167,5 @@ def radio_rooms(campaign_path) -> dict[str, int]:
     """The channel->slot map a player radio was provisioned with (world rooms
     by id, plus the adventure frequencies — generic or any adventure's own)
     — what `SerialLink` listens and shows feeds by."""
-    from engine.loader import load_content
     c = load_content(campaign_path)
     return player_rooms(c.campaign, c.adventures.values())

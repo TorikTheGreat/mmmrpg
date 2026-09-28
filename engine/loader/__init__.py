@@ -3,7 +3,8 @@
 The rule: validate on load and fail with a readable `ContentError` (naming
 the file and field) instead of blowing up mid-game. The pipeline, in order:
 
-    fields        reading TOML values, strictly (lists are lists, ints are ints)
+    fields        reading TOML values (required keys, lists that are lists,
+                  numbers coerced, effects asked of the real parser)
     campaign, adventures, people, quests
                   parse each kind of file, checking what one file can check
     interactions  the one graph shape (origins, prologues, NPC talk, parleys)
@@ -12,6 +13,7 @@ the file and field) instead of blowing up mid-game. The pipeline, in order:
                   NPC, an ending a real adventure...)
     hygiene       warnings: what will probably go wrong in play (a flag read
                   but never raised, a message over the packet budget...)
+    content       `Content`, the bundle all of it loads into
 
 `load_content` is the one entry point every caller uses — the host, the
 simulator, the scripts, the tests — so none can assemble content its own way.
@@ -19,13 +21,11 @@ simulator, the scripts, the tests — so none can assemble content its own way.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from pathlib import Path
-
-from ..model import Adventure, Campaign, Faction, Monster, Npc, Origin, Quest
 
 from .adventures import _validate_adventure, load_adventure, load_adventures, load_bestiary
 from .campaign import _validate_campaign, load_campaign
+from .content import Content
 from .hygiene import content_warnings
 from .interactions import _validate_interaction
 from .people import (
@@ -45,48 +45,22 @@ __all__ = [
 ]
 
 
-@dataclass
-
-
-class Content:
-    """Everything a campaign directory loads to — the one boot artifact.
-
-    `world_kwargs` feeds `WorldState.new(campaign, origins, **world_kwargs)`
-    and `store.restore(...)` alike, so adding a content type (the planned
-    item registry) touches this class and its loader call, not every entry
-    point in the repo."""
-    campaign: Campaign
-    origins: dict[str, Origin]
-    adventures: dict[str, Adventure]
-    bestiary: dict[str, Monster]
-    npcs: dict[str, Npc]
-    quests: dict[str, Quest]
-    factions: dict[str, Faction]
-
-    def world_kwargs(self) -> dict:
-        return {"adventures": self.adventures, "bestiary": self.bestiary,
-                "npcs": self.npcs, "quests": self.quests, "factions": self.factions}
-
-    def warnings(self) -> list[str]:
-        return content_warnings(self.campaign, self.adventures, self.npcs,
-                                self.origins, self.quests, self.factions)
-
-
 def load_content(campaign_path, *, validate: bool = True) -> Content:
     """Load a whole campaign directory (the file plus its sibling folders).
 
     THE boot sequence — every entry point (host, sim, scripts, tests) calls
     this instead of hand-assembling the seven loaders, so none can drift."""
     campaign_path = Path(campaign_path)
-    content = campaign_path.parent
+    directory = campaign_path.parent
     campaign = load_campaign(campaign_path)
-    bestiary = load_bestiary(content / "bestiary")
-    adventures = load_adventures(content / "adventures", bestiary)
-    origins = load_origins(content / "origins")
-    npcs = load_npcs(content / "npcs")
-    quests = load_quests(content / "quests")
-    factions = load_factions(content / "factions")
+    bestiary = load_bestiary(directory / "bestiary")
+    adventures = load_adventures(directory / "adventures", bestiary)
+    origins = load_origins(directory / "origins")
+    npcs = load_npcs(directory / "npcs")
+    quests = load_quests(directory / "quests")
+    factions = load_factions(directory / "factions")
+    loaded = Content(campaign=campaign, origins=origins, adventures=adventures,
+                     bestiary=bestiary, npcs=npcs, quests=quests, factions=factions)
     if validate:
-        validate_content(campaign, adventures, npcs, origins, quests, factions)
-    return Content(campaign=campaign, origins=origins, adventures=adventures,
-                   bestiary=bestiary, npcs=npcs, quests=quests, factions=factions)
+        validate_content(loaded)
+    return loaded

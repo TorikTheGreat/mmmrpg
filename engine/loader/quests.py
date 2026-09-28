@@ -1,5 +1,6 @@
-"""Quests: ordered objectives read by the condition language, and the
-`[complete]` block that rewards them."""
+"""Quests (`quests/*.toml`): ordered objectives read by the condition
+language, and the `[complete]` block that rewards them (checked for what
+exists across files — items, settlements — by validate.py)."""
 
 from __future__ import annotations
 
@@ -8,9 +9,6 @@ from ..model import Quest, QuestObjective
 
 from .fields import _keyed, _load_dir, _read_toml, _require, _str_list
 from .interactions import COMPLETE_FIELDS, _grant_block_from
-
-
-# --- Sidequests --------------------------------------------------------
 
 
 def load_quests(directory) -> dict[str, Quest]:

@@ -2,6 +2,7 @@
 and the loader's checks (engine/conditions.py)."""
 
 from engine import conditions
+from helpers import new_world, with_char
 
 
 def test_negation_is_looked_through_any_number_of_times():
@@ -17,8 +18,30 @@ def test_a_milestone_threshold_is_category_and_count():
 
 
 def test_a_double_negation_reads_the_same_everywhere():
-    from helpers import new_world, with_char
     w = new_world()
     char = with_char(w, "J1", location="plaza")
     char.flags.add("x")
     assert w.condition_met(char, "not.not.flag.x")
+
+
+def test_not_negates_any_condition():
+    w = new_world()
+    char = with_char(w, "J1", location="plaza")
+    assert w.condition_met(char, "not.flag.acepte_el_encargo")
+    char.flags.add("acepte_el_encargo")
+    assert not w.condition_met(char, "not.flag.acepte_el_encargo")
+    assert w.condition_met(char, "not.not.flag.acepte_el_encargo")
+
+
+def test_personal_conditions_are_false_without_a_character():
+    w = new_world()
+    w.flags.add("x")
+    assert w.condition_met(None, "world.x")
+    assert not w.condition_met(None, "flag.x")
+
+
+def test_an_unknown_condition_verb_is_false():
+    w = new_world()
+    char = with_char(w, "J1", location="plaza")
+    assert not w.condition_met(char, "rumor.x")
+    assert w.condition_met(char, "not.rumor.x")

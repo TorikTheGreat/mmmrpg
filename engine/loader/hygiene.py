@@ -2,30 +2,91 @@
 a flag read that nothing raises, a typo after an engine namespace, a
 message that won't fit one packet, text outside Latin-1, reserved marks.
 Printed on every load (`python -m engine`, the host at boot): a warning
-you have to remember to ask for gets forgotten."""
+you have to remember to ask for gets forgotten. Never an error — content
+may legally aspire to what doesn't exist yet."""
 
 from __future__ import annotations
 
-from dataclasses import fields, is_dataclass
+from dataclasses import dataclass, field, fields, is_dataclass
+from typing import TYPE_CHECKING
 
-from ..delivery import HEADER_RESERVE, PACKET_BUDGET
 from .. import conditions, reserved_flags, vocab
+from ..delivery import HEADER_RESERVE, PACKET_BUDGET
 from ..interaction import LEAVE_CHOICE, option_label
+from ..model import Adventure, Campaign, Npc, Quest
 from ..quests import completion_text
 from ..render import item_refs
-from ..model import Adventure, Campaign, Faction, Npc, Origin, Quest
 
 from .interactions import _all_interactions
+from .validate import radio_name_clashes
+
+if TYPE_CHECKING:
+    from .content import Content
 
 
 # --- Flag hygiene ------------------------------------------------------
 
+@dataclass
+class _CanFire:
+    """What content can make true, gathered in one pass — the yardstick
+    every condition read is measured against."""
+    char_flags: set[str] = field(default_factory=lambda: {reserved_flags.DEBTOR})
+    world_flags: set[str] = field(default_factory=set)
+    adventure_flags: set[str] = field(default_factory=set)   # set_adventure_flags, anywhere
+    given_channels: set[str] = field(default_factory=set)
+    founded: set[str] = field(default_factory=set)
+    # Flags the ENGINE raises at runtime (engine/reserved_flags.py: no content
+    # sets them). Reads of these are the system working — but the id AFTER the
+    # namespace must name something that can actually raise it, or the
+    # typo'd read never fires, silently (the very thing this hunts).
+    beatable: set[str] = field(default_factory=set)
+    abandonable: set[str] = field(default_factory=set)
+    noticers: set[str] = field(default_factory=set)
+    items: set[str] = field(default_factory=set)
+    factions: set[str] = field(default_factory=set)
+    settlements: set[str] = field(default_factory=set)
 
-def content_warnings(campaign: Campaign, adventures: dict[str, Adventure],
-                     npcs: dict[str, Npc] | None = None,
-                     origins: dict[str, Origin] | None = None,
-                     quests: dict[str, Quest] | None = None,
-                     factions: dict[str, Faction] | None = None) -> list[str]:
+    @property
+    def milestones(self) -> list[str]:
+        """Milestone flags any content grants (`milestone.<category>.<id>`,
+        Marco's braided-progression convention)."""
+        return [f for f in self.char_flags if f.startswith(reserved_flags.MILESTONE)]
+
+
+def _what_can_fire(content: Content, interactions: list) -> _CanFire:
+    known = _CanFire()
+    for _, inter in interactions:
+        for st in inter.steps.values():
+            for opt in st.options:
+                known.char_flags.update(opt.set_flags)
+                known.world_flags.update(opt.set_world_flags)
+                known.adventure_flags.update(opt.set_adventure_flags)
+                if opt.give_channel:
+                    known.given_channels.add(opt.give_channel)
+                if opt.found_settlement:
+                    known.founded.add(opt.found_settlement)
+    for q in content.quests.values():
+        known.char_flags.update(q.complete.set_flags)
+        known.world_flags.update(q.complete.set_world_flags)
+        if q.complete.found_settlement:
+            known.founded.add(q.complete.found_settlement)
+    for a in content.adventures.values():
+        for ch in a.chapters.values():
+            known.world_flags.update(ch.set_world_flags)
+        if a.on_abandon:
+            known.char_flags.update(a.on_abandon.set_flags)
+            known.world_flags.update(a.on_abandon.set_world_flags)
+    known.abandonable = set(content.adventures) | set(content.quests)
+    known.beatable = {e.monster for a in content.adventures.values()
+                      for ch in a.chapters.values() for e in ch.encounters}
+    known.noticers = known.beatable | set(content.npcs)
+    known.items = content.campaign.item_ids()
+    known.factions = set(content.factions)
+    known.settlements = set(content.campaign.settlements)
+    return known
+
+
+def content_warnings(content: Content) -> list[str]:
     """Suspicious-but-legal content: conditions that can never fire.
 
     The condition DSL treats an unknown condition as false BY DESIGN (so
@@ -33,201 +94,164 @@ def content_warnings(campaign: Campaign, adventures: dict[str, Adventure],
     flag indistinguishable from an aspirational one: it never fires, silently.
     This is the countermeasure: WARN (never fail) about every `flag.*` /
     `world.*` read that no content can raise, every `has.*` no item satisfies,
-    and every clear of a flag nothing sets. Unknown verbs (`faction.*`) stay
-    silent — those are the aspirational mechanism working as intended.
+    and every clear of a flag nothing sets. Unknown verbs stay silent — those
+    are the aspirational mechanism working as intended.
     """
-    npcs, origins, quests = npcs or {}, origins or {}, quests or {}
-    factions = factions or {}
-    interactions = _all_interactions(npcs, origins, adventures)
-    warnings = _length_warnings(campaign, interactions, quests, npcs, adventures)
-    warnings += _charset_warnings(campaign, adventures, npcs, origins, quests, factions)
+    campaign, adventures, quests = content.campaign, content.adventures, content.quests
+    interactions = _all_interactions(content.npcs, content.origins, adventures)
+    warnings = _length_warnings(campaign, interactions, quests, content.npcs, adventures)
+    warnings += _text_warnings(campaign, adventures, content.npcs, content.origins,
+                               quests, content.factions)
+    known = _what_can_fire(content, interactions)
 
-    # Every flag content can raise, by scope.
-    char_flags: set[str] = {reserved_flags.DEBTOR}     # the engine raises this one
-    world_flags: set[str] = set()
-    for _, inter in interactions:
-        for st in inter.steps.values():
-            for opt in st.options:
-                char_flags.update(opt.set_flags)
-                world_flags.update(opt.set_world_flags)
-    for q in quests.values():
-        char_flags.update(q.complete.set_flags)
-        world_flags.update(q.complete.set_world_flags)
-    for a in adventures.values():
-        for ch in a.chapters.values():
-            world_flags.update(ch.set_world_flags)
-        if a.on_abandon:
-            char_flags.update(a.on_abandon.set_flags)
-            world_flags.update(a.on_abandon.set_world_flags)
-
-    #  Milestone flags any content grants (`milestone.<category>.<id>`,
-    #  Marco's braided-progression convention). Category matching mirrors the
-    #  RUNTIME's prefix semantics — a flag `milestone.a.b.c` counts for both
-    #  `milestones.a.N` and `milestones.a.b.N` — so hygiene must test prefixes
-    #  too, not first-segment equality (a multi-segment category would
-    #  false-warn).
-    granted_milestones = [f for f in char_flags if f.startswith(reserved_flags.MILESTONE)]
-    #  Flags the ENGINE raises at runtime (engine/reserved_flags.py: no content sets
-    #  them). Reads of these are the system working — but the id AFTER the
-    #  namespace must name something that can actually raise it, or the
-    #  typo'd read never fires, silently (the very thing this hunts).
-    abandonable = set(adventures) | set(quests)
-    beatable = {e.monster for a in adventures.values()
-                for ch in a.chapters.values() for e in ch.encounters}
-    noticers = beatable | set(npcs)
-
-    def check(where: str, cond: str) -> None:
-        # A negated read must itself be able to fire, so `not.` is looked through.
-        _, verb, arg = conditions.split(cond)
-        if verb == "flag":
-            if arg.startswith(reserved_flags.DEFEATED):
-                if arg[len(reserved_flags.DEFEATED):] not in beatable:
-                    warnings.append(f"{where}: reads '{cond}' but no encounter "
-                                    f"places that creature — it can never fire (typo?)")
-            elif arg.startswith(reserved_flags.ABANDONED):
-                if arg[len(reserved_flags.ABANDONED):] not in abandonable:
-                    warnings.append(f"{where}: reads '{cond}' but no adventure or quest "
-                                    f"has that id — it can never fire (typo?)")
-            elif arg.startswith(reserved_flags.SEEN_BY):
-                if arg[len(reserved_flags.SEEN_BY):] not in noticers:
-                    warnings.append(f"{where}: reads '{cond}' but no NPC or placed "
-                                    f"creature has that id — it can never fire (typo?)")
-            elif arg not in char_flags:
-                warnings.append(f"{where}: reads '{cond}' but nothing sets that "
-                                f"character flag — it can never fire (typo?)")
-        elif verb == "world" and arg not in world_flags:
-            warnings.append(f"{where}: reads '{cond}' but nothing sets that "
-                            f"world flag — it can never fire (typo?)")
-        elif verb == "has" and arg not in campaign.item_ids():
-            warnings.append(f"{where}: reads '{cond}' but no such item exists "
-                            f"— it can never fire")
-        elif verb == "faction" and arg != conditions.NO_FACTION and arg not in factions:
-            warnings.append(f"{where}: reads '{cond}' but no such faction is "
-                            f"registered — it can never fire (typo?)")
-        elif verb == "settlement" and arg not in campaign.settlements:
-            warnings.append(f"{where}: reads '{cond}' but no such settlement is "
-                            f"declared — it can never fire (typo?)")
-        elif verb == reserved_flags.MILESTONES:
-            threshold = conditions.milestone_threshold(arg)
-            category = threshold[0] if threshold else ""
-            if threshold is None:
-                warnings.append(f"{where}: '{cond}' is malformed — the shape is "
-                                f"milestones.<category>.<n> (e.g. milestones.combat.3)")
-            elif threshold[1] == 0:
-                warnings.append(f"{where}: '{cond}' is vacuously TRUE for everyone "
-                                f"(a threshold of 0) — dropped digit?")
-            elif not any(f.startswith(f"{reserved_flags.MILESTONE}{category}.")
-                         for f in granted_milestones):
-                warnings.append(f"{where}: reads '{cond}' but nothing grants any "
-                                f"'{reserved_flags.MILESTONE}{category}.*' milestone — it can never fire")
+    def check(where: str, conds: list[str]) -> None:
+        for cond in conds:
+            found = _condition_warning(where, cond, known)
+            if found:
+                warnings.append(found)
 
     for what, inter in interactions:
         for sid, st in inter.steps.items():
             for opt in st.options:
-                for c in opt.conditions:
-                    check(f"{what} [steps.{sid}]", c)
-                for f in opt.clear_flags:
-                    if f not in char_flags and not f.startswith(reserved_flags.ENGINE_RAISED):
-                        warnings.append(f"{what} [steps.{sid}]: clears flag '{f}' "
-                                        f"but nothing ever sets it")
+                check(f"{what} [steps.{sid}]", opt.conditions)
+                warnings += _clear_warnings(f"{what} [steps.{sid}]", opt.clear_flags, known)
     for aid, a in adventures.items():
-        for c in a.entry:
-            check(f"adventure '{aid}' entry", c)
+        check(f"adventure '{aid}' entry", a.entry)
         for cid, ch in a.chapters.items():
             for e in ch.encounters:
                 for rule in e.stances:
-                    for c in rule.when:
-                        check(f"adventure '{aid}' [chapters.{cid}] stance", c)
-        # Edge `flag.*` conditions read the INSTANCE, whose only setters are
-        # this same adventure's engine events (on_death / on_all_down).
-        instance_flags = {a.on_all_down} if a.on_all_down else set()
-        for ch in a.chapters.values():
-            instance_flags.update(e.on_death for e in ch.encounters if e.on_death)
-        # ...and whatever a conversation raises on the instance (a bribed
-        # guard, a turned bandit): `set_adventure_flags` anywhere in content.
-        for _, inter in _all_interactions(npcs, origins, adventures):
-            for st in inter.steps.values():
-                for o in st.options:
-                    instance_flags.update(o.set_adventure_flags)
-        for cid, ch in a.chapters.items():
-            for edge in ch.paths:
-                for c in edge.conditions:
-                    _, verb, arg = conditions.split(c)
-                    if verb == "flag" and arg not in instance_flags:
-                        warnings.append(
-                            f"adventure '{aid}' [chapters.{cid}]: edge reads '{c}' but "
-                            f"no encounter/on_all_down of this adventure raises it")
-                    elif verb == "world" and arg not in world_flags:
-                        warnings.append(
-                            f"adventure '{aid}' [chapters.{cid}]: edge reads '{c}' but "
-                            f"nothing sets that world flag")
-                    elif verb in conditions.VERBS and verb not in conditions.EDGE_VERBS:
-                        warnings.append(
-                            f"adventure '{aid}' [chapters.{cid}]: edge reads '{c}', but "
-                            f"edges only understand flag.* (instance) and world.* — "
-                            f"it can never fire")
+                    check(f"adventure '{aid}' [chapters.{cid}] stance", rule.when)
+        warnings += _edge_warnings(aid, a, known)
     for r in campaign.raids:
         for rule in r.stances:
-            for c in rule.when:
-                check(f"raid '{r.id}' stance", c)
-
-    given: set[str] = set()
-    for _, inter in interactions:
-        for st in inter.steps.values():
-            for opt in st.options:
-                if opt.give_channel:
-                    given.add(opt.give_channel)
-    founders: set[str] = set()
-    for _, inter in interactions:
-        for st in inter.steps.values():
-            for opt in st.options:
-                if opt.found_settlement:
-                    founders.add(opt.found_settlement)
-    for q in quests.values():
-        if q.complete.found_settlement:
-            founders.add(q.complete.found_settlement)
+            check(f"raid '{r.id}' stance", rule.when)
     for stid, st in campaign.settlements.items():
-        if stid not in founders:
+        if stid not in known.founded:
             warnings.append(f"[settlements.{stid}]: declared but nothing ever founds "
                             f"it — a prize nobody can win")
-        for c in st.found_when:
-            check(f"[settlements.{stid}] found_when", c)
-        for c in st.keep:
-            check(f"[settlements.{stid}] keep", c)
-
-    room_names = set(campaign.world.locations)
-    for a in adventures.values():
-        room_names |= set(a.locations)
+        check(f"[settlements.{stid}] found_when", st.found_when)
+        check(f"[settlements.{stid}] keep", st.keep)
+    _, radio_clashes = radio_name_clashes(campaign, adventures)
     for scid, sc in campaign.secret_channels.items():
-        if scid not in given:
+        if scid not in known.given_channels:
             warnings.append(f"[secret_channels.{scid}]: declared but nothing ever "
                             f"gives it — a secret nobody can receive")
-        if sc.name in room_names:
-            warnings.append(f"[secret_channels.{scid}]: its radio name '{sc.name}' "
-                            f"is also a room's channel name — players configure by "
-                            f"typing names, and two channels named alike invite "
-                            f"pasting the wrong key")
-        for c in sc.keep:
-            check(f"[secret_channels.{scid}] keep", c)
-
+        if scid in radio_clashes:
+            warnings.append(radio_clashes[scid])
+        check(f"[secret_channels.{scid}] keep", sc.keep)
     for qid, q in quests.items():
-        for c in q.start_when:
-            check(f"quest '{qid}' start_when", c)
+        check(f"quest '{qid}' start_when", q.start_when)
         for o in q.objectives:
-            for c in o.done_when:
-                check(f"quest '{qid}' objective '{o.id}'", c)
-        for f in q.complete.clear_flags:
-            if f not in char_flags and not f.startswith(reserved_flags.ENGINE_RAISED):
-                warnings.append(f"quest '{qid}' [complete]: clears flag '{f}' "
-                                f"but nothing ever sets it")
+            check(f"quest '{qid}' objective '{o.id}'", o.done_when)
+        warnings += _clear_warnings(f"quest '{qid}' [complete]", q.complete.clear_flags, known)
     return warnings
 
 
-# What fits in one LoRa packet, roughly (DESIGN §3: design for brevity, don't
-# depend on fragmentation). The transport chunks longer texts rather than
-# crash, but every extra packet is airtime and a fresh chance to be lost —
-# a message the medium has to split is a message worth rewriting shorter.
-MESSAGE_BYTES_BUDGET = PACKET_BUDGET
+def _condition_warning(where: str, cond: str, known: _CanFire) -> str | None:
+    """Why one condition read can never fire, or None when it can."""
+    # A negated read must itself be able to fire, so `not.` is looked through.
+    _, verb, arg = conditions.split(cond)
+    if verb == "flag":
+        return _flag_warning(where, cond, arg, known)
+    if verb == "world" and arg not in known.world_flags:
+        return (f"{where}: reads '{cond}' but nothing sets that "
+                f"world flag — it can never fire (typo?)")
+    if verb == "has" and arg not in known.items:
+        return f"{where}: reads '{cond}' but no such item exists — it can never fire"
+    if verb == "faction" and arg != conditions.NO_FACTION and arg not in known.factions:
+        return (f"{where}: reads '{cond}' but no such faction is "
+                f"registered — it can never fire (typo?)")
+    if verb == "settlement" and arg not in known.settlements:
+        return (f"{where}: reads '{cond}' but no such settlement is "
+                f"declared — it can never fire (typo?)")
+    if verb == reserved_flags.MILESTONES:
+        return _milestone_warning(where, cond, arg, known)
+    return None
+
+
+def _flag_warning(where: str, cond: str, arg: str, known: _CanFire) -> str | None:
+    """A character-flag read: a reserved engine namespace must name something
+    that can raise it; any other flag must be set by some content."""
+    engine_raised = ((reserved_flags.DEFEATED, known.beatable,
+                      "no encounter places that creature"),
+                     (reserved_flags.ABANDONED, known.abandonable,
+                      "no adventure or quest has that id"),
+                     (reserved_flags.SEEN_BY, known.noticers,
+                      "no NPC or placed creature has that id"))
+    for prefix, raisers, why in engine_raised:
+        if arg.startswith(prefix):
+            if arg[len(prefix):] in raisers:
+                return None
+            return f"{where}: reads '{cond}' but {why} — it can never fire (typo?)"
+    if arg not in known.char_flags:
+        return (f"{where}: reads '{cond}' but nothing sets that "
+                f"character flag — it can never fire (typo?)")
+    return None
+
+
+def _milestone_warning(where: str, cond: str, arg: str, known: _CanFire) -> str | None:
+    """`milestones.<category>.<n>`: well-formed, not vacuous, and some content
+    grants a milestone of that category. Category matching mirrors the
+    RUNTIME's prefix semantics — a flag `milestone.a.b.c` counts for both
+    `milestones.a.N` and `milestones.a.b.N` — so a multi-segment category
+    must not false-warn."""
+    threshold = conditions.milestone_threshold(arg)
+    if threshold is None:
+        return (f"{where}: '{cond}' is malformed — the shape is "
+                f"milestones.<category>.<n> (e.g. milestones.combat.3)")
+    category, count = threshold
+    if count == 0:
+        return (f"{where}: '{cond}' is vacuously TRUE for everyone "
+                f"(a threshold of 0) — dropped digit?")
+    prefix = f"{reserved_flags.MILESTONE}{category}."
+    if not any(f.startswith(prefix) for f in known.milestones):
+        return (f"{where}: reads '{cond}' but nothing grants any "
+                f"'{prefix}*' milestone — it can never fire")
+    return None
+
+
+def _clear_warnings(where: str, cleared: list[str], known: _CanFire) -> list[str]:
+    """Clearing a flag nothing ever sets (engine-raised flags excepted)."""
+    return [f"{where}: clears flag '{f}' but nothing ever sets it"
+            for f in cleared
+            if f not in known.char_flags and not f.startswith(reserved_flags.ENGINE_RAISED)]
+
+
+def _edge_warnings(aid: str, a: Adventure, known: _CanFire) -> list[str]:
+    """Chapter edges read the INSTANCE with `flag.*`, whose only setters are
+    this same adventure's engine events (on_death / on_all_down) and whatever
+    a conversation raises on it (`set_adventure_flags`: a bribed guard, a
+    turned bandit) — plus `world.*`; any other verb can never fire there."""
+    instance_flags = {a.on_all_down} if a.on_all_down else set()
+    for ch in a.chapters.values():
+        instance_flags.update(e.on_death for e in ch.encounters if e.on_death)
+    instance_flags |= known.adventure_flags
+    warnings = []
+    for cid, ch in a.chapters.items():
+        for edge in ch.paths:
+            for c in edge.conditions:
+                _, verb, arg = conditions.split(c)
+                if verb == "flag" and arg not in instance_flags:
+                    warnings.append(
+                        f"adventure '{aid}' [chapters.{cid}]: edge reads '{c}' but "
+                        f"no encounter/on_all_down of this adventure raises it")
+                elif verb == "world" and arg not in known.world_flags:
+                    warnings.append(
+                        f"adventure '{aid}' [chapters.{cid}]: edge reads '{c}' but "
+                        f"nothing sets that world flag")
+                elif verb in conditions.VERBS and verb not in conditions.EDGE_VERBS:
+                    warnings.append(
+                        f"adventure '{aid}' [chapters.{cid}]: edge reads '{c}', but "
+                        f"edges only understand flag.* (instance) and world.* — "
+                        f"it can never fire")
+    return warnings
+
+
+# --- Length and text hygiene ------------------------------------------
+
+# What one room adds to a chapter's arrival news besides its id: the wording
+# and the frequency name that carries it («, canal aventura1»), ~20 bytes.
+ROOM_LINE_EXTRA_BYTES = 20
 
 
 def _length_warnings(campaign: Campaign, interactions, quests: dict[str, Quest],
@@ -239,14 +263,21 @@ def _length_warnings(campaign: Campaign, interactions, quests: dict[str, Quest],
     option list as ONE block that is never split. So the rules are: the
     option list MUST fit a packet (with room for a `[n/N]` number) — it can't
     be cut, and a player must see every option or none; a narrative that
-    doesn't fit is merely split (worth shortening)."""
+    doesn't fit is merely split (worth shortening).
+
+    The budget is one LoRa packet (delivery.PACKET_BUDGET): design for
+    brevity, don't depend on fragmentation. The transport chunks longer
+    texts rather than crash, but every extra packet is airtime and a fresh
+    chance to be lost — a message the medium has to split is a message
+    worth rewriting shorter."""
     def size(text: str) -> int:
         return len(text.encode("utf-8"))
 
-    options_budget = MESSAGE_BYTES_BUDGET - HEADER_RESERVE
+    options_budget = PACKET_BUDGET - HEADER_RESERVE
     intros = {f"npc '{nid}'": (n.dialogue.start, f"{n.name}: {n.description}"
                                if n.description else n.name)
               for nid, n in npcs.items()}
+    catalog = campaign.item_catalog()
     warnings = []
     for what, inter in interactions:
         for sid, st in inter.steps.items():
@@ -260,28 +291,27 @@ def _length_warnings(campaign: Campaign, interactions, quests: dict[str, Quest],
             start, intro = intros.get(what, (None, ""))
             if sid == start and intro:
                 narrative = f"{intro}\n{st.prompt}"
-            if size(narrative) > MESSAGE_BYTES_BUDGET:
+            if size(narrative) > PACKET_BUDGET:
                 warnings.append(f"{what} [steps.{sid}]: the narrative (intro+prompt) is "
                                 f"{size(narrative)} bytes, over the "
-                                f"~{MESSAGE_BYTES_BUDGET}-byte packet; it will be split "
+                                f"~{PACKET_BUDGET}-byte packet; it will be split "
                                 f"(worth shortening)")
             for o in st.options:
-                if size(o.lore) > MESSAGE_BYTES_BUDGET:
+                if size(o.lore) > PACKET_BUDGET:
                     warnings.append(f"{what} [steps.{sid}]: a lore line is "
                                     f"{size(o.lore)} bytes, over the packet budget")
     for lid, loc in campaign.locations.items():
-        if size(f"{loc.name}: {loc.description}") > MESSAGE_BYTES_BUDGET:
+        if size(f"{loc.name}: {loc.description}") > PACKET_BUDGET:
             warnings.append(f"[locations.{lid}]: name+description exceed the "
                             f"packet budget")
-    if size(campaign.welcome) > MESSAGE_BYTES_BUDGET:
+    if size(campaign.welcome) > PACKET_BUDGET:
         warnings.append("[campaign] welcome: exceeds the packet budget")
     for aid, a in adventures.items():
         for cid, ch in a.chapters.items():
-            # The arrival news: the narration plus where each room is played
-            # (a frequency name per room, ~30 bytes each).
+            # The arrival news: the narration plus where each room is played.
             banner = ch.announce or f"{ch.title}: {ch.description}"
-            where = sum(len(loc) + 20 for loc in ch.locations)
-            if ch.locations and size(banner) + where > MESSAGE_BYTES_BUDGET:
+            where = sum(len(loc) + ROOM_LINE_EXTRA_BYTES for loc in ch.locations)
+            if ch.locations and size(banner) + where > PACKET_BUDGET:
                 warnings.append(f"adventure '{aid}' [chapters.{cid}]: the arrival news "
                                 f"(announce + where each room is played) likely "
                                 f"exceeds the packet budget")
@@ -289,26 +319,27 @@ def _length_warnings(campaign: Campaign, interactions, quests: dict[str, Quest],
         first = q.objectives[0].description if q.objectives else ""
         composed = vocab.QUEST_STARTED.format(name=q.name, description=q.description,
                                               objective=first)
-        if size(composed) > MESSAGE_BYTES_BUDGET:
+        if size(composed) > PACKET_BUDGET:
             warnings.append(f"quest '{qid}': the start message (name+description+"
                             f"first objective) exceeds the packet budget")
         # The completion DM (bench run 2026-09-24: the reward spilled into a
         # packet of its own, «[5/5] +25)»). A DM's budget leaves room for [n/N].
-        catalog = campaign.shop.by_id() if campaign.shop else {}
         items = item_refs(catalog, q.complete.give_items)
-        if size(completion_text(q, items)) > MESSAGE_BYTES_BUDGET - HEADER_RESERVE:
+        if size(completion_text(q, items)) > PACKET_BUDGET - HEADER_RESERVE:
             warnings.append(f"quest '{qid}' [complete]: the completion message (lore + "
                             f"rewards) exceeds one packet — shorten the lore")
     return warnings
 
 
-def _charset_warnings(*content) -> list[str]:
-    """Player-facing text outside Latin-1.
+def _text_warnings(*content) -> list[str]:
+    """Player-facing text outside Latin-1, or using the engine's own marks.
 
     The 2026-09-24 radio playtest: the T-Deck's font has no em dash (—) —
     Latin-1 (accents, ñ, «», ·) renders, the rest may not. The lowest common
     screen sets the rule, so every string any content carries is checked
-    (ids included: they are shown too, as channel names and in `mirar`)."""
+    (ids included: they are shown too, as channel names and in `mirar`).
+    Brackets and braces are the engine's signals — `[fin]`, system codes,
+    `{quest}` — so content using them would read as the engine speaking."""
     found: dict[str, set[str]] = {}
     reserved: dict[str, set[str]] = {}
 
@@ -330,7 +361,7 @@ def _charset_warnings(*content) -> list[str]:
             for i, v in enumerate(value):
                 walk(v, f"{path}[{i}]")
 
-    for i, root in enumerate(content):
+    for root in content:
         walk(root, "")
     return ([f"text at {path.lstrip('.')} uses {''.join(sorted(chars))!r}, outside "
              f"Latin-1 — some radios (the T-Deck) can't show it"

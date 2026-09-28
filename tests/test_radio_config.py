@@ -11,7 +11,7 @@ from meshtastic.protobuf import apponly_pb2, config_pb2
 
 from host.radio import air_warnings
 from transport.radio_config import (
-    RADIO_TOML, apply_lora, join_url, load_radio_config, lora_differences,
+    RADIO_TOML, apply_lora, join_url, load_radio_config,
 )
 
 LoRa = config_pb2.Config.LoRaConfig
@@ -106,18 +106,11 @@ def test_a_join_link_refuses_gaps_in_the_slots(tmp_path):
 def test_the_host_warns_when_its_radio_is_on_another_slot(tmp_path):
     path = _write(tmp_path, 'region = "US"\nslot = 40\n')
 
-    class Iface:
-        class localNode:
-            localConfig = config_pb2.Config()
-
-    Iface.localNode.localConfig.lora.region = LoRa.RegionCode.Value("US")
-    Iface.localNode.localConfig.lora.use_preset = True
-
-    class Transport:
-        _iface = Iface
-
-    warnings = air_warnings(Transport, path)
+    lora = config_pb2.Config().lora
+    lora.region = LoRa.RegionCode.Value("US")
+    lora.use_preset = True
+    warnings = air_warnings(lora, path)
     assert len(warnings) == 1 and "channel_num" in warnings[0]
-    Iface.localNode.localConfig.lora.channel_num = 40
-    assert air_warnings(Transport, path) == []
-    assert air_warnings(object(), path) == []            # simulator: no radio, no check
+    lora.channel_num = 40
+    assert air_warnings(lora, path) == []
+    assert air_warnings(None, path) == []                # simulator: no radio, no check

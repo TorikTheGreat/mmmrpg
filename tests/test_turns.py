@@ -1,3 +1,6 @@
+"""Turn-based combat over the channel: whose turn it is, reminders and
+expiry on the clock, victory and defeat, joining and fleeing a fight."""
+
 from engine import combat
 from engine.dispatch import handle_message
 from engine.state import new_character

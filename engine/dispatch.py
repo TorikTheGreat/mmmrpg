@@ -23,11 +23,15 @@ from . import (abandon, combat, commands, creation, interaction, items, movement
 from .commands import Command
 from .message import Message
 from .reply import Reply
-from .state import Character, PendingCreation, WorldState
+from .state import STAGE_DESCRIBE, Character, PendingCreation, WorldState
 
 
 def handle_message(world: WorldState, msg: Message, now: float = 0.0) -> list[Reply]:
-    """Process one incoming message and return the replies to send."""
+    """Process one incoming message and return the replies to send.
+
+    The order is the rule: `!!` first (it stands for another message), then
+    an answer to a room's public conversation, then `repetir` (before any
+    flow claims the text), then an open flow's answer, then a command."""
     # Blocked nodes are ignored outright — no reply, no state change. Silence
     # is deliberate: an answer would hand a spammer an amplifier (every probe
     # costs us airtime) and confirm the block is working. The list itself is
@@ -35,90 +39,121 @@ def handle_message(world: WorldState, msg: Message, now: float = 0.0) -> list[Re
     # state is protected no matter which transport delivered the message.
     if msg.sender in world.blocked:
         return []
-
-    # `!!` re-runs the last command this player sent the same way (channel or
-    # DM). Replayed as if typed now, so every gate (turn, presence, medium)
-    # judges it fresh — on a channel, in whatever room the player is in NOW.
-    if (msg.text or "").strip() == commands.REPEAT_LAST:
-        if msg.sender not in world.characters or isinstance(
-                world.pending.get(msg.sender), PendingCreation):
-            # No character (a stranger — silence, like any anonymous channel
-            # command) or mid-creation (where a replay would be read as an
-            # answer): nothing here is a command to repeat.
-            return [] if msg.kind == "channel" else \
-                [Reply("dm", msg.sender, vocab.NOTHING_TO_REPEAT)]
-        last = world.last_command.get((msg.sender, msg.kind))
-        if last is None:
-            return [_reply_to_sender(msg, vocab.NOTHING_TO_REPEAT)]
-        return handle_message(world, replace(msg, text=last), now)
-
-    # `!<number>` on a channel: an answer to that room's public scene, or to
-    # one's own decision there (only the player standing in the room counts).
+    if (msg.text or "").strip() == commands.RERUN_LAST:
+        return _rerun_last(world, msg, now)
     if msg.kind == "channel":
-        bare = (msg.text or "").strip()
-        if bare.startswith(commands.DEFAULT_PREFIX) and bare[1:].strip().isdecimal():
-            char = world.characters.get(msg.sender)
-            if char is not None and char.alive and char.location == msg.channel:
-                answered = interaction.answer_in_room(
-                    world, msg.sender, char, msg.channel, bare[1:].strip(), now)
-                if answered is not None:
-                    return answered + aftermath(world)
-
-    # `repetir` resends the last DM burst verbatim — before any flow claims
-    # the text, so it works mid-dialogue and before the character exists
-    # (creation's free-text description stage excepted: there it is prose).
-    tag, cmd = commands.parse_command(msg.text, source=msg.kind)
-    if tag == "command" and cmd.verb == commands.REPEAT:
-        pending = world.pending.get(msg.sender)
-        if not (isinstance(pending, PendingCreation) and pending.stage == "describe"):
-            return _resend(world, msg)
-
-    # A DM from a player mid-flow (creation, an NPC talk, a prologue) is an
-    # answer to that flow, not a command — with one escape hatch: during a
-    # *dialogue* the only valid answers are numbers, so a recognizable command
-    # ("ir plaza", "estado") is unambiguous — it ends the conversation and runs
-    # normally, instead of trapping the player in "pick a number". Only a
-    # command that will actually run counts: a channel-only verb typed by DM
-    # ("atacar goblin") would just be refused, and destroying the player's
-    # place in the flow for a command that never executes helps no one.
-    # Creation keeps every DM (its describe stage takes free text).
+        answered = _answer_in_room(world, msg, now)
+        if answered is not None:
+            return answered
+    parsed = commands.parse_command(msg.text, source=msg.kind)
+    if _asks_for_resend(world, msg, parsed):
+        return _resend(world, msg)
     if msg.kind == "dm" and msg.sender in world.pending:
-        pending = world.pending[msg.sender]
-        if not isinstance(pending, PendingCreation):
-            if tag == "command" and cmd.verb in commands.READ_ONLY:
-                # Looking at your own sheet is not walking away: answer, then
-                # put the question back in front of the player.
-                world.last_command[(msg.sender, msg.kind)] = msg.text
-                return (_dispatch(world, msg, cmd, now)
-                        + interaction.reminder(world, msg.sender))
-            char = world.characters.get(msg.sender)
-            if (tag == "command" and cmd.verb == commands.TALK and char is not None
-                    and interaction.already_talking_to(world, msg.sender, char, cmd.arg_text)):
-                # «hablar Mira» while talking to Mira: you are already here —
-                # the open question again, not a walk-out-and-back-in
-                # (playtest 2026-09-25: it restarted her greeting).
-                return interaction.reminder(world, msg.sender)
-            if tag == "command" and cmd.route != commands.CHANNEL:
-                interaction.close(world, msg.sender)
-                return ([Reply("dm", msg.sender, vocab.DIALOGUE_LEFT)]
-                        + handle_message(world, msg, now))
-        if isinstance(pending, PendingCreation):
-            replies = creation.advance_creation(world, msg.sender, msg.text)
-        else:
-            replies = interaction.advance_dialogue(world, msg.sender, msg.text, now=now)
-        return replies + aftermath(world)
+        return _answer_flow(world, msg, parsed, now)
+    return _run_command(world, msg, parsed, now)
 
-    if tag in ("chat", "empty", "noop"):
+
+def _rerun_last(world: WorldState, msg: Message, now: float) -> list[Reply]:
+    """`!!`: the last command this player sent the same way (channel or DM),
+    replayed as if typed now, so every gate (turn, presence, medium) judges
+    it fresh — on a channel, in whatever room the player is in NOW."""
+    if msg.sender not in world.characters or isinstance(
+            world.pending.get(msg.sender), PendingCreation):
+        # No character (a stranger — silence, like any anonymous channel
+        # command) or mid-creation (where a replay would be read as an
+        # answer): nothing here is a command to repeat.
+        return [] if msg.kind == "channel" else \
+            [Reply("dm", msg.sender, vocab.NOTHING_TO_REPEAT)]
+    last = world.last_command.get((msg.sender, msg.kind))
+    if last is None:
+        return [_reply_to_sender(msg, vocab.NOTHING_TO_REPEAT)]
+    return handle_message(world, replace(msg, text=last), now)
+
+
+def _answer_in_room(world: WorldState, msg: Message, now: float) -> list[Reply] | None:
+    """`!<number>` on a channel: an answer to that room's public scene, or to
+    one's own decision there (only the player standing in the room counts).
+    None = not such an answer; the message goes on as a command."""
+    text = (msg.text or "").strip()
+    number = commands.bare_number(text)
+    if number is None or not text.startswith(commands.PREFIX):
+        return None
+    char = world.characters.get(msg.sender)
+    if char is None or not char.alive or char.location != msg.channel:
+        return None
+    answered = interaction.answer_in_room(world, msg.sender, char, msg.channel, number, now)
+    return None if answered is None else answered + aftermath(world)
+
+
+def _asks_for_resend(world: WorldState, msg: Message, parsed: commands.Parsed) -> bool:
+    """`repetir` resends the last DM burst — before any flow claims the text,
+    so it works mid-dialogue and before the character exists (creation's
+    free-text description stage excepted: there it is prose)."""
+    if parsed.tag != commands.COMMAND or parsed.payload.verb != commands.RESEND:
+        return False
+    pending = world.pending.get(msg.sender)
+    return not (isinstance(pending, PendingCreation) and pending.stage == STAGE_DESCRIBE)
+
+
+def _answer_flow(world: WorldState, msg: Message, parsed: commands.Parsed,
+                 now: float) -> list[Reply]:
+    """A DM from a player mid-flow (creation, an NPC talk, a prologue) is an
+    answer to that flow, not a command — with one escape hatch: during a
+    *dialogue* the only valid answers are numbers, so a recognizable command
+    ("ir plaza", "estado") is unambiguous (see `_command_mid_dialogue`).
+    Creation keeps every DM (its describe stage takes free text)."""
+    if isinstance(world.pending[msg.sender], PendingCreation):
+        return creation.advance_creation(world, msg.sender, msg.text) + aftermath(world)
+    if parsed.tag == commands.COMMAND:
+        handled = _command_mid_dialogue(world, msg, parsed.payload, now)
+        if handled is not None:
+            return handled
+    return interaction.advance_dialogue(world, msg.sender, msg.text, now=now) + aftermath(world)
+
+
+def _command_mid_dialogue(world: WorldState, msg: Message, cmd: Command,
+                          now: float) -> list[Reply] | None:
+    """A command typed by DM during a dialogue. A read-only look answers and
+    keeps the conversation; a command that will actually run ends it and runs
+    normally, instead of trapping the player in "pick a number". Only a
+    command that will run counts: a channel-only verb typed by DM ("atacar
+    goblin") would just be refused, and destroying the player's place in the
+    flow for a command that never executes helps no one — None: it is read
+    as an answer."""
+    node = msg.sender
+    if cmd.verb in commands.READ_ONLY:
+        # Looking at your own sheet is not walking away: answer, then put the
+        # question back in front of the player.
+        world.last_command[(node, msg.kind)] = msg.text
+        return _dispatch(world, msg, cmd, now) + interaction.repeat_question(world, node)
+    char = world.characters.get(node)
+    if (cmd.verb == commands.TALK and char is not None
+            and interaction.already_talking_to(world, node, char, cmd.arg_text)):
+        # «hablar Mira» while talking to Mira: you are already here — the open
+        # question again, not a walk-out-and-back-in (playtest 2026-09-25: it
+        # restarted her greeting).
+        return interaction.repeat_question(world, node)
+    if cmd.route != commands.CHANNEL:
+        interaction.end_conversation(world, node)
+        return [Reply("dm", node, vocab.DIALOGUE_LEFT)] + handle_message(world, msg, now)
+    return None
+
+
+def _run_command(world: WorldState, msg: Message, parsed: commands.Parsed,
+                 now: float) -> list[Reply]:
+    """What is left once no flow claimed the message: chatter is ignored, a
+    parse error is said, a command runs (and is remembered for `!!`)."""
+    tag, cmd = parsed
+    if tag in (commands.CHAT, commands.EMPTY):
         return []                              # not a command — ignore
-    if tag == "error":
-        if (msg.text or "").strip().lstrip(commands.DEFAULT_PREFIX).strip().isdecimal():
+    if tag == commands.ERROR:
+        if commands.bare_number(msg.text) is not None:
             # A bare number answers a question — but none is open for them.
             # Said privately: nothing for the room to hear.
             return [Reply("dm", msg.sender, vocab.NO_OPEN_QUESTION)]
         return [_reply_to_sender(msg, cmd)]
     world.last_command[(msg.sender, msg.kind)] = msg.text
-    replies = _dispatch(world, msg, cmd, now)
-    return replies + aftermath(world)
+    return _dispatch(world, msg, cmd, now) + aftermath(world)
 
 
 def _resend(world: WorldState, msg: Message) -> list[Reply]:
@@ -205,7 +240,8 @@ def _dispatch(world: WorldState, msg: Message, cmd: Command, now: float) -> list
     return handler(world, node, char, cmd, now)
 
 
-def _handle_create(world: WorldState, msg: Message, cmd: Command, char) -> list[Reply]:
+def _handle_create(world: WorldState, msg: Message, cmd: Command,
+                   char: Character | None) -> list[Reply]:
     """`crear`: get a character, or replace a dead one. A live character can't
     re-create; `!crear` on a channel is guided to DM; a terminal chapter has no
     room to be born into."""
@@ -233,7 +269,8 @@ def _wrong_medium(msg: Message, cmd: Command) -> list[Reply]:
     return [Reply("dm", msg.sender, vocab.USE_BY_DM.format(verb=cmd.keyword))]
 
 
-def _handle_help(world: WorldState, msg: Message, cmd: Command, char) -> list[Reply]:
+def _handle_help(world: WorldState, msg: Message, cmd: Command,
+                 char: Character | None) -> list[Reply]:
     """`ayuda` -> compact command list; `ayuda <comando>` -> that command's detail.
     `ayuda ir` additionally lists where you can currently go — a player must
     always be able to discover their options."""
@@ -267,8 +304,8 @@ def _handle_inventory(world: WorldState, node: str, char: Character, cmd: Comman
                       now: float) -> list[Reply]:
     if not char.inventory:
         return [Reply("dm", node, vocab.INVENTORY_EMPTY)]
-    names = ", ".join(render.inventory_names(world, char))
-    return [Reply("dm", node, vocab.INVENTORY.format(items=names))]
+    carried = ", ".join(render.inventory_names(world, char))
+    return [Reply("dm", node, vocab.INVENTORY.format(items=carried))]
 
 
 def _handle_talk(world: WorldState, node: str, char: Character, cmd: Command,
@@ -280,41 +317,18 @@ def _handle_talk(world: WorldState, node: str, char: Character, cmd: Command,
 def _handle_quests(world: WorldState, node: str, char: Character, cmd: Command,
                    now: float) -> list[Reply]:
     done = bool(cmd.args) and names.normalize(cmd.args[0]).startswith(
-        names.normalize(vocab.DONE_KEYWORD)[:6])
-    return [Reply("dm", node, quests.status_lines(world, char, done=done))]
+        names.normalize(vocab.DONE_KEYWORD_PREFIX))
+    return [Reply("dm", node, quests.quest_log(world, char, done=done))]
 
 
 def _handle_channels(world: WorldState, node: str, char: Character, cmd: Command,
                      now: float) -> list[Reply]:
-    return [Reply("dm", node, secret_channels.held_lines(world, node))]
+    return [Reply("dm", node, secret_channels.held_channels_text(world, node))]
 
 
 def _handle_buy(world: WorldState, node: str, char: Character, cmd: Command,
                 now: float) -> list[Reply]:
-    shop = world.campaign.shop
-    if shop is None or char.location != shop.location:
-        return [Reply("dm", node, vocab.BUY_NO_SHOP_HERE)]
-    item_id = names.find(cmd.arg_text, [(it.id, it.name) for it in shop.items])
-    item = shop.by_id().get(item_id) if item_id else None
-    if item is None:
-        return [Reply("dm", node, vocab.BUY_NO_ITEM.format(item=cmd.arg_text))]
-    if item.stock is not None and world.shop_stock.get(item.id, 0) <= 0:
-        return [Reply("dm", node, vocab.BUY_NO_STOCK.format(item=item.name))]
-    if char.gold < item.price:
-        return [Reply("dm", node, vocab.BUY_NO_GOLD.format(
-            item=item.name, price=item.price, gold=char.gold))]
-
-    char.gold -= item.price
-    char.inventory.append(item.id)
-    if item.stock is not None:
-        world.shop_stock[item.id] -= 1
-    bought = vocab.BUY_OK.format(item=item.name, price=item.price, gold=char.gold)
-    if item.slot:           # equipment does nothing until worn: say how
-        # The id, as the shop lists it «(espada_corta)»: one word to type
-        # (playtest 2026-09-25 — the name works too, but the hint should show
-        # the same form the player just used to buy).
-        bought += " " + vocab.BUY_EQUIP_HINT.format(id=item.id)
-    return [Reply("dm", node, bought)]
+    return items.buy(world, node, char, cmd.arg_text)
 
 
 def _handle_abandon(world: WorldState, node: str, char: Character, cmd: Command,

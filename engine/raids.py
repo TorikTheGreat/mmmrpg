@@ -1,9 +1,9 @@
 """World encounters: bands that periodically pass through the open world.
 
-The PBM seed of the faction design (14.2): "raiders come by, and your faction
-changes the odds of being robbed". Every roughly `every` seconds (seeded
-jitter, so no two deployments tick in lockstep) a raid crosses ONE of its
-rooms; each character standing there rolls against the raid's robbery chance
+The seed of the faction design, borrowed from play-by-mail games: "raiders
+come by, and your faction changes the odds of being robbed". Every roughly
+`every` seconds (seeded jitter, so no two deployments tick in lockstep) a
+raid crosses ONE of its rooms; each character standing there rolls against the raid's robbery chance
 — shifted by their faction's stance — and loses seeded dice of gold if it
 lands. The pass is public (the room's channel sees the band and who got hit);
 the exact toll is personal (a DM).
@@ -14,7 +14,8 @@ persisted is `raid_counter`, the position in the seeded stream: a draw is
 never repeated after a restart (rearm itself consumes draws, so a restarted
 session shifts the stream — what stays guaranteed is that it never rewinds).
 A pass through an empty room is skipped outright: nothing observable happens,
-and airtime is budget (§3) — the world does not narrate to nobody.
+and airtime is the scarcest thing the mesh has — the world does not narrate
+to nobody.
 
 Raids belong to the WORLD: a character inside an adventure is beyond their
 reach, even when the adventure names a room with the same id as one on the
@@ -24,11 +25,10 @@ its adventure).
 
 from __future__ import annotations
 
-
 from . import vocab
 from .model import Raid
 from .reply import Reply
-from .state import WorldState, roll_effect
+from .state import Character, WorldState, roll_effect
 
 
 def rearm(world: WorldState, now: float) -> None:
@@ -71,7 +71,7 @@ def force(world: WorldState, raid_id: str, now: float) -> list[Reply]:
 
 def _pass_through(world: WorldState, raid: Raid) -> list[Reply]:
     """One pass: pick the room, rob the present, tell the room and the robbed."""
-    def robbable(loc: str) -> list[tuple[str, object]]:
+    def robbable(loc: str) -> list[tuple[str, Character]]:
         # World-side and breathing: adventure members are elsewhere even when
         # their room shares an id, and corpses draw no narration.
         return [(n, c) for n, c in world.characters.items()
@@ -85,9 +85,7 @@ def _pass_through(world: WorldState, raid: Raid) -> list[Reply]:
 
     replies = [Reply("channel", room, raid.description)]
     for node, char in candidates[room]:
-        stance = next((r for r in raid.stances
-                       if all(world.condition_met(char, c) for c in r.when)),
-                      None) or (raid.factions.get(char.faction) if char.faction else None)
+        stance = world.stance_toward(char, raid.stances, raid.factions)
         chance = raid.chance + (stance.chance_mod if stance else 0)
         if world.raid_rng().randint(1, 100) > chance:
             continue
@@ -98,6 +96,3 @@ def _pass_through(world: WorldState, raid: Raid) -> list[Reply]:
         replies.append(Reply("channel", room, vocab.RAID_ROBBED_PUBLIC.format(name=char.name)))
         replies.append(Reply("dm", node, vocab.RAID_ROBBED.format(gold=taken)))
     return replies
-
-
-

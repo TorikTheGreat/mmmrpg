@@ -2,7 +2,9 @@
 
 `SimTransport` implements the transport contract in memory: outgoing messages
 pile up in `outbox`, incoming ones are injected and drained with `receive()`.
-It is the test suite's radio, and the one behind every `--sim` front-end.
+It is the test suite's radio, and the one behind every `--sim` front-end
+(the terminal REPL `python -m host.play`, the cockpit, the player client and
+the RF scenarios).
 
 `parse_line` reads the typed-line syntax the terminal front-ends share:
 
@@ -27,8 +29,7 @@ DM_TARGET = "dm"  # reserved second token of a typed line: "send to the engine"
 
 class SimTransport(Transport):
     """In-memory Transport: outgoing messages accumulate in `outbox`,
-    incoming ones are injected with `inject()` and drained by `receive()`.
-    Used both by the REPL and by tests."""
+    incoming ones are injected with `inject()` and drained by `receive()`."""
 
     def __init__(self, dm_node: str = "DM") -> None:
         self.dm_node = dm_node
@@ -41,9 +42,6 @@ class SimTransport(Transport):
         simulated rooms need no physical slots), so the host's remap path
         runs unchanged over the simulator."""
         self.location_channels = dict(location_channels)
-
-    def close(self) -> None:
-        pass
 
     # --- contract ------------------------------------------------------
     def broadcast(self, location: str, text: str) -> None:

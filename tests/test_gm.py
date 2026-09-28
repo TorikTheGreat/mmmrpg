@@ -10,12 +10,8 @@ import pytest
 
 from engine import gm
 from engine.dispatch import handle_message
-from helpers import enter_adventure, new_world, with_char
+from helpers import dm, enter_adventure, new_world, with_char
 from engine.message import Message
-
-
-def _dm(w, node, text, now=0.0):
-    return handle_message(w, Message(node, "dm", None, "DM", text), now)
 
 
 # --- voice --------------------------------------------------------------
@@ -41,8 +37,8 @@ def test_whisper_requires_a_real_player():
 def test_a_gm_granted_flag_completes_a_quest_like_an_earned_one():
     w = new_world()
     char = with_char(w, "J1", location="plaza")
-    _dm(w, "J1", "hablar pregonera")
-    _dm(w, "J1", "1")                          # tutorial quest granted
+    dm(w, "J1", "hablar pregonera")
+    dm(w, "J1", "1")                          # tutorial quest granted
     gm.set_flag(w, "J1", "tutorial_completo")  # skip ahead by fiat...
     char.inventory.append("pocion")
     replies = gm.set_flag(w, "J1", "tutorial_iniciado")   # settle the sweep
@@ -90,8 +86,8 @@ def test_teleport_is_a_real_relocation_not_a_location_write():
     """Stealth dropped, dialogue cancelled, destination's context shown."""
     w = new_world()
     char = with_char(w, "J1", location="plaza", stealth=200)
-    _dm(w, "J1", "colarse taberna")
-    _dm(w, "J1", "hablar tabernero")
+    dm(w, "J1", "colarse taberna")
+    dm(w, "J1", "hablar tabernero")
     replies = gm.teleport(w, "J1", "tienda")
     assert char.location == "tienda"
     assert not char.sneaking                   # relocations clear stealth
@@ -151,8 +147,8 @@ def test_a_granted_item_settles_the_aftermath():
     quest, so the sweep must run (it didn't)."""
     w = new_world()
     char = with_char(w, "J1", location="plaza")
-    _dm(w, "J1", "hablar pregonera")
-    _dm(w, "J1", "1")                              # tutorial quest granted
+    dm(w, "J1", "hablar pregonera")
+    dm(w, "J1", "1")                              # tutorial quest granted
     assert char.quests["primeros_pasos"].objective == 1
     gm.give_item(w, "J1", "pocion")                # the objective reads has.pocion
     assert char.quests["primeros_pasos"].objective == 2
@@ -180,3 +176,26 @@ def test_expire_turn_skips_the_stalled_player():
     assert any("pierde el turno" in r.text for r in replies)
     with pytest.raises(gm.GmError, match="no fight"):
         gm.expire_turn(w, "plaza", now=1.0)
+
+
+# --- errors ------------------------------------------------------------------
+
+def test_gm_errors_need_a_message():
+    from engine.gm import GmError
+    with pytest.raises(TypeError):
+        GmError("")
+
+
+def test_gm_refuses_unknown_references_but_never_hides_engine_bugs(monkeypatch):
+    from engine import raids
+    w = new_world()
+    with pytest.raises(gm.GmError, match="no raid"):
+        gm.force_raid(w, "nadie", 0.0)
+    with pytest.raises(gm.GmError, match="no fight"):
+        gm.expire_turn(w, "plaza", 0.0)
+    if w.campaign.raids:
+        def broken(*a, **k):
+            raise ValueError("Reply needs a target")
+        monkeypatch.setattr(raids, "force", broken)
+        with pytest.raises(ValueError, match="target"):
+            gm.force_raid(w, w.campaign.raids[0].id, 0.0)

@@ -5,6 +5,7 @@ The serial writer and the radio are faked; what is checked is the host's
 side: only stale slots are written, undelivered messages survive the swap,
 failures back off instead of storming the serial port, and a radio that
 doesn't come back is handed to the reconnection instead of killing the game.
+Also transport.provision's own retry loop.
 """
 
 import pytest
@@ -136,3 +137,15 @@ def test_a_generic_adventure_needs_no_retuning(monkeypatch):
     calls, _ = _fake(monkeypatch)
     provision_live_channels(w, _Radio(), "/dev/x", ProvisionState())
     assert calls["provision"] == []
+
+
+def test_provision_does_not_wait_after_its_last_attempt(monkeypatch):
+    import transport.provision as prov
+    sleeps = []
+    monkeypatch.setattr(prov.time, "sleep", sleeps.append)
+    def boom(*a, **k):
+        raise OSError("gone")
+    monkeypatch.setattr(prov, "_write_missing", boom)
+    assert prov.provision("/dev/x", [(1, "a", b"k")], set(), log=lambda *_: None,
+                          attempts=3) is False
+    assert sleeps == [prov.REBOOT_WAIT] * 2

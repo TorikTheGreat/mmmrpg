@@ -19,13 +19,13 @@ events land — one broadcast reaches every member wherever they stand.
 
 from __future__ import annotations
 
-from . import secret_channels
-from . import vocab
+from . import secret_channels, vocab
 from .reply import Reply
 from .state import Character, WorldState
 
 
-def found(world: WorldState, node: str, char: Character, settlement_id: str) -> list[Reply]:
+def found(world: WorldState, founder_node: str, founder: Character,
+          settlement_id: str) -> list[Reply]:
     """Activate a settlement template — idempotent: founding what stands is
     silence, so repeatable content can carry the effect safely.
 
@@ -36,8 +36,8 @@ def found(world: WorldState, node: str, char: Character, settlement_id: str) -> 
     declared = world.campaign.settlements.get(settlement_id)
     if declared is None or settlement_id in world.founded:
         return []
-    if not all(world.condition_met(char, cond) for cond in declared.found_when):
-        return [Reply("dm", node, vocab.SETTLEMENT_NOT_YET.format(name=declared.name))]
+    if not all(world.condition_met(founder, cond) for cond in declared.found_when):
+        return [Reply("dm", founder_node, vocab.SETTLEMENT_NOT_YET.format(name=declared.name))]
     world.founded.append(settlement_id)     # the room exists from this moment on
 
     replies: list[Reply] = []
@@ -53,12 +53,12 @@ def found(world: WorldState, node: str, char: Character, settlement_id: str) -> 
     return replies
 
 
-def keys_for_faction(world: WorldState, node: str, char: Character) -> list[Reply]:
+def keys_for_faction(world: WorldState, member_node: str, member: Character) -> list[Reply]:
     """The keys a character is owed on joining a faction: every settlement
     their new faction has founded. Called by the join_faction effect."""
     replies: list[Reply] = []
     for sid in world.founded:
         declared = world.campaign.settlements.get(sid)
-        if declared is not None and declared.faction == char.faction:
-            replies += secret_channels.grant(world, node, char, sid)
+        if declared is not None and declared.faction == member.faction:
+            replies += secret_channels.grant(world, member_node, member, sid)
     return replies

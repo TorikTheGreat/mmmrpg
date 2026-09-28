@@ -158,6 +158,16 @@ aventura a la vez, que el diseño descarta.
   adventures, people, quests, validate, hygiene); `scripts/rf_bench.py` con
   modo `--sim` (los cuatro escenarios pasan sin radios, y hay prueba);
   `tools/dialogue_graph.py` usa los loaders públicos y muestra los parlamentos.
+- **Fase 5 (hecha, 2026-09-27), en cuatro tandas:** mecánicas del motor
+  (funciones largas partidas, constantes con nombre, tirada enfrentada y
+  posturas únicas, compra en `items.py`, textos a `vocab_es`); núcleo de datos
+  (`store.py` -> `saves.py`, `restore(data, content)`, modelo reordenado,
+  loader con funciones cortas y un solo chequeo de nombres de radio, valores
+  por defecto en un lugar); host/transporte/ui/scripts (bucle del host por
+  responsabilidades, contrato `Transport` declarado, nombres `*_SLOTS`,
+  `ui/widgets.py`); pruebas por tema (801 antes y después), helpers comunes,
+  `tools/content_explorer.py`, índice de módulos en `contributing.md`, guía
+  del jugador en tú. Documentación: 30.9% -> 33.8% (referencia 40%, no meta).
 
 ## C. Limpieza (preserva comportamiento)
 

@@ -1,4 +1,6 @@
-"""The braided progression (Marco's design): milestones as a flag convention.
+"""Character progression (Marco's braided design): milestones as a flag
+convention — `milestone.*` flags and the `milestones.*` counting verb.
+(Not to be confused with the project's milestones, the «hitos».)
 
 A milestone IS a flag `milestone.<categoría>.<id>` — granting works through the
 existing vocabulary, sets make it grind-proof (can't earn one twice), and
@@ -174,8 +176,7 @@ def test_reading_an_empty_milestone_category_is_warned():
     c = load_content(CAMPAIGN)
     c.npcs["pregonera"].dialogue.steps["saludo"].options[0].conditions = \
         ["milestones.alquimia.2"]                          # nothing grants alquimia
-    warnings = content_warnings(c.campaign, c.adventures, c.npcs, c.origins,
-                                c.quests, c.factions)
+    warnings = content_warnings(c)
     assert any("alquimia" in w for w in warnings)
 
 
@@ -185,8 +186,7 @@ def test_reading_an_engine_raised_flag_is_not_a_typo():
     c = load_content(CAMPAIGN)
     c.npcs["pregonera"].dialogue.steps["saludo"].options[0].conditions = \
         ["flag.defeated.goblin"]
-    warnings = content_warnings(c.campaign, c.adventures, c.npcs, c.origins,
-                                c.quests, c.factions)
+    warnings = content_warnings(c)
     assert not any("vencio" in w for w in warnings)
 
 
@@ -197,8 +197,7 @@ def test_a_typoed_creature_behind_the_namespace_is_still_caught():
     c = load_content(CAMPAIGN)
     c.npcs["pregonera"].dialogue.steps["saludo"].options[0].conditions = \
         ["flag.defeated.gobblin"]
-    warnings = content_warnings(c.campaign, c.adventures, c.npcs, c.origins,
-                                c.quests, c.factions)
+    warnings = content_warnings(c)
     assert any("gobblin" in w for w in warnings)
 
 
@@ -206,8 +205,7 @@ def test_a_zero_threshold_is_warned_as_vacuous():
     c = load_content(CAMPAIGN)
     c.npcs["pregonera"].dialogue.steps["saludo"].options[0].conditions = \
         ["milestones.combate.0"]
-    warnings = content_warnings(c.campaign, c.adventures, c.npcs, c.origins,
-                                c.quests, c.factions)
+    warnings = content_warnings(c)
     assert any("vacuously" in w or "0" in w for w in warnings)
 
 
@@ -217,8 +215,7 @@ def test_clearing_an_engine_raised_flag_is_not_a_typo():
     c = load_content(CAMPAIGN)
     c.npcs["pregonera"].dialogue.steps["saludo"].options[0].clear_flags = \
         ["seen_by.tabernero"]
-    warnings = content_warnings(c.campaign, c.adventures, c.npcs, c.origins,
-                                c.quests, c.factions)
+    warnings = content_warnings(c)
     assert not any("visto_por" in w for w in warnings)
 
 
@@ -230,6 +227,5 @@ def test_an_edge_gated_on_hitos_is_warned():
     crypt = c.adventures["cripta_del_goblin"]
     crypt.chapters["descenso"].paths.append(
         Edge(to="victoria", conditions=["milestones.combate.3"]))
-    warnings = content_warnings(c.campaign, c.adventures, c.npcs, c.origins,
-                                c.quests, c.factions)
+    warnings = content_warnings(c)
     assert any("milestones.combate.3" in w for w in warnings)

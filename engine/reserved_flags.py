@@ -3,7 +3,9 @@
 Content reads these in conditions (`flag.defeated.goblin`) and, for
 `trapped.*` and `milestone.*`, raises them itself. They are infrastructure,
 so they are English whatever language a campaign is written in (Marco,
-2026-09-27); the flags a designer invents are the designer's.
+2026-09-27); the flags a designer invents are the designer's. The engine
+modules that raise them, the condition evaluator, the loader's hygiene and
+the save migration all read the names from here.
 """
 
 DEFEATED = "defeated."        # defeated.<creature>: every combatant, when it dies
@@ -11,8 +13,9 @@ SEEN_BY = "seen_by."          # seen_by.<npc or creature>: it noticed you sneaki
 ABANDONED = "abandoned."      # abandoned.<adventure or quest>: you walked out
 TRAPPED = "trapped."          # trapped.<anything>: content's shackle — no movement
 MILESTONE = "milestone."      # milestone.<category>.<id>: content grants these
-DEBTOR = "debtor"             # lost more gold than they had where it couldn't be
-                              # refused; how the debt is paid is the campaign's
+# Lost more gold than they had where it couldn't be refused; how the debt
+# is paid is the campaign's.
+DEBTOR = "debtor"
 
 MILESTONES = "milestones"     # the counting condition: milestones.<category>.<n>
 

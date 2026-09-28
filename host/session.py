@@ -1,5 +1,6 @@
 """`HostSession`: one live DM-node session, as a loop step every front-end
-embeds (the command line in `__main__`, the Textual cockpit).
+embeds (the command line in `__main__`, the Textual cockpit, the player
+client's simulated hub, the RF scenarios).
 
 Sending across a remap is subtle: one command (a killing blow that ends an
 adventure) can produce replies for the room being left *and* for where its
@@ -12,18 +13,18 @@ import time
 from pathlib import Path
 
 from engine import combat, delivery, dispatch, raids
-from engine.loader import load_content
+from engine.loader import Content, load_content
 from engine.state import WorldState
-from engine.store import JsonStore, restore, snapshot
-from transport.channels import DM_CHANNEL, SEND_GAP
+from engine.saves import JsonSaveFile, restore, snapshot
+from transport.base import Transport
 from transport.meshtastic_transport import MeshtasticTransport
 
 from .channel_plan import channel_map, refresh_labels
 from .live_provisioning import ProvisionState, provision_live_channels
-from .radio import Backoff, air_warnings, open_radio, warn_stderr
+from .radio import Backoff, air_warnings, dm_transport, open_radio, warn_stderr
 from .settings import (
-    ANNOUNCE_EVERY, ANNOUNCE_MIN_GAP, BLOCKLIST_PATH, DEBUG, RECONNECT_FIRST_WAIT,
-    RECONNECT_MAX_WAIT, REPLY_DELAY, SAVES_DIR,
+    ANNOUNCE_EVERY, ANNOUNCE_MIN_GAP, BLOCKLIST_PATH, RECONNECT_FIRST_WAIT, RECONNECT_MAX_WAIT,
+    REPLY_DELAY, SAVES_DIR,
 )
 
 
@@ -88,26 +89,26 @@ def _mtime(path: Path) -> float | None:
 
 
 class HostSession:
-    """One live DM-node session: world + store + transport + channel map,
+    """One live DM-node session: world + save file + transport + channel map,
     with the loop body as a callable step.
 
-    Extracted from `main()` so a front-end (the Textual cockpit) can embed
-    the SAME loop instead of reimplementing it: `pump_once(now)` is one
-    iteration — messages, ticks, provisioning — and `gm_apply(replies)` runs
-    a GM mutation through the same save-then-send discipline every other
-    mutation follows. `port=None` means simulated: no radio, no settlement
-    provisioning, everything else identical."""
+    Every front-end embeds the SAME loop instead of reimplementing it:
+    `pump_once(now)` is one iteration — link, messages, ticks, provisioning —
+    and `gm_apply(replies)` runs a GM mutation through the same
+    save-then-send discipline every other mutation follows. `port=None`
+    means simulated: no radio, no settlement provisioning, everything else
+    identical."""
 
-    def __init__(self, world: WorldState, store: JsonStore, transport, *,
-                 port: str | None = None, telemetry=None,
+    def __init__(self, world: WorldState, save_file: JsonSaveFile, transport: Transport, *,
+                 content: Content | None = None, port: str | None = None, telemetry=None,
                  on_rx=None, on_tx=None, on_note=None) -> None:
-        self.world, self.store, self.transport = world, store, transport
+        self.world, self.save_file, self.transport = world, save_file, transport
+        self.content = content      # the loaded bundle, for its hygiene warnings
         self.port, self.telemetry = port, telemetry
         self.on_rx = on_rx          # hooks: the cockpit's live log (or DEBUG prints)
         self.on_tx = on_tx
         self.on_note = on_note      # session events: remaps, blocklist reloads
-        self.channels = channel_map(world)
-        refresh_labels(world, self.channels)
+        self._remap()
         self.provisioned = ProvisionState()
         # Reconnection: how to reopen the radio, and when to try next.
         self.opener = ((lambda: open_radio(port, world, telemetry, warn=self._note))
@@ -120,7 +121,7 @@ class HostSession:
         world.blocked = load_blocklist(BLOCKLIST_PATH, set(), self._note)
 
     @classmethod
-    def boot(cls, campaign_path, *, port: str | None = None, transport=None,
+    def boot(cls, campaign_path, *, port: str | None = None, transport: Transport | None = None,
              telemetry=None, world_seed: int = 0, save_path=None,
              **hooks) -> "HostSession":
         """Load content, restore (or create) the world, open the transport.
@@ -129,25 +130,19 @@ class HostSession:
         decides how to show them. Pass `transport` explicitly for the
         simulator; with a `port`, the real radio is opened."""
         bundle = load_content(campaign_path)
-        store = JsonStore(save_path or SAVES_DIR / f"{bundle.campaign.id}.json")
-        saved = store.load()
+        save_file = JsonSaveFile(save_path or SAVES_DIR / f"{bundle.campaign.id}.json")
+        saved = save_file.load()
         if saved is not None:
-            world = restore(saved, bundle.campaign, bundle.origins,
-                            **bundle.world_kwargs())
+            world = restore(saved, bundle)
         else:
             world = WorldState.new(bundle.campaign, bundle.origins,
                                    **bundle.world_kwargs(), world_seed=world_seed)
         if transport is None:
             if port is None:
                 raise ValueError("boot needs a port (radio) or a transport (sim)")
-            channels = channel_map(world)
-            refresh_labels(world, channels)
-            transport = MeshtasticTransport(port, channels, dm_channel=DM_CHANNEL,
-                                            send_gap=SEND_GAP, debug=DEBUG,
-                                            telemetry=telemetry)
-        session = cls(world, store, transport, port=port, telemetry=telemetry, **hooks)
-        session.content = bundle
-        return session
+            transport = dm_transport(port, world, telemetry)
+        return cls(world, save_file, transport, content=bundle, port=port,
+                   telemetry=telemetry, **hooks)
 
     def _note(self, text: str) -> None:
         """A session event or warning for the operator: the front-end's log
@@ -161,11 +156,15 @@ class HostSession:
         """What the operator must see before play starts: content hygiene,
         what a restore had to drop, and a DM radio tuned differently from
         `radio.toml`. Every front-end shows the same list."""
-        content = getattr(self, "content", None)     # set by boot()
-        return ((content.warnings() if content else []) + list(self.world.restore_notes)
-                + air_warnings(self.transport))
+        lora = (self.transport.lora_config()
+                if isinstance(self.transport, MeshtasticTransport) else None)
+        return ((self.content.warnings() if self.content else [])
+                + list(self.world.restore_notes) + air_warnings(lora))
 
     def send(self, replies) -> None:
+        """Transmit `replies` (see `transition_aware_send`). When they moved
+        rooms onto other slots, the engine's channel labels follow and the
+        operator (and telemetry) hear about the new map."""
         prev = self.channels
         self.channels = transition_aware_send(self.transport, replies, self.world,
                                               self.channels, on_send=self.on_tx,
@@ -179,13 +178,36 @@ class HostSession:
     def gm_apply(self, replies) -> None:
         """A GM mutation: save FIRST (even reply-less ops changed the world),
         then transmit — disk stays ahead of the radio, as always."""
-        self.store.save(snapshot(self.world))
+        self.save_file.save(snapshot(self.world))
         self.send(replies)
 
     def rearm(self, now: float) -> None:
         """Restart interrupted turns and schedule raids (once, after boot)."""
         self.send(combat.rearm(self.world, now))
         raids.rearm(self.world, now)
+
+    def pump_once(self, now: float) -> None:
+        """One host-loop iteration: link, announcement, blocklist hot-reload,
+        messages, ticks, live provisioning."""
+        if not self._ensure_link(now):
+            return                              # nothing to do until the radio is back
+        self._maybe_announce(now)
+        self._reload_blocklist()
+        self._handle_inbox(now)
+        self._run_ticks(now)
+        self._sync_live_channels()
+
+    def close(self) -> None:
+        self.save_file.save(snapshot(self.world))
+        if self.telemetry:
+            self.telemetry.log("session_end")
+            self.telemetry.close()
+        self.transport.close()
+
+    # --- the steps of one pump -----------------------------------------
+    def _ensure_link(self, now: float) -> bool:
+        """True when the transport is usable (reconnecting a lost one first)."""
+        return not self.transport.lost or self._reconnect(now)
 
     def _reconnect(self, now: float) -> bool:
         """Reopen a radio the library reported lost. True once linked again.
@@ -211,42 +233,41 @@ class HostSession:
         for msg in self._salvaged:
             fresh.inject(msg)
         self._salvaged = []
-        self.transport = fresh
-        self.channels = channel_map(self.world)
-        refresh_labels(self.world, self.channels)
+        self._adopt_transport(fresh)
         self._reopen.reset()
-        self._announce_at = 0.0                   # tell the mesh again who we are
         self._note("radio reconnected")
         if self.telemetry:
             self.telemetry.log("reconnected", detail=f"port={self.port}")
         return True
 
-    def pump_once(self, now: float) -> None:
-        """One host-loop iteration: hot-reload, messages, ticks, provisioning."""
-        if getattr(self.transport, "lost", False) and not self._reconnect(now):
-            return                              # nothing to do until the radio is back
-        announce = getattr(self.transport, "announce", None)
-        take = getattr(self.transport, "take_newcomer", None)
-        if take and take():
+    def _maybe_announce(self, now: float) -> None:
+        """Tell the mesh who the DM is, when due. New radios must learn the
+        DM's key before their DMs can reach it; a radio that just reconnected
+        announces again too."""
+        if self.transport.take_newcomer():
             # A radio just introduced itself: answer soon, not in half an hour.
             self._announce_at = min(self._announce_at, self._announced + ANNOUNCE_MIN_GAP)
-        if announce and now >= self._announce_at:
-            # New radios must learn the DM's key before their DMs can reach
-            # it; a radio that just reconnected announces again too.
-            try:
-                announce()
-                self._announced = now
-                self._announce_at = now + ANNOUNCE_EVERY
-            except Exception as e:                # noqa: BLE001 — never fatal
-                # ...but retried soon: this is what lets new players talk.
-                self._announce_at = now + ANNOUNCE_MIN_GAP
-                self._note(f"node announcement failed: {e}")
+        if now < self._announce_at:
+            return
+        try:
+            self.transport.announce()
+            self._announced = now
+            self._announce_at = now + ANNOUNCE_EVERY
+        except Exception as e:                    # noqa: BLE001 — never fatal
+            # ...but retried soon: this is what lets new players talk.
+            self._announce_at = now + ANNOUNCE_MIN_GAP
+            self._note(f"node announcement failed: {e}")
+
+    def _reload_blocklist(self) -> None:
+        """Hot-reload: blocking a node mid-playtest must not need a restart."""
         mtime = _mtime(BLOCKLIST_PATH)
-        if mtime != self._blocklist_mtime:     # hot-reload: blocking mid-playtest
-            self._blocklist_mtime = mtime      # must not need a restart
-            self.world.blocked = load_blocklist(BLOCKLIST_PATH, self.world.blocked,
-                                                self._note)
-            self._note(f"blocklist: {len(self.world.blocked)} nodes")
+        if mtime == self._blocklist_mtime:
+            return
+        self._blocklist_mtime = mtime
+        self.world.blocked = load_blocklist(BLOCKLIST_PATH, self.world.blocked, self._note)
+        self._note(f"blocklist: {len(self.world.blocked)} nodes")
+
+    def _handle_inbox(self, now: float) -> None:
         for msg in self.transport.receive():
             if self.on_rx:
                 self.on_rx(msg)
@@ -254,29 +275,36 @@ class HostSession:
             if replies:
                 # Save BEFORE transmitting: once a reply is on the air the
                 # players saw it happen; disk stays ahead of the radio.
-                self.store.save(snapshot(self.world))
+                self.save_file.save(snapshot(self.world))
                 if self.port is not None:
                     time.sleep(REPLY_DELAY)   # let the sender's radio free up
             self.send(replies)
+
+    def _run_ticks(self, now: float) -> None:
         timed = dispatch.tick(self.world, now)
         if timed:
-            self.store.save(snapshot(self.world))
+            self.save_file.save(snapshot(self.world))
         self.send(timed)
-        if self.port is not None:
-            # A founding (or key rotation) makes the radio stale: write the
-            # settlement slots and swap in the reopened transport.
-            new_transport = provision_live_channels(self.world, self.transport,
-                                                  self.port, self.provisioned,
-                                                  warn=self._note)
-            if new_transport is not self.transport:
-                self.transport = new_transport
-                self._announce_at = 0.0           # a rebooted radio: say who we are again
-                self.channels = channel_map(self.world)
-                refresh_labels(self.world, self.channels)
 
-    def close(self) -> None:
-        self.store.save(snapshot(self.world))
-        if self.telemetry:
-            self.telemetry.log("session_end")
-            self.telemetry.close()
-        self.transport.close()
+    def _sync_live_channels(self) -> None:
+        """A founding (or key rotation) makes the radio stale: write the
+        settlement slots and swap in the reopened transport."""
+        if self.port is None:
+            return
+        fresh = provision_live_channels(self.world, self.transport, self.port,
+                                        self.provisioned, warn=self._note)
+        if fresh is not self.transport:
+            self._adopt_transport(fresh)
+
+    # --- helpers -------------------------------------------------------
+    def _adopt_transport(self, fresh: Transport) -> None:
+        """Swap in a reopened transport: it listens on the current map, and a
+        rebooted radio must tell the mesh again who it is."""
+        self.transport = fresh
+        self._remap()
+        self._announce_at = 0.0
+
+    def _remap(self) -> None:
+        """Recompute the live room -> slot map and the engine's labels for it."""
+        self.channels = channel_map(self.world)
+        refresh_labels(self.world, self.channels)

@@ -111,6 +111,14 @@ def test_telemetry_rotates_a_csv_with_an_old_header(tmp_path):
 
 # --- payload splitting: long text must never crash the node -------------
 
+def test_the_engines_packet_budget_fits_the_radios_limit():
+    """The engine sizes its packets by its own budget (it may not import the
+    transport); this keeps that budget inside what the radio will carry."""
+    from engine.delivery import PACKET_BUDGET
+    from transport.meshtastic_transport import MAX_TEXT_BYTES
+    assert PACKET_BUDGET <= MAX_TEXT_BYTES
+
+
 def test_split_payload_passes_short_text_through():
     from transport.meshtastic_transport import split_payload
     assert split_payload("hola") == ["hola"]
@@ -153,8 +161,9 @@ class _FakeIface:
 def _announcer(user):
     from transport.meshtastic_transport import MeshtasticTransport
     t = object.__new__(MeshtasticTransport)
-    t._iface, t.node, t.dm_channel, t.telemetry = _FakeIface(user), "!00000001", 1, None
+    t._iface, t.node, t.announce_slot, t.telemetry = _FakeIface(user), "!00000001", 1, None
     t._throttle = lambda: None
+    t.log = print
     return t
 
 

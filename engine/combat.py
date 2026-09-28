@@ -26,13 +26,16 @@ from __future__ import annotations
 from math import ceil
 
 from . import names, reserved_flags, stealth, vocab
+from .commands import Command
+from .model import TARGETING_PREFER, FactionStance, StanceRule
 from .reply import Reply
-from .state import Character, CombatState, MonsterInstance, WorldState
+from .state import AdventureInstance, Character, CombatState, MonsterInstance, WorldState
 
 
 # --- public entry points ----------------------------------------------
 
-def player_attack(world: WorldState, node: str, char: Character, cmd, now: float) -> list[Reply]:
+def player_attack(world: WorldState, node: str, char: Character, cmd: Command,
+                  now: float) -> list[Reply]:
     """Resolve a player's `atacar <target>` and advance the turn.
 
     The caller guarantees `char` is alive (dead characters are gated out in the
@@ -63,24 +66,31 @@ def player_attack(world: WorldState, node: str, char: Character, cmd, now: float
         only = monster.id if was_hidden else None
         combat = _start_combat(world, loc, node, char.adventure, only_monster=only)
     elif node not in combat.order:
-        combat.order.append(node)
-        if was_hidden:
-            # The ambush edge survives joining a running fight: the opening
-            # strike resolves now, out of order; the round then goes on from
-            # whoever was already up (their pending turn is not stolen).
-            if monster.id not in combat.order:
-                combat.order.append(monster.id)
-            replies = revealed + _player_hits_monster(world, char, monster, loc, inst)
-            if not _live_monsters(world, combat):
-                replies += _end_combat(world, combat, victory=True)
-            return replies
-        return revealed + [Reply("dm", node, vocab.NOT_YOUR_TURN)]
+        return revealed + _join_by_attacking(world, combat, node, char, monster, inst,
+                                             was_hidden)
     elif combat.order[combat.current] != node:
         return revealed + [Reply("dm", node, vocab.NOT_YOUR_TURN)]
-    if monster.id not in combat.order:
-        combat.order.append(monster.id)           # a bystander creature, now in it
+    _enlist(combat, monster.id)                   # a bystander creature, now in it
     replies = revealed + _player_hits_monster(world, char, monster, loc, inst)
     replies += advance(world, combat, now)
+    return replies
+
+
+def _join_by_attacking(world: WorldState, combat: CombatState, node: str, char: Character,
+                       monster: MonsterInstance, inst: AdventureInstance | None,
+                       was_hidden: bool) -> list[Reply]:
+    """An attack from someone not yet in the running fight: they join it at
+    the back of the order. Out in the open that is all — their turn comes.
+    From hiding, the ambush edge survives: the opening strike resolves now,
+    out of order, and the round goes on from whoever was already up (their
+    pending turn is not stolen)."""
+    _enlist(combat, node)
+    if not was_hidden:
+        return [Reply("dm", node, vocab.NOT_YOUR_TURN)]
+    _enlist(combat, monster.id)
+    replies = _player_hits_monster(world, char, monster, combat.location, inst)
+    if not _live_monsters(world, combat):
+        replies += _end_combat(world, combat, victory=True)
     return replies
 
 
@@ -106,13 +116,27 @@ def join_if_fighting(world: WorldState, node: str, char: Character) -> list[Repl
     return [Reply("channel", char.location, vocab.JOINS_FIGHT.format(name=char.name))]
 
 
-def player_left(world: WorldState, combat: CombatState) -> list[Reply] | None:
+def leave_fight(world: WorldState, combat: CombatState, node: str,
+                now: float) -> list[Reply]:
+    """Take a player out of a fight they are in — by fleeing, or by the GM's
+    teleport — and settle what that leaves behind: the fight's ending, or,
+    when the leaver held the turn, the turn handed on (otherwise the fight
+    would freeze pointing at someone who is gone)."""
+    was_current = combat.order[combat.current] == node
+    remove_combatant(combat, node)
+    ended = _player_left(world, combat)
+    if ended is not None:
+        return ended
+    return advance(world, combat, now) if was_current else []
+
+
+def _player_left(world: WorldState, combat: CombatState) -> list[Reply] | None:
     """The endings a departure can force, or None if the fight goes on.
 
     A downed teammate left behind at the monsters' mercy is the defeat
     ending, exactly as if the last blow had landed; truly nobody left means
-    the fight simply stops existing. Shared by fleeing and the GM's
-    teleport, so no exit path can leave a zombie fight ticking forever."""
+    the fight simply stops existing — no exit path may leave a zombie fight
+    ticking forever."""
     if _live_players(world, combat):
         return None
     if any(cid in world.characters for cid in combat.order):
@@ -123,7 +147,7 @@ def player_left(world: WorldState, combat: CombatState) -> list[Reply] | None:
 
 def remove_combatant(combat: CombatState, cid: str) -> None:
     """Take one combatant out of the order, keeping the turn pointer on the
-    same combatant (shared by fleeing and the GM's teleport)."""
+    same combatant."""
     i = combat.order.index(cid)
     combat.order.remove(cid)
     if i <= combat.current:
@@ -167,10 +191,7 @@ def rearm(world: WorldState, now: float) -> list[Reply]:
         cid = combat.order[combat.current]
         char = world.characters.get(cid)
         if char is not None and char.alive:
-            combat.deadline = now + world.campaign.turn_limit
-            combat.reminders = 0
-            replies.append(Reply("channel", combat.location, vocab.TURN_ANNOUNCE.format(
-                name=char.name, secs=world.campaign.turn_limit)))
+            replies.append(_start_turn(world, combat, char, now))
         else:
             replies += advance(world, combat, now)
     return replies
@@ -178,10 +199,7 @@ def rearm(world: WorldState, now: float) -> list[Reply]:
 
 # --- combat lifecycle --------------------------------------------------
 
-
-
-
-def _monsters_in(inst, loc: str) -> dict[str, MonsterInstance]:
+def _monsters_in(inst: AdventureInstance | None, loc: str) -> dict[str, MonsterInstance]:
     """The creatures an instance has standing in one of its rooms, by id."""
     if inst is None:
         return {}
@@ -193,7 +211,7 @@ def _combat_monsters(world: WorldState, combat: CombatState) -> dict[str, Monste
     return _monsters_in(world.running.get(combat.adventure), combat.location)
 
 
-def _raise_death_flag(inst, monster_id: str) -> None:
+def _raise_death_flag(inst: AdventureInstance | None, monster_id: str) -> None:
     """Report the mechanical fact upwards as the flag the content named, so the
     story graph can decide what a creature's death *means* (or ignore it)."""
     if inst is None:
@@ -216,7 +234,7 @@ def _start_combat(world: WorldState, loc: str, initiator: str, adventure: str,
     does not wake the whole room."""
     inst = world.running.get(adventure)
     players = [initiator] + [n for n, c in world.characters.items()
-                             if c.location == loc and c.hp > 0 and n != initiator
+                             if c.location == loc and c.alive and n != initiator
                              and not c.sneaking]   # the unseen are not drafted
     monsters = [m.id for m in _monsters_in(inst, loc).values() if m.alive
                 and (only_monster is None or m.id == only_monster)]
@@ -252,14 +270,19 @@ def advance(world: WorldState, combat: CombatState, now: float) -> list[Reply]:
         if cid in monsters:                        # monster: resolve now, keep going
             replies += _monster_turn(world, combat, monsters[cid])
             continue
-        # a live player's turn: set the deadline and announce it
-        combat.deadline = now + world.campaign.turn_limit
-        combat.reminders = 0
-        char = world.characters[cid]
-        replies.append(Reply("channel", combat.location,
-                             vocab.TURN_ANNOUNCE.format(name=char.name, secs=world.campaign.turn_limit)))
+        replies.append(_start_turn(world, combat, world.characters[cid], now))
         return replies
     return replies
+
+
+def _start_turn(world: WorldState, combat: CombatState, char: Character,
+                now: float) -> Reply:
+    """Hand the turn to a live player: a fresh deadline, no reminders sent
+    yet, and the room told whose turn it is."""
+    combat.deadline = now + world.campaign.turn_limit
+    combat.reminders = 0
+    return Reply("channel", combat.location, vocab.TURN_ANNOUNCE.format(
+        name=char.name, secs=world.campaign.turn_limit))
 
 
 def _tick_one(world: WorldState, combat: CombatState, now: float) -> list[Reply]:
@@ -295,11 +318,11 @@ def _end_combat(world: WorldState, combat: CombatState, *, victory: bool) -> lis
 # --- attack resolution -------------------------------------------------
 
 def _player_hits_monster(world: WorldState, char: Character, monster: MonsterInstance,
-                         loc: str, inst=None) -> list[Reply]:
+                         loc: str, inst: AdventureInstance | None = None) -> list[Reply]:
     """Resolve one player blow: seeded d100 vs hit_chance, then damage, then —
     on a kill — the death flag (how the story graph learns of it) and loot.
-    Faction stances do NOT apply here: they shape how creatures treat players,
-    never the player's own aim (14.2 reads "te roben o te ataquen")."""
+    Faction stances do NOT apply here: belonging decides whether you get
+    robbed or attacked, never how well you aim."""
     if world.combat_roll(100) > char.hit_chance:
         return [Reply("channel", loc, vocab.ATTACK_MISS.format(attacker=char.name, target=monster.name))]
     damage = world.attack_of(char)             # ATQ + the equipped weapon
@@ -339,23 +362,15 @@ def _grant_first_defeat(world: WorldState, loc: str, monster_id: str,
 
 
 def _stance_of(world: WorldState, combat: CombatState, monster_id: str,
-               char: Character):
-    """The placed encounter's stance toward one character (None = no opinion).
-
-    Conditional rules first — the specific beats the general, so "avoids
-    anyone with political weight" wins over "prefers militia members" — then
-    the faction table as the fallback."""
+               char: Character) -> FactionStance | StanceRule | None:
+    """The placed encounter's stance toward one character (None = no opinion)."""
     inst = world.running.get(combat.adventure)
     if inst is None:
         return None
-    for e in inst.chapter().encounters:
-        if e.monster != monster_id:
-            continue
-        for rule in e.stances:
-            if all(world.condition_met(char, c) for c in rule.when):
-                return rule
-        return e.factions.get(char.faction) if char.faction else None
-    return None
+    encounter = next((e for e in inst.chapter().encounters if e.monster == monster_id), None)
+    if encounter is None:
+        return None
+    return world.stance_toward(char, encounter.stances, encounter.factions)
 
 
 def _pick_target(world: WorldState, combat: CombatState,
@@ -375,8 +390,8 @@ def _pick_target(world: WorldState, combat: CombatState,
         stance = _stance_of(world, combat, monster.id, char)
         if stance is None or not stance.targeting:
             return 1
-        return 0 if stance.targeting == "prefer" else 2
-    return min(live, key=rank)      # stable: order position breaks ties, as before
+        return 0 if stance.targeting == TARGETING_PREFER else 2
+    return min(live, key=rank)      # stable: order position breaks ties
 
 
 def _monster_turn(world: WorldState, combat: CombatState, monster: MonsterInstance) -> list[Reply]:
@@ -400,7 +415,7 @@ def _monster_strike(world: WorldState, monster: MonsterInstance, target: Charact
     target.hp = max(0, target.hp - monster.damage)
     replies = [Reply("channel", loc, vocab.ATTACK_HIT.format(
         attacker=monster.name, target=target.name, damage=monster.damage))]
-    if target.hp <= 0:
+    if not target.alive:
         replies.append(Reply("channel", loc, vocab.PLAYER_DOWN.format(name=target.name)))
     return replies
 
@@ -420,12 +435,8 @@ def attempt_flee(world: WorldState, node: str, char: Character,
     if stealth.noticed(world, char, max(watchers, default=0)):
         replies = [Reply("channel", combat.location, vocab.FLEE_FAIL.format(name=char.name))]
         return False, replies + advance(world, combat, now)
-    remove_combatant(combat, node)
-    replies = [Reply("channel", combat.location, vocab.FLEE_OK.format(name=char.name))]
-    ended = player_left(world, combat)
-    if ended is not None:
-        return True, replies + ended
-    return True, replies + advance(world, combat, now)
+    fled = [Reply("channel", combat.location, vocab.FLEE_OK.format(name=char.name))]
+    return True, fled + leave_fight(world, combat, node, now)
 
 
 def pounce(world: WorldState, node: str, char: Character, monster_id: str,
@@ -455,10 +466,8 @@ def pounce(world: WorldState, node: str, char: Character, monster_id: str,
         combat.current = combat.order.index(monster.id)
         replies += advance(world, combat, now)
         return replies
-    if node not in combat.order:
-        combat.order.append(node)
-    if monster.id not in combat.order:
-        combat.order.append(monster.id)
+    _enlist(combat, node)
+    _enlist(combat, monster.id)
     replies = _monster_strike(world, monster, char, loc, monster.hit_chance)
     if not _live_players(world, combat):
         replies += _end_combat(world, combat, victory=False)
@@ -467,19 +476,24 @@ def pounce(world: WorldState, node: str, char: Character, monster_id: str,
 
 # --- helpers -----------------------------------------------------------
 
+def _enlist(combat: CombatState, cid: str) -> None:
+    """Put a combatant in the fight at the back of the order, once."""
+    if cid not in combat.order:
+        combat.order.append(cid)
+
+
 def _is_dead(world: WorldState, combat: CombatState, cid: str) -> bool:
     """Whether a combatant can no longer act (dead monster, or a dead/gone player)."""
     monsters = _combat_monsters(world, combat)
     if cid in monsters:
         return not monsters[cid].alive
-    char = world.characters.get(cid)
-    return char is None or char.hp <= 0
+    return not _can_act(world, cid)
 
 
 def _can_act(world: WorldState, cid: str) -> bool:
     """A live player still in the fight (the single 'live combatant' predicate)."""
     char = world.characters.get(cid)
-    return char is not None and char.hp > 0
+    return char is not None and char.alive
 
 
 def _live_monsters(world: WorldState, combat: CombatState) -> bool:

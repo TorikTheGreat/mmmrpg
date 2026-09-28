@@ -1,20 +1,39 @@
 """The bestiary (what a creature IS) and adventures (instanced bundles: rooms,
-chapter graph, encounters, prologue, parleys, `[abandon]`)."""
+chapter graph, encounters, prologue, parleys, `[abandon]`).
+
+An adventure is a portable bundle loaded on its own, so everything here is
+checked within the one file; references out of it (a world room to return
+to, an NPC placed, a faction's stance) are checked by validate.py.
+"""
 
 from __future__ import annotations
 
 from ..errors import ContentError
-from ..model import ADVENTURE_FREQUENCIES, Adventure, Chapter, Edge, Encounter, Monster
+from ..model import (
+    ADVENTURE_FREQUENCIES, MONSTER_NOTICINGS, NOTICING_SHOUT, Adventure, Chapter, Edge,
+    Encounter, Monster,
+)
 
 from .campaign import _locations_from, _placements_from
 from .fields import (
-    _as_int, _check_channel_name, _keyed, _load_dir, _reachable, _read_toml, _require,
+    _check_channel_name, _coerce_int, _keyed, _load_dir, _reachable, _read_toml, _require,
     _require_int, _str_list,
 )
 from .interactions import (
     ABANDON_FIELDS, _grant_block_from, _interaction_from, _validate_interaction,
 )
 from .stances import _stance_rules, _stances_from
+
+
+# --- Bestiary: what exists in the setting ------------------------------
+
+def load_bestiary(directory) -> dict[str, Monster]:
+    """Load and merge every `*.toml` in a bestiary directory.
+
+    The bestiary is the setting's library of *what exists*; an adventure places
+    those creatures with `Encounter`s. Keeping them apart is what lets the same
+    stories be reskinned — swap the bestiary, keep the adventures."""
+    return _load_dir(directory, lambda f: _monsters_from(_read_toml(f), str(f)), "monster")
 
 
 def _monsters_from(raw: dict, ctx: str) -> dict[str, Monster]:
@@ -29,11 +48,11 @@ def _monsters_from(raw: dict, ctx: str) -> dict[str, Monster]:
             id=mid, name=m.get("name", mid),
             hp=_require_int(m, "hp", mctx), damage=_require_int(m, "damage", mctx),
             hit_chance=_require_int(m, "hit_chance", mctx),
-            loot_gold=_as_int(m.get("loot_gold", 0), "loot_gold", mctx),
-            perception=_as_int(m.get("perception", 0), "perception", mctx),
-            initiative=_as_int(m.get("initiative", 0), "initiative", mctx),
-            on_noticing=_noticing(m, mctx, allowed=("shout", "quiet", "attack"),
-                                  default="shout"),
+            loot_gold=_coerce_int(m.get("loot_gold", 0), "loot_gold", mctx),
+            perception=_coerce_int(m.get("perception", 0), "perception", mctx),
+            initiative=_coerce_int(m.get("initiative", 0), "initiative", mctx),
+            on_noticing=_noticing(m, mctx, allowed=MONSTER_NOTICINGS,
+                                  default=NOTICING_SHOUT),
             description=m.get("description", ""),
         )
     return out
@@ -49,19 +68,8 @@ def _noticing(raw: dict, ctx: str, *, allowed: tuple, default: str) -> str:
                            f"got {value!r}")
     return value
 
-# --- Bestiary: what exists in the setting ------------------------------
-
-
-def load_bestiary(directory) -> dict[str, Monster]:
-    """Load and merge every `*.toml` in a bestiary directory.
-
-    The bestiary is the setting's library of *what exists*; an adventure places
-    those creatures with `Encounter`s. Keeping them apart is what lets the same
-    stories be reskinned — swap the bestiary, keep the adventures."""
-    return _load_dir(directory, lambda f: _monsters_from(_read_toml(f), str(f)), "monster")
 
 # --- Adventures: the close-ended, instanced stories --------------------
-
 
 def load_adventures(directory, bestiary: dict[str, Monster] | None = None) -> dict[str, Adventure]:
     """Load every `*.toml` in an adventures directory."""
@@ -118,6 +126,26 @@ def load_adventure(path, bestiary: dict[str, Monster] | None = None) -> Adventur
                                          _require(pr, "start", pctx), pctx)
         _validate_interaction(parleys[mid], pctx, parley=True)
 
+    channels, key_phrase = _channels_from(ad, actx)
+    on_abandon = None
+    if "abandon" in raw:
+        on_abandon = _grant_block_from(raw["abandon"], f"{ctx} [abandon]", ABANDON_FIELDS)
+
+    adventure = Adventure(
+        id=aid, title=ad.get("title", aid), description=ad.get("description", ""),
+        channels=channels, key_phrase=key_phrase, entry=_str_list(ad, "entry", actx),
+        prologue=prologue, parleys=parleys,
+        on_all_down=ad.get("on_all_down", ""), on_abandon=on_abandon,
+        start_chapter=_require(ad, "start_chapter", actx), chapters=chapters,
+        locations=_locations_from(raw), monsters=_monsters_from(raw, ctx),
+    )
+    _validate_adventure(adventure, ctx, bestiary or {})
+    return adventure
+
+
+def _channels_from(ad: dict, actx: str) -> tuple[list[str], str]:
+    """An adventure's own frequencies and key, when it names them (else both
+    empty: it plays on the campaign's generic ones)."""
     if "channel_base" in ad:
         # Said loudly, not ignored: the pre-2026-09-24 spelling.
         raise ContentError(f"{actx}: `channel_base` is gone — name the adventure's own "
@@ -137,20 +165,7 @@ def load_adventure(path, bestiary: dict[str, Monster] | None = None) -> Adventur
         # Own key on the generic names: two channels called `aventura1` with
         # different keys — the radio can't tell which one it holds.
         raise ContentError(f"{actx}: an own `key_phrase` needs own `channels` names")
-    on_abandon = None
-    if "abandon" in raw:
-        on_abandon = _grant_block_from(raw["abandon"], f"{ctx} [abandon]", ABANDON_FIELDS)
-
-    adventure = Adventure(
-        id=aid, title=ad.get("title", aid), description=ad.get("description", ""),
-        channels=channels, key_phrase=key_phrase, entry=_str_list(ad, "entry", actx),
-        prologue=prologue, parleys=parleys,
-        on_all_down=ad.get("on_all_down", ""), on_abandon=on_abandon,
-        start_chapter=_require(ad, "start_chapter", actx), chapters=chapters,
-        locations=_locations_from(raw), monsters=_monsters_from(raw, ctx),
-    )
-    _validate_adventure(adventure, ctx, bestiary or {})
-    return adventure
+    return channels, key_phrase
 
 
 def _validate_adventure(a: Adventure, ctx: str, bestiary: dict[str, Monster]) -> None:

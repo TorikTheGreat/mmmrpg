@@ -9,25 +9,11 @@ the creature leaving the room (`retreats`) or striking first (`attacks`).
 import pytest
 
 from engine import interaction
-from engine.dispatch import handle_message
 from engine.errors import ContentError
-from engine.store import restore, snapshot
-from helpers import load_all, new_world, pick, with_char
-from engine.message import Message
+from engine.saves import restore, snapshot
+from helpers import ch, content_of, dm, new_world, pick, texts, with_char
 
 BODEGA = "la_bodega_del_cuervo"
-
-
-def _dm(w, node, text, now=0.0):
-    return handle_message(w, Message(node, "dm", None, "DM", text), now)
-
-
-def _ch(w, node, room, text, now=0.0):
-    return handle_message(w, Message(node, "channel", room, None, text), now)
-
-
-def _texts(replies):
-    return "\n".join(r.text for r in replies)
 
 
 def _at_the_patio(gold=30, **kw):
@@ -45,7 +31,7 @@ def _rolls(monkeypatch, value):
 
 def test_talking_to_a_creature_opens_its_parley():
     w, _ = _at_the_patio()
-    out = _dm(w, "J1", "hablar bandido")
+    out = dm(w, "J1", "hablar bandido")
     assert w.pending["J1"].kind == "parley"
     block = next(r for r in out if r.block).text
     assert "Intimidarlo (ATQ)" in block and "(SIG)" in block    # the stat is shown
@@ -53,7 +39,7 @@ def test_talking_to_a_creature_opens_its_parley():
 
 def test_a_bribe_clears_the_way_without_a_kill():
     w, char = _at_the_patio()
-    _dm(w, "J1", "hablar bandido")
+    dm(w, "J1", "hablar bandido")
     out = pick(w, "J1", "Ofrecerle 10 de oro")
     assert char.gold == 20
     assert w.running[BODEGA].current_chapter == "la_guarida"   # the story moved on
@@ -63,26 +49,26 @@ def test_a_bribe_clears_the_way_without_a_kill():
 
 def test_a_bribe_you_cannot_afford_is_refused():
     w, char = _at_the_patio(gold=3)
-    _dm(w, "J1", "hablar bandido")
+    dm(w, "J1", "hablar bandido")
     pick(w, "J1", "Ofrecerle 10 de oro")
     assert char.gold == 3 and w.running[BODEGA].current_chapter == "el_patio"
 
 
 def test_a_won_check_applies_the_option(monkeypatch):
     w, char = _at_the_patio(attack=5)
-    _dm(w, "J1", "hablar bandido")
+    dm(w, "J1", "hablar bandido")
     _rolls(monkeypatch, 1)                           # 1 <= 50 + 5 - 2
     out = pick(w, "J1", "Intimidarlo")
-    assert "(ATQ: lo logras)" in _texts(out)
+    assert "(ATQ: lo logras)" in texts(out)
     assert w.running[BODEGA].current_chapter == "la_guarida"
 
 
 def test_a_lost_check_applies_nothing_and_the_creature_strikes(monkeypatch):
     w, char = _at_the_patio(attack=5)
-    _dm(w, "J1", "hablar bandido")
+    dm(w, "J1", "hablar bandido")
     _rolls(monkeypatch, 100)                         # 100 > 53
     out = pick(w, "J1", "Intimidarlo")
-    assert "«¿Me amenazas a mí?»" in _texts(out) and "(ATQ: fallas)" in _texts(out)
+    assert "«¿Me amenazas a mí?»" in texts(out) and "(ATQ: fallas)" in texts(out)
     assert "patio" in w.combats                      # it attacked first
     assert w.running[BODEGA].current_chapter == "el_patio"
     assert "J1" not in w.pending
@@ -101,7 +87,7 @@ def test_the_check_is_your_stat_against_its_stat(monkeypatch):
 
 def test_turning_the_bandit_marks_you():
     w, char = _at_the_patio()
-    _dm(w, "J1", "hablar bandido")
+    dm(w, "J1", "hablar bandido")
     pick(w, "J1", "«El Cuervo te paga poco")
     pick(w, "J1", "15 de oro")
     assert "bandido_comprado" in char.flags and char.gold == 15
@@ -110,28 +96,28 @@ def test_turning_the_bandit_marks_you():
 def test_a_crow_just_shows_the_mark():
     w, char = _at_the_patio()
     char.faction = "cuervos"
-    _dm(w, "J1", "hablar bandido")
+    dm(w, "J1", "hablar bandido")
     pick(w, "J1", "Mostrarle la marca")
     assert w.running[BODEGA].current_chapter == "la_guarida"
 
 
 def test_no_parley_in_the_middle_of_a_fight():
     w, _ = _at_the_patio(hit_chance=0)
-    _ch(w, "J1", "patio", "!atacar bandido")
-    out = _dm(w, "J1", "hablar bandido")
-    assert "En plena pelea" in _texts(out) and "J1" not in w.pending
+    ch(w, "J1", "patio", "!atacar bandido")
+    out = dm(w, "J1", "hablar bandido")
+    assert "En plena pelea" in texts(out) and "J1" not in w.pending
 
 
 def test_a_creature_without_a_parley_has_nothing_to_say():
     w, _ = _at_the_patio()
     w.adventures[BODEGA].parleys.clear()
-    assert "no está para charlas" in _texts(_dm(w, "J1", "hablar bandido"))
+    assert "no está para charlas" in texts(dm(w, "J1", "hablar bandido"))
 
 
 def test_talking_gives_a_hidden_player_away():
     w, char = _at_the_patio()
     char.sneaking = True
-    _dm(w, "J1", "hablar bandido")
+    dm(w, "J1", "hablar bandido")
     assert not char.sneaking
 
 
@@ -139,19 +125,17 @@ def test_a_parley_can_be_public():
     w, _ = _at_the_patio()
     with_char(w, "J2", name="Bruno", location="plaza")
     w.admit("J2", BODEGA, force=True, at="patio")
-    out = _ch(w, "J1", "patio", "!hablar bandido")
+    out = ch(w, "J1", "patio", "!hablar bandido")
     assert any(r.kind == "channel" and r.block for r in out)
     assert w.pending["J1"].mode == "scene"
 
 
 def test_a_parley_survives_a_save():
     w, _ = _at_the_patio()
-    _dm(w, "J1", "hablar bandido")
-    campaign, adventures, bestiary, npcs, quests, factions = load_all()
-    w2 = restore(snapshot(w), campaign, {}, adventures, bestiary,
-                 npcs=npcs, quests=quests, factions=factions)
+    dm(w, "J1", "hablar bandido")
+    w2 = restore(snapshot(w), content_of(w))
     assert w2.pending["J1"].kind == "parley"
-    assert "Sigues hablando con Bandido del Cuervo" in _texts(_dm(w2, "J1", "estado"))
+    assert "Sigues hablando con Bandido del Cuervo" in texts(dm(w2, "J1", "estado"))
 
 
 # --- content checks ------------------------------------------------------------

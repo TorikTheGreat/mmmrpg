@@ -1,3 +1,6 @@
+"""Loading content from TOML (engine/loader/): campaign, bestiary, adventures
+and origins parse into the model, and malformed files are refused readably."""
+
 from pathlib import Path
 
 import pytest
@@ -91,7 +94,7 @@ def test_the_demo_content_has_no_orphan_flags():
     """The shipped content must stay clean — if this fails, someone typo'd a
     flag or removed its setter."""
     from engine.loader import (
-        content_warnings, load_factions, load_npcs, load_quests, validate_content,
+        Content, content_warnings, load_factions, load_npcs, load_quests, validate_content,
     )
 
     campaign = load_campaign(CONTENT / "campaign.toml")
@@ -101,14 +104,18 @@ def test_the_demo_content_has_no_orphan_flags():
     origins = load_origins(CONTENT / "origins")
     quests = load_quests(CONTENT / "quests")
     factions = load_factions(CONTENT / "factions")
-    validate_content(campaign, adventures, npcs, origins, quests, factions)
-    assert content_warnings(campaign, adventures, npcs, origins, quests, factions) == []
+    validate_content(Content(campaign, origins, adventures,
+                             npcs=npcs, quests=quests, factions=factions))
+    assert content_warnings(Content(campaign, origins, adventures,
+                                    npcs=npcs, quests=quests, factions=factions)) == []
 
 
 def test_orphan_flag_reads_are_warned_not_failed():
     """A typo'd flag is legal (aspirational conditions are a feature) but must
     be SEEN: unknown-condition-is-false makes it silent at runtime."""
-    from engine.loader import content_warnings, load_factions, load_npcs, load_quests
+    from engine.loader import (
+        Content, content_warnings, load_factions, load_npcs, load_quests,
+    )
     from engine.model import Quest, QuestObjective
 
     campaign = load_campaign(CONTENT / "campaign.toml")
@@ -120,17 +127,21 @@ def test_orphan_flag_reads_are_warned_not_failed():
 
     quests["typo"] = Quest(id="typo", name="Typo", objectives=[QuestObjective(
         id="x", description="y", done_when=["world.cripta_limpia"])])   # ...da
-    warnings = content_warnings(campaign, adventures, npcs, {}, quests, factions)
+    warnings = content_warnings(Content(campaign, adventures=adventures,
+                                        npcs=npcs, quests=quests, factions=factions))
     assert any("cripta_limpia" in w and "world flag" in w for w in warnings)
 
     # unknown verbs stay silent: that's the aspirational mechanism, not a typo
     # (settlement.* graduated to a real verb; the weather has not)
     quests["typo"].objectives[0].done_when = ["clima.lluvia"]
-    assert content_warnings(campaign, adventures, npcs, {}, quests, factions) == []
+    assert content_warnings(Content(campaign, adventures=adventures,
+                                    npcs=npcs, quests=quests, factions=factions)) == []
 
 
 def test_unraisable_edge_and_unobtainable_item_are_warned():
-    from engine.loader import content_warnings, load_factions, load_npcs, load_quests
+    from engine.loader import (
+        Content, content_warnings, load_factions, load_npcs, load_quests,
+    )
     from engine.model import Edge
 
     campaign = load_campaign(CONTENT / "campaign.toml")
@@ -143,10 +154,12 @@ def test_unraisable_edge_and_unobtainable_item_are_warned():
     crypt = adventures["cripta_del_goblin"]
     crypt.chapters["descenso"].paths.append(Edge(to="victoria",
                                                  conditions=["flag.dragon_muerto"]))
-    warnings = content_warnings(campaign, adventures, npcs, {}, quests, factions)
+    warnings = content_warnings(Content(campaign, adventures=adventures,
+                                        npcs=npcs, quests=quests, factions=factions))
     assert any("dragon_muerto" in w and "encounter" in w for w in warnings)
 
     opt = npcs["tabernero"].dialogue.steps["saludo"].options[1]
     opt.conditions = ["has.espada_legendaria"]      # no such item anywhere
-    warnings = content_warnings(campaign, adventures, npcs, {}, quests, factions)
+    warnings = content_warnings(Content(campaign, adventures=adventures,
+                                        npcs=npcs, quests=quests, factions=factions))
     assert any("espada_legendaria" in w and "item" in w for w in warnings)

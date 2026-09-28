@@ -5,8 +5,8 @@ untouched — the sneaker IS in the room and may act; stealth only decides WHO
 WAS TOLD. Each present entity (players, monsters, NPCs — Marco's call) rolls
 perception against the sneaker's stealth: house-style percentile, noticed
 when roll <= 50 + perception - stealth, unclamped so extreme builds are
-deterministic. One seeded draw per observer, no re-rolls in v1 — you stay
-hidden until you act in public or get hit.
+deterministic. One seeded draw per observer as you slip in, never re-rolled
+— you stay hidden until you act in public or get hit.
 
 Who noticed, learns by the cheapest true channel: players get a personal DM
 (the N-unicasts airtime cost the design accepts for stealth). Monsters and
@@ -28,13 +28,21 @@ you reveals you first, publicly, before any mechanics touch you.
 from __future__ import annotations
 
 from . import reserved_flags, vocab
+from .model import NOTICING_ATTACK, NOTICING_QUIET, NOTICING_SHOUT
 from .reply import Reply
-from .state import Character, WorldState
+from .state import AdventureInstance, Character, WorldState
+
+
+def opposed_check(d100: int, yours: int, theirs: int) -> bool:
+    """The house opposed roll, shared by every contest of two stats (being
+    noticed, fleeing, a parley's check): the d100 succeeds at or under
+    50 + yours - theirs. Unclamped, so an extreme build is a certainty."""
+    return d100 <= 50 + yours - theirs
 
 
 def noticed(world: WorldState, sneaker: Character, perception: int) -> bool:
     """One observer's opposed roll against the sneaker."""
-    return world.stealth_roll(100) <= 50 + perception - sneaker.stealth
+    return opposed_check(world.stealth_roll(100), perception, sneaker.stealth)
 
 
 def sneak_in(world: WorldState, node: str, char: Character) -> tuple[list[Reply], str | None]:
@@ -43,7 +51,7 @@ def sneak_in(world: WorldState, node: str, char: Character) -> tuple[list[Reply]
     after the move itself.
 
     Returns (replies, pouncer): `pouncer` is the id of a monster whose
-    reaction is "attack" — the caller (dispatch) hands it to the combat
+    reaction is "attack" — the caller (movement.sneak) hands it to the combat
     module, because combat imports this one and the pounce needs the turn
     machine."""
     char.sneaking = True
@@ -61,10 +69,10 @@ def sneak_in(world: WorldState, node: str, char: Character) -> tuple[list[Reply]
             if not noticed(world, char, monster.perception):
                 continue
             char.flags.add(reserved_flags.SEEN_BY + monster.id)
-            if monster.on_noticing == "quiet":
+            if monster.on_noticing == NOTICING_QUIET:
                 char.noticed_by.add(monster.id)   # it knows; it keeps it narrative
                 continue
-            pounce = monster.on_noticing == "attack"
+            pounce = monster.on_noticing == NOTICING_ATTACK
             return ([_discovered(world, char, inst, monster.name, pounce=pounce)],
                     monster.id if pounce else None)
 
@@ -80,7 +88,7 @@ def sneak_in(world: WorldState, node: str, char: Character) -> tuple[list[Reply]
         if not noticed(world, char, npc.perception):
             continue
         char.flags.add(reserved_flags.SEEN_BY + npc.id)
-        if npc.on_noticing == "shout":            # a guard raises the alarm
+        if npc.on_noticing == NOTICING_SHOUT:     # a guard raises the alarm
             # The public shout supersedes any queued private notices: on a
             # bandwidth-starved mesh we never spend unicasts on what the
             # whole room is about to hear anyway.
@@ -91,7 +99,8 @@ def sneak_in(world: WorldState, node: str, char: Character) -> tuple[list[Reply]
     return (replies, None)
 
 
-def _discovered(world: WorldState, char: Character, inst, watcher_name: str,
+def _discovered(world: WorldState, char: Character, inst: AdventureInstance | None,
+                watcher_name: str,
                 *, pounce: bool = False) -> Reply:
     """The public-discovery ceremony, in one place: stop hiding, everyone
     present learns (their seen_by marks), and the room hears about it."""
@@ -102,7 +111,8 @@ def _discovered(world: WorldState, char: Character, inst, watcher_name: str,
                                                        name=char.name))
 
 
-def _seen_by_everyone(world: WorldState, char: Character, inst) -> None:
+def _seen_by_everyone(world: WorldState, char: Character,
+                      inst: AdventureInstance | None) -> None:
     """A shout (or a pounce) is heard by the whole room: every present
     monster and NPC learns you were sneaking, not just the one that caught
     you — so ALL of them leave their `seen_by` mark (Marco's rule). The
@@ -128,7 +138,7 @@ def reveal(world: WorldState, node: str, char: Character) -> list[Reply]:
     return [Reply("channel", char.location, vocab.SNEAK_REVEALED.format(name=char.name))]
 
 
-def visible_to(viewer_node: str, other: Character, other_node: str) -> bool:
+def visible_to(viewer_node: str, other_node: str, other: Character) -> bool:
     """Whether the viewer knows `other` is in the room (for `mirar`)."""
     return (not other.sneaking) or viewer_node in other.noticed_by \
         or viewer_node == other_node

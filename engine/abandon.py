@@ -6,7 +6,7 @@ it depends on the narrative. So the engine does the mechanics and reports the
 fact; content decides the meaning:
 
 - it always marks the leaver `abandoned.<id>` (an engine-raised flag any NPC,
-  quest or hook can read: "you ran from the Cuervo's cellar");
+  quest or hook can read: "you ran from that job");
 - an adventure may declare an `[abandon]` block for immediate consequences
   (lore, effects, flags, world flags, a line the room hears);
 - an abandoned quest is not auto-started again by its `start_when` (the
@@ -39,6 +39,7 @@ def abandon(world: WorldState, node: str, char: Character, query: str) -> list[R
 
 def _abandon_quest(world: WorldState, node: str, char: Character,
                    quest_id: str) -> list[Reply]:
+    """Drop an active quest, marked so its `start_when` won't offer it again."""
     char.quests.pop(quest_id, None)
     char.flags.add(reserved_flags.ABANDONED + quest_id)
     return [Reply("dm", node, vocab.ABANDONED_QUEST.format(
@@ -46,6 +47,8 @@ def _abandon_quest(world: WorldState, node: str, char: Character,
 
 
 def _abandon_adventure(world: WorldState, node: str, char: Character) -> list[Reply]:
+    """Walk out of the adventure you're in — never mid-fight or caged — back
+    to the world room you entered from, after the content's `[abandon]`."""
     inst = world.instance_for(char)
     if inst is None:
         return [Reply("dm", node, vocab.ABANDON_WHAT)]
@@ -61,7 +64,7 @@ def _abandon_adventure(world: WorldState, node: str, char: Character) -> list[Re
 
     origin = char.location
     home = world.leave_adventure(node)
-    interaction.close(world, node)            # no conversation survives the exit
+    interaction.end_conversation(world, node)   # no conversation survives the exit
     replies += movement.announce_move(char, origin, home)
     replies.append(Reply("dm", node, render.look_text(world, node, char)))
     return replies

@@ -12,9 +12,10 @@ Measures, on THIS pair (or set) of radios, in THIS room:
               attempt — the number `SEND_GAP` should be set to.
     ceiling   how many concurrent players the DM node holds before the p90
               command->reply latency breaks the playability bar. Synthetic
-              concurrency: each player radio emits `estado` at the aggregate
-              pace of N simulated players (honest about DM throughput; add
-              radios with --player-port for real mesh contention).
+              concurrency: each player radio sends the status command at the
+              aggregate pace of N simulated players (honest about DM
+              throughput; add radios with --player-port for real mesh
+              contention).
 
 Usage:
     python scripts/calibrate.py probe
@@ -24,10 +25,11 @@ Usage:
 
 Ports: MESH_DM_PORT and MESH_PLAYER_PORT (defaults: the RF bench's, in
 rf_bench.py — the DM port and the first player port); repeat --player-port
-to spread the synthetic load over more radios. All traffic is PKC DMs — no channel is written, channel 0 is never
-touched. Verdict logic lives in transport/calibration.py (pure, tested);
-this file only moves bytes and prints the report. Every run also appends to
-calibration/calibrate.log — runs are field data.
+to spread the synthetic load over more radios. All traffic is PKC DMs — no
+channel is written, channel 0 is never touched. Verdict logic lives in
+transport/calibration.py (pure, tested); this file only moves bytes and
+prints the report. Every run also appends to calibration/calibrate.log —
+runs are field data.
 """
 
 from __future__ import annotations
@@ -45,14 +47,14 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from rf_bench import DM_PORT, PLAYER_PORTS, close_all, make_log   # noqa: E402
-from engine import dispatch                                       # noqa: E402
+from engine import dispatch, vocab                                # noqa: E402
 from engine.loader import load_content                            # noqa: E402
 from engine.state import WorldState, new_character                # noqa: E402
 from transport.calibration import (                               # noqa: E402
     PLAYABLE_P90_S, GapTrial, LatencyMatcher, Rung, ceiling, percentile,
     proximity_advice, recommend_gap,
 )
-from transport.channels import DM_CHANNEL, SEND_GAP               # noqa: E402
+from transport.channels import ANNOUNCE_SLOT, SEND_GAP               # noqa: E402
 from transport.meshtastic_transport import MeshtasticTransport    # noqa: E402
 from transport.telemetry import Telemetry                         # noqa: E402
 
@@ -76,7 +78,7 @@ def _rows(path: Path, event: str) -> list[dict]:
 
 
 def _dm_world(pnodes: list[str]) -> WorldState:
-    """A minimal live world whose only job is answering `estado`: one
+    """A minimal live world whose only job is answering the status command: one
     pre-made character per synthetic player radio (no RF creation flow —
     this measures the pipe, not the game)."""
     c = load_content(ROOT / "content" / "campaign.toml")
@@ -94,11 +96,11 @@ def run_probe(args) -> int:
     tele, path = _telemetry("probe")
     dm = player = None
     try:
-        dm = MeshtasticTransport(args.dm_port, {}, dm_channel=DM_CHANNEL,
+        dm = MeshtasticTransport(args.dm_port, {}, announce_slot=ANNOUNCE_SLOT,
                                  send_gap=SEND_GAP, telemetry=tele)
         # dm_tries=1: a retried probe would land as a duplicate rx and mask
         # real first-attempt loss — the very thing this phase reports.
-        player = MeshtasticTransport(args.player_ports[0], {}, dm_channel=DM_CHANNEL,
+        player = MeshtasticTransport(args.player_ports[0], {}, announce_slot=ANNOUNCE_SLOT,
                                      send_gap=SEND_GAP, dm_tries=1)
         log(f"probe: {args.count} DMs {player.node} -> {dm.node}, RSSI read at the DM")
         pnode = player.node
@@ -151,9 +153,9 @@ def run_gap(args) -> int:
         try:
             # dm_tries=1: the sweep wants the FIRST attempt's truth, not the
             # retry machinery papering over it.
-            dm = MeshtasticTransport(args.dm_port, {}, dm_channel=DM_CHANNEL,
+            dm = MeshtasticTransport(args.dm_port, {}, announce_slot=ANNOUNCE_SLOT,
                                      send_gap=gap, telemetry=tele, dm_tries=1)
-            player = MeshtasticTransport(args.player_ports[0], {}, dm_channel=DM_CHANNEL,
+            player = MeshtasticTransport(args.player_ports[0], {}, announce_slot=ANNOUNCE_SLOT,
                                          send_gap=0.0)
             log(f"gap {gap:g}s: {args.per_gap} DMs {dm.node} -> {player.node}")
             for i in range(args.per_gap):
@@ -186,25 +188,26 @@ def run_gap(args) -> int:
 # --- ceiling: synthetic players until latency breaks -------------------
 
 class PlayerRig:
-    """One player radio simulating a share of the N players: sends `estado`,
-    drains replies, and keeps its own FIFO latency matcher (replies can't
-    cross radios, so matching within each rig stays honest)."""
+    """One player radio simulating a share of the N players: sends the status
+    command, drains replies, and keeps its own FIFO latency matcher (replies
+    can't cross radios, so matching within each rig stays honest)."""
 
     def __init__(self, port: str) -> None:
-        self.transport = MeshtasticTransport(port, {}, dm_channel=DM_CHANNEL,
+        self.transport = MeshtasticTransport(port, {}, announce_slot=ANNOUNCE_SLOT,
                                              send_gap=0.0)
         self.node = self.transport.node
         self.matcher = LatencyMatcher()
 
     def command(self, dm_node: str) -> None:
         self.matcher.sent(time.monotonic())
-        self.transport.send_dm(dm_node, "estado")
+        status_command = vocab.COMMAND_HELP["status"][0]   # in the campaign's language
+        self.transport.send_dm(dm_node, status_command)
 
     def drain(self) -> None:
         # Only status replies count: FIFO matching corrupts if a stray text
-        # pops a pending command. "PV" is the status line's marker.
+        # pops a pending command.
         for m in self.transport.receive():
-            if "PV" in m.text:
+            if all(marker in m.text for marker in vocab.STATUS_MARKERS):
                 self.matcher.received(time.monotonic())
 
 
@@ -228,6 +231,40 @@ def _dm_host_loop(dm, world, stop: threading.Event) -> None:
         raise
 
 
+def run_rung(rigs: list[PlayerRig], dm_node: str, players: int, args) -> Rung:
+    """One step of the ramp: `players` synthetic players' worth of commands
+    at their aggregate pace, then a grace period for the tail to land."""
+    interval = args.period / players
+    count = max(args.per_rung, players)   # at least one command per player
+    for rig in rigs:                       # a fresh matcher per rung
+        rig.matcher = LatencyMatcher()
+    log(f"— rung: {players} players -> one command every {interval:.1f}s, "
+        f"{count} commands")
+    for i in range(count):
+        rigs[i % len(rigs)].command(dm_node)
+        _drain_until(rigs, time.monotonic() + interval, pause=0.2)
+    grace = time.monotonic() + 120         # let the tail land
+    while time.monotonic() < grace and any(r.matcher.unanswered for r in rigs):
+        for rig in rigs:
+            rig.drain()
+        time.sleep(0.5)
+    rung = Rung(players=players, period=args.period,
+                latencies=[lat for r in rigs for lat in r.matcher.latencies],
+                unanswered=sum(r.matcher.unanswered for r in rigs))
+    p90 = rung.p90
+    log(f"  {players} players: p90 {f'{p90:.1f}s' if p90 is not None else '—'}"
+        f"  unanswered {rung.unanswered}  -> "
+        f"{'PLAYABLE' if rung.playable else 'BROKEN'}")
+    return rung
+
+
+def _drain_until(rigs: list[PlayerRig], deadline: float, *, pause: float) -> None:
+    while time.monotonic() < deadline:
+        for rig in rigs:
+            rig.drain()
+        time.sleep(pause)
+
+
 def run_ceiling(args) -> int:
     rigs: list[PlayerRig] = []
     dm = None
@@ -238,7 +275,7 @@ def run_ceiling(args) -> int:
             rigs.append(PlayerRig(p))
         # dm_tries=1: an app-level retry would deliver a duplicate reply and
         # corrupt the FIFO matcher (a lost reply must count as unanswered).
-        dm = MeshtasticTransport(args.dm_port, {}, dm_channel=DM_CHANNEL,
+        dm = MeshtasticTransport(args.dm_port, {}, announce_slot=ANNOUNCE_SLOT,
                                  send_gap=args.send_gap, dm_tries=1)
         world = _dm_world([r.node for r in rigs])
         host = threading.Thread(target=_dm_host_loop, args=(dm, world, stop),
@@ -251,32 +288,8 @@ def run_ceiling(args) -> int:
         players = args.start
         try:
             while players <= args.max:
-                interval = args.period / players
-                count = max(args.per_rung, players)   # at least one command per player
-                for rig in rigs:                       # a fresh matcher per rung
-                    rig.matcher = LatencyMatcher()
-                log(f"— rung: {players} players -> one command every {interval:.1f}s, "
-                    f"{count} commands")
-                for i in range(count):
-                    rigs[i % len(rigs)].command(dm.node)
-                    t_next = time.monotonic() + interval
-                    while time.monotonic() < t_next:
-                        for rig in rigs:
-                            rig.drain()
-                        time.sleep(0.2)
-                grace = time.monotonic() + 120         # let the tail land
-                while time.monotonic() < grace and any(r.matcher.unanswered for r in rigs):
-                    for rig in rigs:
-                        rig.drain()
-                    time.sleep(0.5)
-                rung = Rung(players=players, period=args.period,
-                            latencies=[l for r in rigs for l in r.matcher.latencies],
-                            unanswered=sum(r.matcher.unanswered for r in rigs))
+                rung = run_rung(rigs, dm.node, players, args)
                 rungs.append(rung)
-                p90 = rung.p90
-                log(f"  {players} players: p90 {f'{p90:.1f}s' if p90 is not None else '—'}"
-                    f"  unanswered {rung.unanswered}  -> "
-                    f"{'PLAYABLE' if rung.playable else 'BROKEN'}")
                 if not rung.playable:
                     break
                 players += args.step

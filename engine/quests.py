@@ -18,6 +18,7 @@ as dialogue: private by default, public only where content says so
 from __future__ import annotations
 
 from . import grants, render, reserved_flags, settlements, vocab
+from .model import Quest
 from .reply import Reply
 from .state import Character, QuestProgress, WorldState
 
@@ -89,13 +90,12 @@ def _advance_one(world: WorldState, node: str, char: Character,
     return replies + _complete(world, node, char, quest)
 
 
-def _complete(world: WorldState, node: str, char: Character, quest) -> list[Reply]:
+def _complete(world: WorldState, node: str, char: Character, quest: Quest) -> list[Reply]:
     """Grant the `[complete]` block — the option vocabulary (engine/grants.py),
     narrated as a quest finishing."""
     reward = quest.complete
     owed = grants.apply(world, char, reward)
-    catalog = world.campaign.shop.by_id() if world.campaign.shop else {}
-    item_names = render.item_refs(catalog, reward.give_items)
+    item_names = render.item_refs(world.campaign.item_catalog(), reward.give_items)
     replies = [Reply("dm", node, completion_text(quest, item_names))]
     if owed:
         replies.append(Reply("dm", node, vocab.IN_DEBT.format(amount=owed)))
@@ -106,7 +106,7 @@ def _complete(world: WorldState, node: str, char: Character, quest) -> list[Repl
     return replies
 
 
-def completion_text(quest, item_names: list[str]) -> str:
+def completion_text(quest: Quest, item_names: list[str]) -> str:
     """The quest-completed DM — shared with the loader's length check, so the
     estimate can never drift from what is actually sent."""
     parts = [vocab.QUEST_DONE.format(name=quest.name)]
@@ -119,7 +119,7 @@ def completion_text(quest, item_names: list[str]) -> str:
     return "  ".join(parts)
 
 
-def status_lines(world: WorldState, char: Character, *, done: bool = False) -> str:
+def quest_log(world: WorldState, char: Character, *, done: bool = False) -> str:
     """The `misiones` view: the ACTIVE quests and the objective each is on —
     or, with `done`, the finished ones (`misiones cumplidas`). Split on
     Marco's call: the finished list only grows, and the everyday view must

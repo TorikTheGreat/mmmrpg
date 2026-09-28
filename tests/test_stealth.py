@@ -12,8 +12,8 @@ does) and these tests never depend on a particular seed.
 from engine import stealth
 from engine.dispatch import handle_message
 from engine.render import look_text
-from engine.store import restore, snapshot
-from helpers import enter_adventure, load_all, new_world, with_char
+from engine.saves import restore, snapshot
+from helpers import content_of, dm, enter_adventure, new_world, with_char
 from engine.message import Message
 
 GHOST = 200        # stealth nobody rolls against successfully
@@ -235,7 +235,6 @@ def test_a_downed_character_still_shows_in_look():
 def test_a_whiffed_reveal_in_a_running_fight_still_drafts_you():
     """Revealed by the shout, you stand in the fight like anyone visible —
     no untargetable bystander who can also walk out freely."""
-    from engine.state import MonsterInstance
     w = new_world()
     with_char(w, "J1", location="plaza", hit_chance=100, attack=1)
     enter_adventure(w, "J1")
@@ -492,12 +491,24 @@ def test_stealth_state_survives_a_save_cycle():
     w = new_world()
     char = with_char(w, "J1", location="plaza", stealth=40, perception=25, initiative=7)
     _sneak(w, "J1", "taberna")
-    campaign, adventures, bestiary, npcs, quests, factions = load_all()
-    w2 = restore(snapshot(w), campaign, {}, adventures, bestiary,
-                 npcs=npcs, quests=quests, factions=factions)
+    w2 = restore(snapshot(w), content_of(w))
     c2 = w2.characters["J1"]
     assert (c2.stealth, c2.perception, c2.initiative) == (40, 25, 7)
     assert c2.sneaking == char.sneaking
     assert c2.noticed_by == char.noticed_by
     assert w2.stealth_counter == w.stealth_counter
     assert snapshot(w2) == snapshot(w)         # byte-identical round trip
+
+
+def test_a_dead_creature_notices_nobody():
+    w = new_world()
+    w.bestiary["goblin"].perception = 200
+    w.bestiary["goblin"].on_noticing = "attack"
+    with_char(w, "J1", location="plaza")
+    enter_adventure(w, "J1")
+    w.running["cripta_del_goblin"].monsters["goblin"].hp = 0
+    sneaker = w.characters["J1"]
+    sneaker.location = "tunel"
+    dm(w, "J1", "colarse cripta")
+    assert sneaker.location == "cripta" and sneaker.sneaking
+    assert "seen_by.goblin" not in sneaker.flags

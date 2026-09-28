@@ -11,18 +11,18 @@ mundo. Todo pasa por mensajes de texto cortos.
 - **Lo privado va por DM.** Tu ficha, tus diálogos con NPCs, tus claves
   secretas: mensajes directos cifrados entre tu nodo y el DM.
 - **El mundo respira lento.** Esto no es un chat veloz: las respuestas pueden
-  tardar varios segundos. Jugá con calma; el juego está diseñado para eso.
+  tardar varios segundos. Juega con calma; el juego está diseñado para eso.
 
 ## Ponerse en marcha
 
-1. Conseguí los canales: los nombres y claves públicas se publican (o te los
-   pasa quien organiza). Cargalos en tu app Meshtastic tal cual — el nombre y
-   la clave, sin inventar nada. Poné también la región y el *slot* de
+1. Consigue los canales: los nombres y claves públicas se publican (o te los
+   pasa quien organiza). Cárgalos en tu app Meshtastic tal cual — el nombre y
+   la clave, sin inventar nada. Pon también la región y el *slot* de
    frecuencia que te indiquen (en la configuración LoRa): una radio en otro
    slot no oye el juego.
-2. Mandale un DM al nodo-DM: `crear <nombre>`. Te guía paso a paso: elegís un
-   origen y tomás decisiones que forman tus stats y tu historia.
-3. Al nacer aparecés en un lugar del mundo. Escribí `mirar` para ubicarte.
+2. Mándale un DM al nodo-DM: `crear <nombre>`. Te guía paso a paso: eliges un
+   origen y tomas decisiones que forman tus stats y tu historia.
+3. Al nacer apareces en un lugar del mundo. Escribe `mirar` para ubicarte.
 
 ## Los comandos
 
@@ -32,16 +32,16 @@ una acción pública):
 | Comando | Qué hace |
 |---|---|
 | `crear <nombre>` | crea tu personaje (una sola vez) |
-| `mirar` | dónde estás (y en qué canal), quién está, qué criaturas, con quién hablar y a dónde podés ir |
+| `mirar` | dónde estás (y en qué canal), quién está, qué criaturas, con quién hablar y a dónde puedes ir |
 | `estado` | tu ficha: PV, ATQ, PREC, SIG, PCP, INI, oro, facción y dónde estás |
-| `inventario` | lo que llevás |
+| `inventario` | lo que llevas |
 | `ir <lugar>` | moverte; tu salida y llegada se anuncian en los canales |
 | `colarse <lugar>` | moverte SIN anunciarte (solo por DM; ver Sigilo) |
 | `comprar <objeto>` | comprar donde haya tienda |
 | `!atacar <objetivo>` | atacar (en el canal del lugar) |
-| `hablar <alguien>` | conversar con un NPC presente; respondés con números |
+| `hablar <alguien>` | conversar con un NPC presente; respondes con números |
 | `!hablar <alguien>` | en una aventura, en el canal: la conversación la escucha todo el grupo |
-| `usar <objeto>` | usar algo que llevás (una poción cura); en combate gasta tu turno |
+| `usar <objeto>` | usar algo que llevas (una poción cura); en combate gasta tu turno |
 | `equipar <objeto>` | ponerte equipo: un arma suma su daño a tu ATQ; uno por tipo; en combate gasta tu turno |
 | `misiones` | tus misiones activas; `misiones cumplidas` para las terminadas |
 | `canales` | tus canales secretos, con nombre y clave para la radio |
@@ -53,14 +53,14 @@ una acción pública):
 Los nombres se escriben como los ves: `hablar Tolo`, `comprar Pocion`,
 `ir Plaza` — mayúsculas y tildes dan igual.
 
-En toda conversación, la última opción es `9) Terminar`: siempre podés
+En toda conversación, la última opción es `9) Terminar`: siempre puedes
 irte. Cuando una conversación termina, el DM lo marca con `[fin]`.
 
 Cómo leer los mensajes del DM: lo que va entre `[ ]` es del sistema
 (`[1/3]`, `[fin]`); lo que va entre `{ }` es una misión (`{Primeros pasos}
 Ahora: …`); lo que va entre `« »` lo dice alguien.
 
-Mientras hablás con alguien podés mirar tu `estado`, `inventario`,
+Mientras hablas con alguien puedes mirar tu `estado`, `inventario`,
 `misiones`, `ayuda` o `canales` sin cortar la conversación: el DM te
 responde y te vuelve a mostrar las opciones.
 
@@ -81,11 +81,11 @@ puede charlar en plena pelea.
 
 Por turnos y público: los anuncios salen por el canal de la sala. Atacar a
 una criatura abre la pelea; **estar en la sala es estar en la pelea**. El
-orden lo decide una tirada de iniciativa (d20 + tu INI). En tu turno, actuá
-— si te dormís, el turno expira (hay avisos).
+orden lo decide una tirada de iniciativa (d20 + tu INI). En tu turno, actúa
+— si te duermes, el turno expira (hay avisos).
 
 **Curarte**: `usar pocion` en tu turno. Te cura, pero ese es tu turno:
-¿curás o pegás?
+¿curas o pegas?
 
 **Armarte**: una espada comprada no hace nada en la mochila: `equipar espada`
 y suma su daño a cada golpe (tu `estado` muestra el ATQ total y el arma).
@@ -93,7 +93,7 @@ Mejor hacerlo antes de la pelea: en combate, equiparte es tu turno.
 
 **Huir**: `ir <lugar>` en plena pelea es un intento de fuga — solo en tu
 turno, gasta el turno salga o no, y es una tirada de tu sigilo contra la
-percepción más aguda de las criaturas. Ojo con lo que dejás atrás: abandonar
+percepción más aguda de las criaturas. Ojo con lo que dejas atrás: abandonar
 a un compañero caído es una derrota.
 
 ## Aventuras en grupo
@@ -113,7 +113,7 @@ decide por su cuenta y carga con lo que eligió — nadie gana fama por
 escribir más rápido. A veces elegir distinto te lleva a otra sala: el grupo
 se separa, y quizás compitan por llegar primero.
 
-Si no te gusta a dónde fue la historia, siempre podés `abandonar`. Lo que
+Si no te gusta a dónde fue la historia, siempre puedes `abandonar`. Lo que
 eso cueste depende de la campaña.
 
 ## Sigilo
@@ -121,8 +121,8 @@ eso cueste depende de la campaña.
 `colarse <lugar>` entra sin anunciarte. Cada presente tira percepción contra
 tu sigilo: los jugadores que te noten lo sabrán (DM privado); los NPCs que te
 noten **se acuerdan** (y capaz te lo cobran en una conversación); una
-criatura puede gritar — o saltarte encima. Te revelás al atacar, al moverte
-abiertamente, o si te descubren. Estando oculto no aparecés en `mirar` de
+criatura puede gritar — o saltarte encima. Te revelas al atacar, al moverte
+abiertamente, o si te descubren. Estando oculto no apareces en `mirar` de
 quien no te notó y los monstruos no pueden elegirte de blanco.
 
 ## Facciones, canales secretos, settlements
@@ -130,8 +130,8 @@ quien no te notó y los monstruos no pueden elegirte de blanco.
 - Unirse a una facción pasa **dentro del juego** (un NPC, un juramento, una
   marca). Cambia cómo te tratan: encuentros, bandas que roban, puertas.
 - Algunas puertas dan **canales secretos**: te llega por DM un nombre y una
-  clave; los cargás en la radio y tenés una frecuencia que el resto no oye.
-  Si la facción rota la clave y no sos de confianza, el canal se te apaga —
+  clave; los cargas en la radio y tienes una frecuencia que el resto no oye.
+  Si la facción rota la clave y no eres de confianza, el canal se te apaga —
   el silencio también es un mensaje.
 - Lo más grande que se puede ganar: **fundar un settlement**. Una cadena de
   misiones difíciles termina con un pueblo nuevo — sala nueva, canal propio,
@@ -154,7 +154,7 @@ quien no te notó y los monstruos no pueden elegirte de blanco.
 - La potencia de tu radio es cosa tuya: el QR del juego no la cambia (salvo
   que quien organiza lo haya decidido). Si juegan todos cerca, por ejemplo
   en una misma casa, bajarla ahorra batería y aire compartido.
-- Si una respuesta no llega, esperá un poco antes de repetir: el aire es
+- Si una respuesta no llega, espera un poco antes de repetir: el aire es
   compartido y los mensajes tardan pero llegan.
 - La muerte existe: si tu personaje cae, `crear <nombre>` empieza otro. La
   reputación no se hereda — a veces eso es un alivio.

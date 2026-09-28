@@ -1,7 +1,7 @@
 """The buy flow: presence required, stock and gold enforced, errors readable."""
 
 from engine.dispatch import handle_message
-from helpers import new_world, with_char
+from helpers import dm, new_world, texts, with_char
 from engine.message import Message
 
 
@@ -63,3 +63,23 @@ def test_inventory_shows_the_name_and_the_id_to_type():
     _buy(w, "J1", "espada_corta")
     replies = handle_message(w, Message("J1", "dm", None, "DM", "inventario"))
     assert "Espada corta (espada_corta)" in replies[0].text
+
+
+def test_buying_takes_exactly_the_price_and_one_from_stock():
+    w = new_world()
+    char = with_char(w, "J1", location="tienda", gold=10)       # the sword costs 10
+    stock = w.shop_stock["espada_corta"]
+    dm(w, "J1", "comprar espada")
+    assert char.gold == 0 and "espada_corta" in char.inventory
+    assert w.shop_stock["espada_corta"] == stock - 1
+
+
+def test_buying_the_last_one_leaves_none():
+    w = new_world()
+    with_char(w, "J1", location="tienda", gold=50)
+    with_char(w, "J2", location="tienda", gold=50)
+    w.shop_stock["espada_corta"] = 1
+    dm(w, "J1", "comprar espada")
+    assert "espada_corta" not in w.characters["J2"].inventory
+    assert "Espada corta" in texts(dm(w, "J2", "comprar espada"))
+    assert w.characters["J2"].gold == 50

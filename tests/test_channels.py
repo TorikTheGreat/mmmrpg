@@ -15,19 +15,19 @@ from transport.channels import allocate, readable_psk
 # --- fixed-role slot layout -------------------------------------------------
 
 def test_the_seven_secondary_slots_are_spent_exactly_once():
-    slots = (channels.WORLD_CHANNELS + channels.ADVENTURE_CHANNELS
-             + channels.SETTLEMENT_SLOTS + [channels.WILDCARD_CHANNEL])
+    slots = (channels.WORLD_SLOTS + channels.ADVENTURE_SLOTS
+             + channels.SETTLEMENT_SLOTS + [channels.WILDCARD_SLOT])
     assert sorted(slots) == [1, 2, 3, 4, 5, 6, 7]      # no gaps, no overlap, no slack
     assert 0 not in slots                              # slot 0 is LongFast: never game traffic
 
 
 def test_allocate_maps_locations_onto_the_pool_in_order():
-    assert allocate(["plaza", "tienda", "taberna"], channels.WORLD_CHANNELS) == {
+    assert allocate(["plaza", "tienda", "taberna"], channels.WORLD_SLOTS) == {
         "plaza": 1, "tienda": 2, "taberna": 3}
 
 
 def test_allocate_leaves_locations_past_the_pool_unmapped():
-    got = allocate(["a", "b", "c"], channels.ADVENTURE_CHANNELS)   # only two adventure slots
+    got = allocate(["a", "b", "c"], channels.ADVENTURE_SLOTS)   # only two adventure slots
     assert got == {"a": 4, "b": 5} and "c" not in got
 
 

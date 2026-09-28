@@ -18,19 +18,17 @@ from __future__ import annotations
 from . import quests, render, secret_channels, settlements, vocab
 from .interaction import parse_choice, step_replies, visible_options
 from .render import format_effects
-from .model import Origin
+from .model import InteractionOption, Origin
 from .reply import Reply
 from .state import (
-    PendingCreation, WorldState, apply_effects, character_rng, full_heal, new_character,
-    settle_debt,
+    STAGE_CHOOSE_ORIGIN, STAGE_DESCRIBE, STAGE_STEP, PendingCreation, WorldState,
+    apply_effects, character_rng, full_heal, new_character, settle_debt,
 )
 
 
 def start_creation(world: WorldState, node: str, name: str) -> list[Reply]:
-    """Begin creating a character for `node`, or refuse if it already has one."""
-    existing = world.characters.get(node)
-    if existing is not None and existing.alive:        # a dead character may be replaced
-        return [Reply("dm", node, vocab.ALREADY_HAS_CHARACTER.format(name=existing.name))]
+    """Begin creating a character for `node`. The caller (the dispatcher's
+    `crear` gate) has already refused a node whose character is alive."""
     world.pending[node] = PendingCreation(name=name, seed=world.next_seed())
     intro = vocab.CREATING.format(name=name)
     return [Reply("dm", node, f"{intro}\n{vocab.CHOOSE_ORIGIN}"),
@@ -40,48 +38,71 @@ def start_creation(world: WorldState, node: str, name: str) -> list[Reply]:
 def advance_creation(world: WorldState, node: str, text: str) -> list[Reply]:
     """Advance an in-progress creation with the player's latest DM text."""
     pending = world.pending[node]
-    text = text.strip()
+    stage = _STAGES[pending.stage]
+    return stage(world, node, pending, text.strip())
 
-    if pending.stage == "choose_origin":
-        order = _origin_order(world)
-        idx = parse_choice(text, len(order))
-        if idx is None:
-            return [Reply("dm", node, vocab.INVALID_CHOICE)]
-        origin = world.origins[order[idx]]
-        pending.origin = origin.id
-        pending.stage = "step"
-        return _stand_on(world, node, pending, origin, origin.graph.start, lead=origin.intro)
 
-    if pending.stage == "step":
-        origin = world.origins[pending.origin]
-        options = origin.graph.steps[pending.step].options
-        idx = parse_choice(text, len(pending.shown))
-        if idx is None:
-            return [Reply("dm", node, vocab.INVALID_CHOICE)]
+def _choose_origin(world: WorldState, node: str, pending: PendingCreation,
+                   text: str) -> list[Reply]:
+    """The first answer: which origin, by its number in the list."""
+    order = _origin_order(world)
+    idx = parse_choice(text, len(order))
+    if idx is None:
+        return [Reply("dm", node, vocab.INVALID_CHOICE)]
+    origin = world.origins[order[idx]]
+    pending.origin = origin.id
+    pending.stage = STAGE_STEP
+    return _stand_on(world, node, pending, origin, origin.graph.start, lead=origin.intro)
 
-        option = options[pending.shown[idx]]
-        pending.effects.append(option.effects)
-        pending.backstory.append(option.lore)
-        pending.flags += option.set_flags
-        pending.items += option.give_items
-        pending.world_flags += option.set_world_flags
-        if option.give_quest:
-            pending.quest_ids.append(option.give_quest)
-        if option.give_channel:
-            pending.channel_ids.append(option.give_channel)
-        if option.join_faction:
-            pending.faction = option.join_faction
-        confirm = vocab.CHOICE_MADE.format(lore=option.lore, effects=format_effects(option.effects))
-        if option.next is not None:
-            return _stand_on(world, node, pending, origin, option.next, lead=confirm)
-        # Backstory done -> ask for the free description last, so it can be
-        # inspired by the events the player just chose.
-        pending.stage = "describe"
-        return [Reply("dm", node, f"{confirm}\n{vocab.ASK_DESCRIPTION.format(name=pending.name)}")]
 
-    # pending.stage == "describe" (final refinement)
+def _answer_step(world: WorldState, node: str, pending: PendingCreation,
+                 text: str) -> list[Reply]:
+    """One choice of the origin's graph: record what it grants (applied at
+    finalize), then the next step — or, the backstory done, the description."""
+    origin = world.origins[pending.origin]
+    options = origin.graph.steps[pending.step].options
+    idx = parse_choice(text, len(pending.shown))
+    if idx is None:
+        return [Reply("dm", node, vocab.INVALID_CHOICE)]
+
+    option = options[pending.shown[idx]]
+    _record(pending, option)
+    confirm = vocab.CHOICE_MADE.format(lore=option.lore, effects=format_effects(option.effects))
+    if option.next is not None:
+        return _stand_on(world, node, pending, origin, option.next, lead=confirm)
+    # Asked last, so the free description can be inspired by the events the
+    # player just chose.
+    pending.stage = STAGE_DESCRIBE
+    return [Reply("dm", node, f"{confirm}\n{vocab.ASK_DESCRIPTION.format(name=pending.name)}")]
+
+
+def _describe(world: WorldState, node: str, pending: PendingCreation,
+              text: str) -> list[Reply]:
+    """The last answer: the player's own words («-» skips them) — then birth."""
     pending.description = "" if text == "-" else text
     return _finalize(world, node, pending)
+
+
+_STAGES = {
+    STAGE_CHOOSE_ORIGIN: _choose_origin,
+    STAGE_STEP: _answer_step,
+    STAGE_DESCRIBE: _describe,
+}
+
+
+def _record(pending: PendingCreation, option: InteractionOption) -> None:
+    """Keep a choice's consequences on the draft, in order, for finalize."""
+    pending.effects.append(option.effects)
+    pending.backstory.append(option.lore)
+    pending.flags += option.set_flags
+    pending.items += option.give_items
+    pending.world_flags += option.set_world_flags
+    if option.give_quest:
+        pending.quest_ids.append(option.give_quest)
+    if option.give_channel:
+        pending.channel_ids.append(option.give_channel)
+    if option.join_faction:
+        pending.faction = option.join_faction
 
 
 def _stand_on(world: WorldState, node: str, pending: PendingCreation, origin: Origin,
@@ -149,5 +170,6 @@ def _origin_order(world: WorldState) -> list[str]:
 
 
 def _list_origins(world: WorldState) -> str:
+    """The origins as a numbered option block."""
     return "\n".join(f"{i}) {world.origins[oid].name}"
                      for i, oid in enumerate(_origin_order(world), start=1))

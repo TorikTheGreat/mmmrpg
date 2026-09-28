@@ -7,7 +7,7 @@ import pytest
 from helpers import new_world
 from engine.model import CharacterStart
 from engine.state import (
-    Character, WorldState, apply_effects, character_rng, full_heal,
+    WorldState, apply_effects, character_rng, full_heal,
     new_character, roll_effect,
 )
 from pathlib import Path

@@ -14,13 +14,13 @@ from collections.abc import Iterable
 from engine.model import ADVENTURE_FREQUENCIES, WORLD_ROOMS, Adventure, Campaign
 from engine.state import WorldState
 from transport.channels import (
-    ADVENTURE_CHANNELS, SETTLEMENT_SLOTS, WORLD_CHANNELS, allocate, readable_psk,
+    ADVENTURE_SLOTS, SETTLEMENT_SLOTS, WORLD_SLOTS, allocate, readable_psk,
     warn_unallocated,
 )
 
 # The game's channel budget and the radio's slot layout must agree, or rooms
 # would silently go unrouted.
-assert len(WORLD_CHANNELS) == WORLD_ROOMS and len(ADVENTURE_CHANNELS) == ADVENTURE_FREQUENCIES
+assert len(WORLD_SLOTS) == WORLD_ROOMS and len(ADVENTURE_SLOTS) == ADVENTURE_FREQUENCIES
 
 # One live world per process; the cache avoids re-deriving the slot map (and
 # re-printing its warnings) every second at idle. Keyed by id(world) so a
@@ -41,15 +41,15 @@ def channel_map(world: WorldState) -> dict[str, int]:
     if cached is not None and cached[0] == key:
         return dict(cached[1])
     static_rooms = list(world.campaign.world.locations)
-    mapping = allocate(static_rooms, WORLD_CHANNELS)
-    warn_unallocated("the world", static_rooms, WORLD_CHANNELS)
+    mapping = allocate(static_rooms, WORLD_SLOTS)
+    warn_unallocated("the world", static_rooms, WORLD_SLOTS)
     # Founded settlements ride their own slot pool, in founding order — never
     # the world pool (they would silently displace static rooms).
     mapping.update(allocate(list(world.founded), SETTLEMENT_SLOTS))
     warn_unallocated("founded settlements", list(world.founded), SETTLEMENT_SLOTS)
     for inst in world.running.values():
-        mapping.update(allocate(inst.locations(), ADVENTURE_CHANNELS))
-        warn_unallocated(f"adventure '{inst.id}'", inst.locations(), ADVENTURE_CHANNELS)
+        mapping.update(allocate(inst.locations(), ADVENTURE_SLOTS))
+        warn_unallocated(f"adventure '{inst.id}'", inst.locations(), ADVENTURE_SLOTS)
     if len(world.running) > 1:
         print(f"WARNING: {len(world.running)} adventures running but only one set of "
               f"adventure channels; they are sharing slots", file=sys.stderr)
@@ -68,10 +68,10 @@ def player_layout(campaign: Campaign, adventure: Adventure | None = None
     one function, so a player's radio and the DM's can never disagree."""
     world_key = base64.b64decode(readable_psk(campaign.key_phrase))
     plan = [(slot, room, world_key)
-            for room, slot in allocate(list(campaign.world.locations), WORLD_CHANNELS).items()]
+            for room, slot in allocate(list(campaign.world.locations), WORLD_SLOTS).items()]
     adventure_key = base64.b64decode(readable_psk(campaign.adventure_key(adventure)))
     plan += [(slot, campaign.frequency(i, adventure), adventure_key)
-             for i, slot in enumerate(ADVENTURE_CHANNELS)]
+             for i, slot in enumerate(ADVENTURE_SLOTS)]
     return plan
 
 
@@ -133,7 +133,7 @@ def adventure_channel_plan(world: WorldState, adventure: Adventure | None = None
         adventure = _running_adventure(world)
     return [(slot, name, base64.b64encode(key).decode())
             for slot, name, key in player_layout(world.campaign, adventure)
-            if slot in ADVENTURE_CHANNELS]
+            if slot in ADVENTURE_SLOTS]
 
 
 def _running_adventure(world: WorldState) -> Adventure | None:

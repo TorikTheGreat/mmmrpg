@@ -10,19 +10,20 @@ Routing / prefix rule:
     otherwise it's human chatter the engine ignores.
 
 Canonical verb ids are English; the keywords players type are localized in
-the vocabulary in force (`engine.vocab`). When a guided flow is in progress (e.g. character
-creation), the dispatcher routes the player's text to that flow instead of
-calling this parser.
+the vocabulary in force (`engine.vocab`). When a guided flow is in progress
+(e.g. character creation), the dispatcher routes the player's text to that
+flow instead of calling this parser.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
-from . import names
-from . import vocab
+from . import names, vocab
 
-# Canonical verb ids.
+# Canonical verb ids. These strings are what vocab KEYWORDS map to and what
+# COMMAND_HELP is keyed by: the ids are fixed, only the Python names may change.
 CREATE = "create"
 LOOK = "look"
 STATUS = "status"
@@ -35,7 +36,7 @@ TALK = "talk"
 QUESTS = "quests"
 CHANNELS = "channels"
 HELP = "help"
-REPEAT = "repeat"
+RESEND = "repeat"          # `repetir`: the last DM burst sent again, verbatim
 USE = "use"
 EQUIP = "equip"
 ABANDON = "abandon"
@@ -45,7 +46,19 @@ CHANNEL = "channel"
 DM = "dm"
 ANY = "any"
 
-DEFAULT_PREFIX = "!"
+# What makes a channel message a command (and is tolerated at the start of a DM).
+PREFIX = "!"
+
+# Typed alone, re-runs the player's last command sent the same way (channel
+# or DM) — fighting today is `!atacar x` over and over, and the T-Deck's
+# keyboard makes every character count.
+RERUN_LAST = "!!"
+
+# Tags of what `parse_command` found.
+COMMAND = "command"
+CHAT = "chat"
+EMPTY = "empty"
+ERROR = "error"
 
 
 @dataclass(frozen=True)
@@ -62,27 +75,27 @@ VERBS: dict[str, VerbSpec] = {
     STATUS:    VerbSpec(DM),
     INVENTORY: VerbSpec(DM),
     MOVE:      VerbSpec(ANY, min_args=1),
+    # Sneaking announced on a channel would be a contradiction in terms.
     SNEAK:     VerbSpec(DM, min_args=1),
-    #  Sneaking announced on a channel would be a contradiction in terms.
     BUY:       VerbSpec(DM, min_args=1),
     ATTACK:    VerbSpec(CHANNEL, min_args=1),
+    # By DM, talking is private: what an NPC tells you is YOURS to share,
+    # hold back or lie about — the asymmetric information the diplomacy layer
+    # runs on. `!hablar` on an ADVENTURE channel opens a public scene the
+    # group shares (Marco, playtest 2026-09-24); on a world channel it is
+    # refused — the world is where secrets live.
     TALK:      VerbSpec(ANY, min_args=1),
-    #  By DM, talking is private: what an NPC tells you is YOURS to share,
-    #  hold back or lie about — the asymmetric information the diplomacy layer
-    #  runs on. `!hablar` on an ADVENTURE channel opens a public scene the
-    #  group shares (Marco, playtest 2026-09-24); on a world channel it is
-    #  refused — the world is where secrets live.
     QUESTS:    VerbSpec(DM),
+    # Keys by DM only, obviously: answering `canales` on a shared channel
+    # would broadcast every secret the asker holds.
     CHANNELS:  VerbSpec(DM),
-    #  Keys by DM only, obviously: answering `canales` on a shared channel
-    #  would broadcast every secret the asker holds.
     HELP:      VerbSpec(ANY),
-    REPEAT:    VerbSpec(DM),
-    #  Resends the last DM burst — by DM, where the lost message was going.
+    # By DM, where the lost message was going.
+    RESEND:    VerbSpec(DM),
+    # Any medium: in a fight it's your turn's action (said on the channel,
+    # like `atacar`); outside one, a private DM.
     USE:       VerbSpec(ANY, min_args=1),
     EQUIP:     VerbSpec(ANY, min_args=1),
-    #  Any medium: in a fight it's your turn's action (said on the channel,
-    #  like `atacar`); outside one, a private DM.
     ABANDON:   VerbSpec(DM),
 }
 
@@ -91,11 +104,6 @@ VERBS: dict[str, VerbSpec] = {
 # accepting a quest you must be able to check if you're ready, if you carry
 # what the NPC wants, or what else you have on).
 READ_ONLY = frozenset({STATUS, INVENTORY, QUESTS, HELP, CHANNELS})
-
-REPEAT_LAST = "!!"
-#  Typed alone, re-runs the player's last command sent the same way (channel
-#  or DM) — fighting today is `!atacar x` over and over, and the T-Deck's
-#  keyboard makes every character count.
 
 
 @dataclass
@@ -109,6 +117,13 @@ class Command:
     source: str = DM                         # how it arrived: "channel" or "dm"
 
 
+class Parsed(NamedTuple):
+    """What `parse_command` made of a text: a tag, and what goes with it —
+    the `Command` (COMMAND), the message to show (ERROR), or None."""
+    tag: str
+    payload: Command | str | None
+
+
 def verb_for(keyword: str) -> str | None:
     """The verb a typed keyword means, or None. Compared the way names are
     (case and accents don't matter): a phone keyboard happily writes
@@ -118,65 +133,46 @@ def verb_for(keyword: str) -> str | None:
                  if names.normalize(typed) == wanted), None)
 
 
-def parse_command(text: str, *, source: str, prefix: str = DEFAULT_PREFIX) -> tuple:
+def bare_number(text: str) -> str | None:
+    """The number in a text that is only a number, prefixed or not («2»,
+    «!2», «! 2») — how a player answers an open question — else None."""
+    stripped = (text or "").strip().lstrip(PREFIX).strip()
+    return stripped if stripped.isdecimal() else None
+
+
+def parse_command(text: str, *, source: str) -> Parsed:
     """Parse an incoming message into a command.
 
     `source` is the message kind: "channel" or "dm" (matches Message.kind).
-    Returns a tagged tuple:
-      ("command", Command) | ("chat", None) | ("empty", None) | ("error", msg)
+    Returns (tag, payload):
+      (COMMAND, Command) | (CHAT, None) | (EMPTY, None) | (ERROR, message)
     """
     text = (text or "").strip()
     if not text:
-        return ("empty", None)
+        return Parsed(EMPTY, None)
 
     if source == CHANNEL:
-        if not text.startswith(prefix):
-            return ("chat", None)               # human chatter — engine ignores
-        text = text[len(prefix):].strip()
-    elif text.startswith(prefix):
+        if not text.startswith(PREFIX):
+            return Parsed(CHAT, None)           # human chatter — engine ignores
+        text = text[len(PREFIX):].strip()
+    elif text.startswith(PREFIX):
         # dm: the whole message is a command; tolerate a leading prefix
-        text = text[len(prefix):].strip()
+        text = text[len(PREFIX):].strip()
 
     if not text:                                # bare prefix, on channel or DM
-        return ("error", vocab.EMPTY_AFTER_PREFIX)
+        return Parsed(ERROR, vocab.EMPTY_AFTER_PREFIX)
 
     parts = text.split()
     keyword = parts[0].lower()
     verb = verb_for(keyword)
     if verb is None:
-        return ("error", vocab.UNKNOWN.format(kw=keyword))
+        return Parsed(ERROR, vocab.UNKNOWN.format(kw=keyword))
 
     spec = VERBS[verb]
     args = parts[1:]
     arg_text = text[len(parts[0]):].strip()
     if len(args) < spec.min_args:
-        return ("error", vocab.USAGE.get(verb, f"usage: {verb}"))
+        return Parsed(ERROR, vocab.USAGE.get(verb, f"usage: {verb}"))
 
-    return ("command", Command(verb=verb, args=args, arg_text=arg_text,
-                               route=spec.route, keyword=keyword, source=source))
-
-
-# --- tiny demo: `python -m engine.commands` ---------------------------
-
-def _demo() -> None:
-    samples = [
-        ("channel", "hola, alguien va al dungeon?"),
-        ("channel", "!atacar goblin"),
-        ("channel", "atacar goblin"),
-        ("dm", "comprar espada_corta"),
-        ("dm", "crear Grognak el Terrible"),
-        ("dm", "inv"),
-        ("dm", "comprar"),
-        ("dm", "volar"),
-    ]
-    for source, text in samples:
-        tag, payload = parse_command(text, source=source)
-        origin = f"[{source}] {text!r}"
-        if tag == "command":
-            print(f"{origin:44} -> {tag}: {payload.verb} args={payload.args} route={payload.route}")
-        else:
-            print(f"{origin:44} -> {tag}: {payload if payload else ''}")
-
-
-if __name__ == "__main__":
-    _demo()
+    return Parsed(COMMAND, Command(verb=verb, args=args, arg_text=arg_text,
+                                   route=spec.route, keyword=keyword, source=source))

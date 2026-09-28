@@ -35,12 +35,12 @@ you want the *where*.
 
 | Path | What lives there |
 |---|---|
-| `engine/` | The game: state, commands, combat, interactions, quests, factions, persistence. Knows nothing of radios — a test enforces it. |
+| `engine/` | The game: state, commands, combat, interactions, quests, factions, persistence (`saves.py`), and the content loader (`engine/loader/`). Knows nothing of radios — a test enforces it. |
 | `host/` | Runs the game on a radio (or the simulator): the session loop, which slot carries which room, live channel provisioning, `python -m host`. |
 | `transport/` | A mesh: the abstract `Transport`, the simulated one, and Meshtastic. Knows nothing of the game — porting to another mesh means a new transport. |
 | `ui/` | Terminal front-ends (Textual): the GM cockpit and the player client, over a radio or simulated. |
 | `content/` | The demo campaign (TOML): world, adventures, NPCs, quests, factions, origins, bestiary. Reference material for campaign authors. |
-| `tools/` | Design-time tools for campaign authors (e.g. `dialogue_graph.py` renders conversation trees as Mermaid diagrams). |
+| `tools/` | Tools for campaign authors, no radio: `dialogue_graph.py` renders conversation trees as Mermaid diagrams, `content_explorer.py` walks every option of the content and reports issues. |
 | `scripts/` | Operations: radio provisioning (`setup_channels.py`), calibration, scripted RF playtests (`rf_party.py` and the demo's group scenarios). |
 | `tests/` | The suite, including a full two-player playthrough of the demo campaign (`test_demo_campaign.py`). |
 | `design_docs/` | `DESIGN.md` (all decisions + rationale) and `HANDOFF.md` (onboarding for whoever implements next). |
@@ -49,12 +49,13 @@ you want the *where*.
 ## Quickstart
 
 ```bash
-python -m venv .venv && .venv/bin/pip install -e . # or: pip install meshtastic
+python -m venv .venv && .venv/bin/pip install -e ".[dev]" # radio + terminal UIs + pytest
 .venv/bin/python -m pytest                         # the whole suite, no hardware
 .venv/bin/python -m engine content/campaign.toml   # load + validate + summarize content
 .venv/bin/python -m host.play content/campaign.toml     # play in a terminal simulator
 .venv/bin/python -m ui.gm_cockpit content/campaign.toml --sim   # GM cockpit (TUI), no radio needed
 .venv/bin/python -m ui.player_client --sim J1 --sim J2            # multiplayer client (TUI), simulated
+.venv/bin/python tools/content_explorer.py                        # walk every option of the content
 ```
 
 The simulator REPL lets you act as several players at once:
@@ -76,7 +77,7 @@ organizer's, in `radio.toml`:
 .venv/bin/python -m host content/campaign.toml /dev/ttyUSB0              # the DM node
 .venv/bin/python -m ui.gm_cockpit content/campaign.toml /dev/ttyUSB0         # GM cockpit over the radio
 .venv/bin/python -m ui.player_client --radio /dev/ttyACM0                      # player TUI over a radio
-.venv/bin/python scripts/rf_party.py      # or: a scripted three-player RF run
+.venv/bin/python scripts/rf_party.py      # or: a scripted three-player RF run (--sim: no radios)
 ```
 
 Game traffic **never** touches channel 0 (LongFast, the public Meshtastic

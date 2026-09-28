@@ -179,10 +179,50 @@ def test_an_adventure_starting_on_a_terminal_chapter_is_rejected():
 
 
 def test_a_return_to_that_is_not_a_world_room_is_rejected():
-    from engine.loader import validate_content
+    from engine.loader import Content, validate_content
     from helpers import load_all
 
     campaign, adventures, _, npcs, quests, factions = load_all()
     adventures[ADVENTURE].chapters["victoria"].return_to = "ninguna_parte"
     with pytest.raises(ContentError, match="return_to"):
-        validate_content(campaign, adventures, npcs, quests=quests, factions=factions)
+        validate_content(Content(campaign, adventures=adventures,
+                                 npcs=npcs, quests=quests, factions=factions))
+
+
+# --- doors, leaving, and where rooms live -------------------------------------
+
+def test_an_adventure_without_a_hook_admits_nobody():
+    w = new_world()
+    with_char(w, "J1", location="plaza")
+    w.adventures["cripta_del_goblin"].entry = []
+    assert not w.may_enter("J1", "cripta_del_goblin")
+
+
+def test_no_free_slot_no_admission():
+    w = new_world()
+    with_char(w, "J1", location="plaza")
+    with_char(w, "J2", location="plaza")
+    enter_adventure(w, "J1")
+    w.characters["J2"].flags.add("acepte_el_encargo")
+    assert w.admit("J2", "la_bodega_del_cuervo") is None
+    assert w.characters["J2"].adventure == ""
+
+
+def test_leaving_keeps_the_adventure_for_those_who_stay():
+    w = new_world()
+    for n in ("J1", "J2"):
+        with_char(w, n, location="plaza")
+        enter_adventure(w, n)
+    home = w.leave_adventure("J1")
+    assert home == "plaza" and w.characters["J1"].location == "plaza"
+    assert "cripta_del_goblin" in w.running
+
+
+def test_a_room_resolves_wherever_it_lives():
+    w = new_world()
+    assert w.location("plaza").id == "plaza"
+    assert w.location("cripta") is None                  # not running: not a place
+    with_char(w, "J1", location="plaza")
+    enter_adventure(w, "J1")
+    assert w.location("cripta").id == "cripta"
+    assert w.location("no_existe") is None

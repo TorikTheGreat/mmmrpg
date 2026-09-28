@@ -6,24 +6,8 @@ content, the room exists and routes on its own channel, members hold the key
 
 import json
 
-from engine.dispatch import handle_message
-from engine.store import restore, snapshot
-from helpers import new_world, with_char
-from engine.message import Message
-
-
-def _dm(w, node, text, now=0.0):
-    return handle_message(w, Message(node, "dm", None, "DM", text), now)
-
-
-def _texts(replies):
-    return "\n".join(r.text for r in replies)
-
-
-def _pick(w, node, npc, step_id, prefix):
-    step = w.npcs[npc].dialogue.steps[step_id]
-    target = next(i for i, o in enumerate(step.options) if o.text.startswith(prefix))
-    return _dm(w, node, str(w.pending[node].shown.index(target) + 1))
+from engine.saves import restore, snapshot
+from helpers import content_of, dm, new_world, pick, texts, with_char
 
 
 def _militia_town(w=None):
@@ -39,12 +23,12 @@ def _militia_town(w=None):
 
 def _found_el_faro(w, node="J1"):
     """Walk the founding chain through Borin, as a player would."""
-    _dm(w, node, "hablar borin")
-    _pick(w, node, "borin", "mostrador", "Hablar de El Faro")
-    _pick(w, node, "borin", "faro", "Tomar la empresa")
-    _dm(w, node, "hablar borin")
-    _pick(w, node, "borin", "mostrador", "Hablar de El Faro")
-    return _pick(w, node, "borin", "faro", "Aportar materiales")
+    dm(w, node, "hablar borin")
+    pick(w, node, "Hablar de El Faro", step="mostrador")
+    pick(w, node, "Tomar la empresa", step="faro")
+    dm(w, node, "hablar borin")
+    pick(w, node, "Hablar de El Faro", step="mostrador")
+    return pick(w, node, "Aportar materiales", step="faro")
 
 
 # --- the milestone bar --------------------------------------------------
@@ -71,9 +55,9 @@ def test_the_chain_founds_the_settlement_whole():
 def test_the_new_room_is_a_real_place():
     w = _militia_town()
     _found_el_faro(w)
-    replies = _dm(w, "J1", "ir el_faro")
+    replies = dm(w, "J1", "ir el_faro")
     assert w.characters["J1"].location == "el_faro"
-    assert "El Faro" in _texts(replies)                # name and description render
+    assert "El Faro" in texts(replies)                # name and description render
     assert "el_faro" in w.world_locations              # world topology, not adventure
 
 
@@ -95,24 +79,24 @@ def test_a_new_member_is_keyed_on_joining():
     w = _militia_town()
     _found_el_faro(w)
     with_char(w, "J3", name="Nueva", location="tienda")
-    _dm(w, "J3", "hablar borin")
-    _pick(w, "J3", "borin", "mostrador", "¿Y la Milicia?")
-    replies = _pick(w, "J3", "borin", "milicia", "Unirse")
+    dm(w, "J3", "hablar borin")
+    pick(w, "J3", "¿Y la Milicia?", step="mostrador")
+    replies = pick(w, "J3", "Unirse", step="milicia")
     assert "J3" in w.secrets["el_faro"].holders
-    assert w.secrets["el_faro"].psk in _texts(replies)  # the key came with the welcome
+    assert w.secrets["el_faro"].psk in texts(replies)  # the key came with the welcome
 
 
 def test_rotation_drops_the_deserter_from_the_settlement():
     w = _militia_town()
     _found_el_faro(w)
-    _dm(w, "J2", "ir taberna")                         # the hooded one drinks there
-    _dm(w, "J2", "hablar encapuchado")                 # J2 sells out to the crows
-    _pick(w, "J2", "encapuchado", "sombra", "«La Milicia no paga")
-    _pick(w, "J2", "encapuchado", "desercion", "Desertar")
+    dm(w, "J2", "ir taberna")                         # the hooded one drinks there
+    dm(w, "J2", "hablar encapuchado")                 # J2 sells out to the crows
+    pick(w, "J2", "«La Milicia no paga", step="sombra")
+    pick(w, "J2", "Desertar", step="desercion")
     old = w.secrets["el_faro"].psk
-    _dm(w, "J1", "hablar borin")
-    _pick(w, "J1", "borin", "mostrador", "Hablar de El Faro")
-    replies = _pick(w, "J1", "borin", "faro", "Cambiar las cerraduras")
+    dm(w, "J1", "hablar borin")
+    pick(w, "J1", "Hablar de El Faro", step="mostrador")
+    replies = pick(w, "J1", "Cambiar las cerraduras", step="faro")
     assert w.secrets["el_faro"].psk != old
     assert w.secrets["el_faro"].holders == {"J1"}      # keep=faction.milicia decided
     assert not any(r.target == "J2" for r in replies)  # the deserter hears nothing
@@ -122,12 +106,11 @@ def test_everything_survives_a_restart():
     w = _militia_town()
     _found_el_faro(w)
     psk = w.secrets["el_faro"].psk
-    w2 = restore(json.loads(json.dumps(snapshot(w))), w.campaign, w.origins,
-                 w.adventures, w.bestiary, w.npcs, w.quests, w.factions)
+    w2 = restore(json.loads(json.dumps(snapshot(w))), content_of(w))
     assert w2.founded == ["el_faro"]
     assert "el_faro" in w2.world_locations             # the room came back
     assert w2.secrets["el_faro"].psk == psk
-    _dm(w2, "J1", "ir el_faro")                        # and it is still walkable
+    dm(w2, "J1", "ir el_faro")                        # and it is still walkable
     assert w2.characters["J1"].location == "el_faro"
 
 
@@ -141,8 +124,7 @@ def test_restore_refuses_an_undeclared_founded_settlement():
     data = snapshot(w)
     data["founded"] = ["atlantida"]
     with pytest.raises(SaveError, match="atlantida"):
-        restore(data, w.campaign, w.origins, w.adventures, w.bestiary,
-                w.npcs, w.quests, w.factions)
+        restore(data, content_of(w))
 
 
 # --- the DM radio's side (pure planning; serial writing is transport) ----
@@ -184,8 +166,8 @@ def test_a_refused_door_still_delivers_the_faction_keys():
 
     with_char(w, "J9", name="Tarde", location="taberna")
     w.max_running = 0                                    # the door cannot open
-    _dm(w, "J9", "hablar encapuchado")
-    replies = _pick(w, "J9", "encapuchado", "sombra", "Alistarse")
+    dm(w, "J9", "hablar encapuchado")
+    replies = pick(w, "J9", "Alistarse", step="sombra")
     assert w.characters["J9"].faction == "milicia"
     assert "J9" in w.secrets["el_faro"].holders          # keyed despite the shut door
     assert any(r.kind == "dm" and r.target == "J9"
@@ -196,7 +178,7 @@ def test_settlement_ids_and_names_cannot_collide_with_secret_channels(tmp_path):
     import pytest
 
     from engine.errors import ContentError
-    from engine.loader import load_campaign
+    from engine.loader import Content, load_campaign, validate_content
 
     base = ('[campaign]\nid = "x"\nname = "X"\nkey_phrase = "x"\n'
             '[world]\nlocations = ["plaza"]\n[locations.plaza]\nname = "Plaza"\n'
@@ -216,18 +198,20 @@ def test_settlement_ids_and_names_cannot_collide_with_secret_channels(tmp_path):
         base2 + '[settlements.nido]\nname = "El Nido"\nregion = "plaza"\n'
                 'faction = "f"\nfound_when = ["quest.q"]\n', encoding="utf-8")
     with pytest.raises(ContentError, match="share the name"):
-        load_campaign(tmp_path / "name.toml")
+        # a clash between radio names is a cross-file check
+        validate_content(Content(load_campaign(tmp_path / "name.toml")))
 
 
 def test_an_edge_reading_a_non_edge_verb_is_warned():
-    from engine.loader import content_warnings
+    from engine.loader import Content, content_warnings
     from engine.model import Edge
     from helpers import load_all
 
     campaign, adventures, _, npcs, quests, factions = load_all()
     adventures["cripta_del_goblin"].chapters["descenso"].paths.append(
         Edge(to="victoria", conditions=["settlement.el_faro"]))
-    warnings = content_warnings(campaign, adventures, npcs, {}, quests, factions)
+    warnings = content_warnings(Content(campaign, adventures=adventures,
+                                        npcs=npcs, quests=quests, factions=factions))
     assert any("edges only understand" in w for w in warnings)
 
 
@@ -239,15 +223,15 @@ def test_delivery_and_radio_agree_on_the_channel_name():
 
     w = _militia_town()
     replies = _found_el_faro(w)
-    dm = next(r for r in replies if r.kind == "dm" and "clave" in r.text)
+    key_dm = next(r for r in replies if r.kind == "dm" and "clave" in r.text)
     [(_, radio_name, _)] = settlement_channel_plan(w)
-    assert radio_name in dm.text                       # "el_faro", the id
+    assert radio_name in key_dm.text                       # "el_faro", the id
 
 
 def test_hygiene_survives_settlements_without_secret_channels(tmp_path):
     """Round-2 regression: an indentation slip made content_warnings crash
     (UnboundLocalError) on a campaign with settlements and zero secrets."""
-    from engine.loader import content_warnings, load_campaign
+    from engine.loader import Content, content_warnings, load_campaign
 
     src = ('[campaign]\nid = "x"\nname = "X"\nkey_phrase = "x"\n'
            '[world]\nlocations = ["plaza"]\n[locations.plaza]\nname = "Plaza"\n'
@@ -256,7 +240,7 @@ def test_hygiene_survives_settlements_without_secret_channels(tmp_path):
            'faction = "f"\nfound_when = ["quest.q"]\n')
     (tmp_path / "c.toml").write_text(src, encoding="utf-8")
     campaign = load_campaign(tmp_path / "c.toml")
-    warnings = content_warnings(campaign, {}, {}, {}, {}, {"f": None})
+    warnings = content_warnings(Content(campaign, factions={"f": None}))
     assert any("nothing ever founds" in w for w in warnings)   # runs, and still warns
 
 
@@ -266,20 +250,20 @@ def test_an_unaffordable_payment_fails_whole_and_is_retryable():
     open, and earning the gold makes the retry work."""
     w = _militia_town()
     w.characters["J1"].gold = 10                       # cannot afford the 30
-    _dm(w, "J1", "hablar borin")
-    _pick(w, "J1", "borin", "mostrador", "Hablar de El Faro")
-    _pick(w, "J1", "borin", "faro", "Tomar la empresa")
-    _dm(w, "J1", "hablar borin")
-    _pick(w, "J1", "borin", "mostrador", "Hablar de El Faro")
-    replies = _pick(w, "J1", "borin", "faro", "Aportar materiales")
-    assert "no te alcanza" in _texts(replies).lower()
+    dm(w, "J1", "hablar borin")
+    pick(w, "J1", "Hablar de El Faro", step="mostrador")
+    pick(w, "J1", "Tomar la empresa", step="faro")
+    dm(w, "J1", "hablar borin")
+    pick(w, "J1", "Hablar de El Faro", step="mostrador")
+    replies = pick(w, "J1", "Aportar materiales", step="faro")
+    assert "no te alcanza" in texts(replies).lower()
     assert w.characters["J1"].gold == 10               # nothing was taken
     assert "materiales_aportados" not in w.characters["J1"].flags
     assert "el_faro" not in w.founded
     assert "J1" in w.pending                           # still talking: try again
 
     w.characters["J1"].gold = 40                       # the adventures paid off
-    replies = _pick(w, "J1", "borin", "faro", "Aportar materiales")
+    replies = pick(w, "J1", "Aportar materiales", step="faro")
     assert w.characters["J1"].gold == 10               # 40 - 30
     assert "el_faro" in w.founded                      # and the chain completed
 
@@ -289,7 +273,6 @@ def test_a_settlement_is_not_founded_before_its_chain_is_complete():
     `found_settlement` reached early raises nothing, and says so."""
     from engine import settlements
     from engine.state import QuestProgress
-    from helpers import new_world, with_char
     w = new_world()
     char = with_char(w, "J1", location="plaza")
     char.faction = "milicia"

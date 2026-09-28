@@ -1,11 +1,11 @@
-"""Every option of every conversation, walked (see tests/content_explorer.py).
+"""Every option of every conversation, walked (see tools/content_explorer.py).
 
 Marco, 2026-09-25: «revisa todas las posibles opciones que los personajes
 pueden tomar, cada camino y cada diálogo». This keeps that true for whatever
 content comes next — the alpha campaign included.
 """
 
-import content_explorer as ce
+from tools import content_explorer as ce
 
 
 def test_every_option_of_every_conversation_is_walked_cleanly():

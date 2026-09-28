@@ -20,16 +20,23 @@ losing it costs nothing) so `repetir` can resend it verbatim.
 from __future__ import annotations
 
 from .reply import Reply
+from .state import WorldState
 
-PACKET_BUDGET = 180
 # The single-packet budget: the firmware payload cap is ~237 bytes, but PKC
-# encryption and protocol overhead eat into it. Content warnings and the
-# transport's safety-net split use the same number.
+# encryption and protocol overhead eat into it. Content warnings use this
+# number; the transport's safety-net split keeps its own copy
+# (transport/meshtastic_transport.MAX_TEXT_BYTES), because the engine must
+# not import the transport — change both together.
+PACKET_BUDGET = 180
 HEADER_RESERVE = len("[99/99] ".encode("utf-8"))
 
 
-def pack(world, replies: list[Reply]) -> list[Reply]:
-    """Package one burst. Remembers each player's DM burst for `repetir`."""
+def pack(world: WorldState, replies: list[Reply]) -> list[Reply]:
+    """Package one burst.
+
+    Not pure: it also records each player's packaged DM burst in
+    `world.last_burst` — what `repetir` resends — so the host must pack
+    exactly what it sends, once."""
     out: list[Reply] = []
     groups: dict[tuple[str, str], list[Reply]] = {}
     for r in replies:

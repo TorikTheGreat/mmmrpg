@@ -34,9 +34,9 @@ from textual.widgets import (                                       # noqa: E402
 from textual.widgets.option_list import Option                      # noqa: E402
 from textual.worker import get_current_worker                       # noqa: E402
 
-from engine import vocab                                           # noqa: E402
-from ui.gm_cockpit import Prompt                                        # noqa: E402
+from engine import vocab                                            # noqa: E402
 from ui.links import DM_FEED, Feed, SerialLink, SimHub, radio_rooms  # noqa: E402
+from ui.widgets import Prompt                                       # noqa: E402
 
 POLL = 0.5
 NOTES_DIR = Path(__file__).resolve().parent.parent / "notes"
@@ -61,15 +61,15 @@ class Pane:
         self.status_line = f"[dim]{vocab.UI_NO_STATUS_YET}[/dim]"
 
     def deliver(self, feed: Feed) -> None:
-        self.feeds.setdefault(feed.channel, []).append(
+        self.feeds.setdefault(feed.where, []).append(
             f"[b]{feed.sender}[/b] {feed.text}")
         if _looks_like_status(feed.text):
             self.status_line = feed.text
-        if feed.channel != self.selected:
-            self.unread[feed.channel] = self.unread.get(feed.channel, 0) + 1
+        if feed.where != self.selected:
+            self.unread[feed.where] = self.unread.get(feed.where, 0) + 1
 
-    def local_echo(self, channel: str, text: str) -> None:
-        self.feeds.setdefault(channel, []).append(f"[cyan]{vocab.UI_YOU}[/cyan] {text}")
+    def local_echo(self, where: str, text: str) -> None:
+        self.feeds.setdefault(where, []).append(f"[cyan]{vocab.UI_YOU}[/cyan] {text}")
 
     def channel_options(self) -> list[Option]:
         out = []
@@ -82,6 +82,9 @@ class Pane:
 
 
 class PlayerClient(App):
+    """The client app: one tab per `Pane`, and one pump worker that alone
+    touches the links (and the sim hub) — see the module docstring."""
+
     CSS = """
     .channels { width: 22%; border: solid $primary; }
     .log     { width: 52%; border: solid $secondary; }
@@ -89,10 +92,8 @@ class PlayerClient(App):
     .stats   { height: 7; border: solid $accent; padding: 0 1; }
     .notes   { height: 1fr; border: solid $accent; }
     .input   { dock: bottom; }
-    #prompt-box { width: 60; padding: 1 2; background: $surface;
-                  border: thick $primary; align: center middle; }
-    Prompt { align: center middle; }
     """
+
     def __init__(self, panes: list[Pane], hub: SimHub | None) -> None:
         super().__init__()
         self.panes = panes
@@ -160,7 +161,7 @@ class PlayerClient(App):
         pane = self.panes[i]
         for f in feeds:
             pane.deliver(f)
-            if f.channel == pane.selected:
+            if f.where == pane.selected:
                 self.query_one(f"#log{i}", RichLog).write(
                     f"[b]{f.sender}[/b] {f.text}")
         self.query_one(f"#stats{i}", Static).update(pane.status_line)

@@ -1,7 +1,10 @@
-"""The project's two error vocabularies, both aimed at humans.
+"""The project's error vocabularies, all aimed at humans: `ContentError`
+(the content author), `SaveError` (the operator restoring a game) and
+`GmError` (the GM at the cockpit).
 
-Everything a content author or an operator can get wrong should surface as one
-of these, with a message naming the file/field/reference — never a traceback.
+Everything a content author, an operator or a GM can get wrong should
+surface as one of these, with a message naming the file/field/reference —
+never a traceback.
 """
 
 
@@ -16,7 +19,8 @@ class _HumanError(Exception):
 
 
 class ContentError(_HumanError):
-    """Error in campaign or origin content.
+    """Error in any content file (campaign, adventures, bestiary, origins,
+    NPCs, quests, factions) or across them.
 
     Carries a message aimed at the content author (which file, which field,
     what is wrong), not a stack trace. The loader validates on load and
@@ -33,6 +37,14 @@ class SaveError(_HumanError):
     loudly naming the exact reference, instead of being cleaned up in silence
     — in an alpha, hand-fixing the save is acceptable; hiding the error is not.
     The one exception is a conversation half-way that no longer fits the
-    content: it is closed with a note (store.restore), since it holds no
+    content: it is closed with a note (saves.restore), since it holds no
     value and redoing it costs one `hablar`.
     """
+
+
+class GmError(_HumanError, ValueError):
+    """A GM op refused: bad reference or impossible request, said plainly.
+
+    Raised by engine/gm.py before anything changes, so the cockpit can show
+    the message and carry on. Still a ValueError, as it always was, for any
+    front-end that catches that."""

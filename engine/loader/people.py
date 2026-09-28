@@ -1,12 +1,15 @@
-"""Origins (how a character is born), NPCs (people to talk to) and factions."""
+"""Origins (how a character is born), NPCs (people to talk to) and factions
+— the three content kinds that are mostly an identity plus, for the first
+two, an interaction graph (interactions.py)."""
 
 from __future__ import annotations
 
+from ..conditions import NO_FACTION
 from ..errors import ContentError
-from ..model import Faction, Npc, Origin
+from ..model import NOTICING_QUIET, NPC_NOTICINGS, Faction, Npc, Origin
 
 from .adventures import _noticing
-from .fields import _as_int, _keyed, _load_dir, _read_toml, _require
+from .fields import _coerce_int, _keyed, _load_dir, _read_toml, _require
 from .interactions import _interaction_from, _validate_interaction
 
 
@@ -16,16 +19,43 @@ def load_factions(directory) -> dict[str, Faction]:
 
 
 def load_faction(path) -> Faction:
+    """Load a single faction file: its id, name and description — all the
+    engine keeps of a faction (what belonging means is content)."""
     raw = _read_toml(path)
     ctx = str(path)
     fa = _require(raw, "faction", ctx)
     fid = _require(fa, "id", f"{ctx} [faction]")
-    if fid == "none":
+    if fid == NO_FACTION:
         raise ContentError(f"{ctx}: 'none' is reserved — `faction.none` is the "
                            f"condition for belonging to NO faction")
     return Faction(id=fid, name=fa.get("name", fid), description=fa.get("description", ""))
 
+
 # --- Origins -----------------------------------------------------------
+
+# What an origin option may not carry, and why: each would validate cleanly
+# and then do nothing (or something impossible) during creation. Checked in
+# this order, first hit reported.
+ORIGIN_FORBIDDEN = {
+    # Creation would silently ignore these (it always births into the
+    # world's spawn).
+    "enter/prologue": ("an origin cannot use enter/prologue — "
+                       "creation always ends at the world's spawn"),
+    # Conditions read a character, and during creation there is none yet —
+    # the option would simply never be shown to anyone, silently.
+    "conditions": ("an origin option cannot have conditions — there is no "
+                   "character yet to evaluate them against, so the option could "
+                   "never appear"),
+    "clear_flags": "an origin option cannot clear_flags — a new character has none to clear",
+    "announce": ("an origin option cannot announce — during creation the character "
+                 "stands in no room yet"),
+    "leave_faction": ("an origin option cannot leave a faction — a character being "
+                      "born belongs to none yet"),
+    "rotate_channel": ("an origin option cannot rotate a channel — a character being "
+                       "born holds nobody's trust to revoke"),
+    "found_settlement": ("an origin option cannot found a settlement — the prize "
+                         "belongs to a chain played in the world"),
+}
 
 
 def load_origins(directory) -> dict[str, Origin]:
@@ -46,46 +76,14 @@ def load_origin(path) -> Origin:
     _validate_interaction(graph, ctx)
     for sid, st in graph.steps.items():
         for opt in st.options:
-            if opt.enter or opt.prologue:
-                # Creation would silently ignore these (it always births into
-                # the world's spawn); accepting them would let an author write
-                # an ending that validates cleanly and does nothing.
-                raise ContentError(
-                    f"{ctx} [steps.{sid}]: an origin cannot use enter/prologue — "
-                    f"creation always ends at the world's spawn")
-            if opt.conditions:
-                # Equally dead: conditions read a character, and during
-                # creation there is none yet — the option would simply never
-                # be shown to anyone, silently.
-                raise ContentError(
-                    f"{ctx} [steps.{sid}]: an origin option cannot have "
-                    f"conditions — there is no character yet to evaluate them "
-                    f"against, so the option could never appear")
-            if opt.clear_flags:
-                raise ContentError(
-                    f"{ctx} [steps.{sid}]: an origin option cannot clear_flags — "
-                    f"a new character has none to clear")
-            if opt.announce:
-                raise ContentError(
-                    f"{ctx} [steps.{sid}]: an origin option cannot announce — "
-                    f"during creation the character stands in no room yet")
-            if opt.leave_faction:
-                raise ContentError(
-                    f"{ctx} [steps.{sid}]: an origin option cannot leave a faction — "
-                    f"a character being born belongs to none yet")
-            if opt.rotate_channel:
-                raise ContentError(
-                    f"{ctx} [steps.{sid}]: an origin option cannot rotate a channel — "
-                    f"a character being born holds nobody's trust to revoke")
-            if opt.found_settlement:
-                raise ContentError(
-                    f"{ctx} [steps.{sid}]: an origin option cannot found a settlement — "
-                    f"the prize belongs to a chain played in the world")
+            for fields, reason in ORIGIN_FORBIDDEN.items():
+                if any(getattr(opt, f) for f in fields.split("/")):
+                    raise ContentError(f"{ctx} [steps.{sid}]: {reason}")
     return Origin(id=oid, name=og.get("name", oid), intro=og.get("intro", ""), graph=graph,
-                  order=_as_int(og.get("order", 0), "order", f"{ctx} [origin]"))
+                  order=_coerce_int(og.get("order", 0), "order", f"{ctx} [origin]"))
+
 
 # --- NPCs: people as placeable content ---------------------------------
-
 
 def load_npcs(directory) -> dict[str, Npc]:
     """Load every `*.toml` in an npcs directory.
@@ -106,10 +104,9 @@ def load_npc(path) -> Npc:
                                  _require(np, "start", f"{ctx} [npc]"), ctx)
     _validate_interaction(dialogue, ctx)
     return Npc(id=nid, name=np.get("name", nid), description=np.get("description", ""),
-               perception=_as_int(np.get("perception", 0), "perception", f"{ctx} [npc]"),
-               #  NPCs don't fight, so "attack" is monsters-only.
-               on_noticing=_noticing(np, f"{ctx} [npc]", allowed=("shout", "quiet"),
-                                     default="quiet"),
+               perception=_coerce_int(np.get("perception", 0), "perception", f"{ctx} [npc]"),
+               on_noticing=_noticing(np, f"{ctx} [npc]", allowed=NPC_NOTICINGS,
+                                     default=NOTICING_QUIET),
                private=bool(np.get("private", False)),
                farewell=str(np.get("farewell", "")),
                dialogue=dialogue)

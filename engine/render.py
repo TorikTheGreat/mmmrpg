@@ -4,8 +4,7 @@ the guided flows so a given piece of text is formatted in exactly one place.
 
 from __future__ import annotations
 
-from . import stealth
-from . import vocab
+from . import stealth, vocab
 from .model import EQUIPMENT_SLOTS, Shop
 from .state import Character, WorldState
 
@@ -53,7 +52,7 @@ def loc_ref(world: WorldState, location: str) -> str:
         return name
     if label == location:
         return f"{name} ({label})"              # a world room: its id IS its channel
-    return f"{name} (canal {label})"
+    return vocab.LOC_REF_CHANNEL.format(name=name, channel=label)
 
 
 def go_options(world: WorldState, char: Character) -> str:
@@ -73,8 +72,9 @@ def _dest_ref(world: WorldState, dest: str) -> str:
     player's radio keeps the names it was provisioned with), the channel is
     said too; when they match, '(id)' already names the channel."""
     label = world.channel_label(dest)
-    extra = f", canal {label}" if label and label != dest else ""
-    return f"{loc_name(world, dest)} ({dest}{extra})"
+    if label and label != dest:
+        return vocab.DEST_REF_CHANNEL.format(name=loc_name(world, dest), id=dest, channel=label)
+    return f"{loc_name(world, dest)} ({dest})"
 
 
 def help_list() -> str:
@@ -90,25 +90,11 @@ def look_text(world: WorldState, node: str, char: Character) -> str:
     viewer: hidden occupants show up only for whoever noticed them (mirar
     tells you what YOU know). One fact per line, so a long look splits
     cleanly across packets."""
-    parts: list[str] = []
-    loc = world.location(char.location)
-    if loc:
-        parts.append(f"{loc_ref(world, char.location)}: {loc.description}")
     others = [c.name for n, c in sorted(world.characters.items())
               if c.location == char.location and c is not char
-              and stealth.visible_to(node, c, n)]
-    parts.append(vocab.LOOK_HERE.format(who=", ".join(others)) if others else vocab.LOOK_ALONE)
-    inst = world.instance_for(char)
-    creatures = [m.name for m in (inst.monsters.values() if inst else [])
-                 if m.location == char.location and m.alive]
-    if creatures:
-        parts.append(vocab.LOOK_CREATURES.format(who=", ".join(creatures)))
-    npcs = world.npcs_for(char)
-    if npcs:
-        # "Name (id)": what they're called, and what to type after `hablar`.
-        listed = ", ".join(f"{n.name} ({n.id})" for n in npcs)
-        parts.append(vocab.LOOK_NPCS.format(who=listed))
-    parts.append(go_options(world, char))       # the exits: never make them guess
+              and stealth.visible_to(node, n, c)]
+    people = vocab.LOOK_HERE.format(who=", ".join(others)) if others else vocab.LOOK_ALONE
+    parts = _room_lines(world, char, people)
     shop = world.campaign.shop
     if shop and shop.location == char.location:
         parts.append(_shop_wares(world, shop))
@@ -120,14 +106,23 @@ def room_text(world: WorldState, char: Character) -> str:
     viewer: every visible player listed, then what `mirar` would add — the
     creatures, who to talk to, the exits. `char` is any occupant; only the
     exits depend on who asks, and everyone in an adventure room shares them."""
+    here = [c.name for _, c in sorted(world.characters.items())
+            if c.location == char.location and c.alive and not c.sneaking]
+    people = vocab.LOOK_PARTY.format(who=", ".join(here)) if here else None
+    return "\n".join(_room_lines(world, char, people))
+
+
+def _room_lines(world: WorldState, char: Character, people: str | None) -> list[str]:
+    """What `mirar` and a room's broadcast share, one fact per line: the room
+    and the channel carrying it, who is there (`people`, as the caller sees
+    them), the creatures, who to talk to, and the exits (never make them
+    guess)."""
     parts: list[str] = []
     loc = world.location(char.location)
     if loc:
         parts.append(f"{loc_ref(world, char.location)}: {loc.description}")
-    here = [c.name for _, c in sorted(world.characters.items())
-            if c.location == char.location and c.alive and not c.sneaking]
-    if here:
-        parts.append(vocab.LOOK_PARTY.format(who=", ".join(here)))
+    if people:
+        parts.append(people)
     inst = world.instance_for(char)
     creatures = [m.name for m in (inst.monsters.values() if inst else [])
                  if m.location == char.location and m.alive]
@@ -135,16 +130,20 @@ def room_text(world: WorldState, char: Character) -> str:
         parts.append(vocab.LOOK_CREATURES.format(who=", ".join(creatures)))
     npcs = world.npcs_for(char)
     if npcs:
-        parts.append(vocab.LOOK_NPCS.format(who=", ".join(f"{n.name} ({n.id})" for n in npcs)))
+        # "Name (id)": what they're called, and what to type after `hablar`.
+        listed = ", ".join(f"{n.name} ({n.id})" for n in npcs)
+        parts.append(vocab.LOOK_NPCS.format(who=listed))
     parts.append(go_options(world, char))
-    return "\n".join(parts)
+    return parts
 
 
 def _shop_wares(world: WorldState, shop: Shop) -> str:
     lines = [vocab.SHOP_HEADER]
     for it in shop.items:
-        qty = "" if it.stock is None else f" [x{world.shop_stock.get(it.id, 0)}]"
-        lines.append(f"{it.name} ({it.id}): {it.price}o{qty}")
+        stock = ("" if it.stock is None
+                 else vocab.SHOP_STOCK.format(n=world.shop_stock.get(it.id, 0)))
+        lines.append(vocab.SHOP_LINE.format(name=it.name, id=it.id, price=it.price,
+                                            stock=stock))
     return "\n".join(lines)
 
 
@@ -172,9 +171,6 @@ def item_refs(catalog: dict, item_ids: list[str], worn: frozenset = frozenset())
 
 def inventory_names(world: WorldState, char: Character) -> list[str]:
     """The inventory as shown: name and id, repeats grouped, worn marked."""
-    worn = frozenset(world.equipped_item(char, slot).id for slot in EQUIPMENT_SLOTS
-                     if world.equipped_item(char, slot))
-    catalog = world.campaign.shop.by_id() if world.campaign.shop else {}
-    return item_refs(catalog, char.inventory, worn)
-
-
+    on = (world.equipped_item(char, slot) for slot in EQUIPMENT_SLOTS)
+    worn = frozenset(item.id for item in on if item)
+    return item_refs(world.campaign.item_catalog(), char.inventory, worn)

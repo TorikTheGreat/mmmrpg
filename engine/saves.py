@@ -1,16 +1,17 @@
-"""Persistence: snapshot the runtime state, restore it, keep it on disk.
+"""Save files: snapshot the runtime state, restore it, keep it on disk.
 
 Same pattern as the transport: the game logic never talks to storage — it
-works on a `WorldState` in memory, a `Store` backend loads at boot and saves
-after each transition. Only *runtime* is persisted (characters, running
-adventures, pending flows, stock, combats, seeds); content is reloaded from
-the TOML files, and the save references it by id. That is what makes a save
-a portable file: bundle + save travel together, and `restore` validates one
-against the other so partidas from different campaigns can never mix.
+works on a `WorldState` in memory, a `SaveBackend` loads at boot and saves
+after each transition (host/session.py drives both). Only *runtime* is
+persisted (characters, running adventures, pending flows, stock, combats,
+seeds); content is reloaded from the TOML files, and the save references it
+by id. That is what makes a save a portable file: bundle + save travel
+together, and `restore` validates one against the other so games from
+different campaigns can never mix.
 
 Restoring is strict: a save naming a different campaign, or referencing
 content that no longer exists, raises `SaveError` naming the exact reference
-(see the class docstring for why loud beats silent here).
+(errors.SaveError says why loud beats silent here).
 
 Turn deadlines are wall-clock and are NOT persisted: by the time a crashed
 node restarts they have long expired, and expiring a player's turn because
@@ -23,32 +24,34 @@ from __future__ import annotations
 
 import json
 import os
-import random
 from pathlib import Path
 
 from . import reserved_flags
 from .errors import SaveError
-from .model import STATS, Adventure, Campaign, Faction, Monster, Npc, Origin, Quest
+from .loader import Content
+from .model import MONSTER_NOTICINGS, STATS, Campaign
 from .state import (
-    AdventureInstance, Character, CombatState, MonsterInstance, PendingCreation,
-    PendingDialogue, QuestProgress, RosterEntry, SecretChannelState, WorldState,
-    roll_effect,
+    CREATION_STAGES, DIALOGUE_KINDS, DIALOGUE_MODES, DIALOGUE_NPC, DIALOGUE_PARLEY,
+    STAGE_CHOOSE_ORIGIN, STAGE_DESCRIBE, STAGE_STEP, AdventureInstance, Character,
+    CombatState, MonsterInstance, PendingCreation, PendingDialogue, QuestProgress,
+    RosterEntry, SecretChannelState, WorldState, valid_effect,
 )
 
-SAVE_FORMAT = 5     # bump on breaking layout changes, so old saves can be migrated
+# Bump on breaking layout changes, so old saves can be migrated (`_migrate`).
 # 1 -> 2: pending entries carry a `kind` discriminator, roster entries became
 # {home, door} objects, `dialogue_counter` joined the counters, and the world
 # gained `world_flags` plus per-character `quests` (objective named by id).
-# 2 -> 3 (hito 15): characters carry stealth/perception/initiative plus
-# sneaking/noticed_by, monsters carry perception/initiative, and the world
-# gained `stealth_counter`. Migrated in place (`_migrate`): everything
-# defaults to 0/hidden-nothing — a pre-stealth character is untrained, and a
-# mid-save monster only picks up its content stats when it respawns.
+# 2 -> 3 (stealth, 2026-07-24): characters carry stealth/perception/initiative
+# plus sneaking/noticed_by, monsters carry perception/initiative, and the world
+# gained `stealth_counter`. Everything defaults to 0/hidden-nothing — a
+# pre-stealth character is untrained, and a mid-save monster only picks up
+# its content stats when it respawns.
 # 3 -> 4: monsters carry `on_noticing` (their reaction to catching a sneaker,
 # Marco's design). Migrated to "shout" — the pre-existing behavior.
 # 4 -> 5 (2026-09-27): the flag names the engine reserves became English
 # (`vencio.` -> `defeated.`, `visto_por.` -> `seen_by.`, ... see
 # engine/reserved_flags.py): renamed on characters and in pending creations.
+SAVE_FORMAT = 5
 
 
 # --- snapshot: WorldState -> plain dict --------------------------------
@@ -153,22 +156,17 @@ def _combat_data(c: CombatState) -> dict:
 
 # --- restore: dict + content -> WorldState -----------------------------
 
-def restore(data: dict, campaign: Campaign, origins: dict[str, Origin],
-            adventures: dict[str, Adventure], bestiary: dict[str, Monster],
-            npcs: dict[str, Npc] | None = None,
-            quests: dict[str, Quest] | None = None,
-            factions: dict[str, Faction] | None = None) -> WorldState:
+def restore(data: dict, content: Content) -> WorldState:
     """Rebuild a `WorldState` from a snapshot, validating it against content.
 
-    The content given here is the freshly (re)loaded bundle — the save only
-    holds references into it. Raises `SaveError` on the first reference that
-    no longer resolves — including shape corruption (a list where an object
+    `content` is the freshly (re)loaded bundle — the save only holds
+    references into it. Raises `SaveError` on the first reference that no
+    longer resolves — including shape corruption (a list where an object
     should be): every failure a hand-edited save can cause must come out as a
     SaveError the host renders as "fix or remove", never a raw traceback.
     """
     try:
-        return _restore(data, campaign, origins, adventures, bestiary, npcs, quests,
-                        factions)
+        return _restore(data, content)
     except SaveError:
         raise
     except (TypeError, AttributeError, ValueError, KeyError) as e:
@@ -177,11 +175,7 @@ def restore(data: dict, campaign: Campaign, origins: dict[str, Origin],
         raise SaveError(f"save is malformed: {type(e).__name__}: {e}")
 
 
-def _restore(data: dict, campaign: Campaign, origins: dict[str, Origin],
-             adventures: dict[str, Adventure], bestiary: dict[str, Monster],
-             npcs: dict[str, Npc] | None = None,
-             quests: dict[str, Quest] | None = None,
-             factions: dict[str, Faction] | None = None) -> WorldState:
+def _restore(data: dict, content: Content) -> WorldState:
     """The restore body. Rebuild order is load-bearing: running adventures
     first (characters validate their rooms and roster against them), then
     characters, then pending flows and combats (both reference characters).
@@ -189,70 +183,94 @@ def _restore(data: dict, campaign: Campaign, origins: dict[str, Origin],
     fmt = _migrate(data)
     if fmt != SAVE_FORMAT:
         raise SaveError(f"save format {fmt!r} not supported (expected {SAVE_FORMAT})")
+    campaign = content.campaign
     saved_campaign = data.get("campaign")
     if saved_campaign != campaign.id:
         raise SaveError(f"save belongs to campaign '{saved_campaign}', "
                         f"but the loaded content is '{campaign.id}'")
 
     world = WorldState(
-        campaign=campaign, origins=origins, adventures=adventures, bestiary=bestiary,
-        npcs=npcs or {}, quests=quests or {}, factions=factions or {},
-        flags=set(_str_items(data, "world_flags", "save")),
+        campaign=campaign, origins=content.origins, adventures=content.adventures,
+        bestiary=content.bestiary, npcs=content.npcs, quests=content.quests,
+        factions=content.factions,
+        flags=set(_str_list(data, "world_flags", "save")),
         founded=_founded(data, campaign),
-        world_seed=_int(data, "world_seed", "save"),
-        seed_counter=_int(data, "seed_counter", "save"),
-        combat_counter=_int(data, "combat_counter", "save"),
-        dialogue_counter=_int(data, "dialogue_counter", "save"),
-        raid_counter=_as_int(data.get("raid_counter", 0), "save field 'raid_counter'"),
-        stealth_counter=_as_int(data.get("stealth_counter", 0), "save field 'stealth_counter'"),
-        max_running=_int(data, "max_running", "save"),
-        shop_stock={k: _as_int(v, f"shop_stock['{k}']") for k, v in data.get("shop_stock", {}).items()},
+        world_seed=_require_int(data, "world_seed", "save"),
+        seed_counter=_require_int(data, "seed_counter", "save"),
+        combat_counter=_require_int(data, "combat_counter", "save"),
+        dialogue_counter=_require_int(data, "dialogue_counter", "save"),
+        # Optional: the raid stream arrived without a format bump, so a
+        # format-2 save may lack it. stealth_counter is added by `_migrate`.
+        raid_counter=_strict_int(data.get("raid_counter", 0), "save field 'raid_counter'"),
+        stealth_counter=_require_int(data, "stealth_counter", "save"),
+        max_running=_require_int(data, "max_running", "save"),
+        shop_stock={k: _strict_int(v, f"shop_stock['{k}']")
+                    for k, v in data.get("shop_stock", {}).items()},
     )
     for aid, raw in data.get("running", {}).items():
         world.running[aid] = _restore_instance(aid, raw, world)
     for node, raw in data.get("characters", {}).items():
         world.characters[node] = _restore_character(node, raw, world)
     for node, raw in data.get("pending", {}).items():
-        if raw.get("kind") in ("npc", "prologue", "parley"):
-            # A conversation half-way is the one thing a restore may let go
-            # (Marco, 2026-09-25): content edited mid-talk — an option added,
-            # a step renamed — must not keep the whole game from booting,
-            # and redoing it costs one `hablar`. Everything that has value
-            # (items, quests, gold, places) stays strictly validated.
-            try:
-                world.pending[node] = _restore_pending(node, raw, world)
-            except SaveError as e:
-                world.restore_notes.append(f"closed a stale conversation: {e}")
-            continue
-        world.pending[node] = _restore_pending(node, raw, world)
+        _restore_pending_into(world, node, raw)
     for loc, raw in data.get("combats", {}).items():
         world.combats[loc] = _restore_combat(loc, raw, world)
+    _restore_secrets(data, world)
+    _validate_stock(world)
+    _fill_new_stock(world)
+    return world
+
+
+def _restore_pending_into(world: WorldState, node: str, raw: dict) -> None:
+    """One pending flow back into `world.pending`.
+
+    A conversation half-way is the one thing a restore may let go (Marco,
+    2026-09-25): content edited mid-talk — an option added, a step renamed —
+    must not keep the whole game from booting, and redoing it costs one
+    `hablar`. Everything that has value (items, quests, gold, places) stays
+    strictly validated."""
+    if raw.get("kind") not in DIALOGUE_KINDS:
+        world.pending[node] = _restore_pending(node, raw, world)
+        return
+    try:
+        world.pending[node] = _restore_pending(node, raw, world)
+    except SaveError as e:
+        world.restore_notes.append(f"closed a stale conversation: {e}")
+
+
+def _restore_secrets(data: dict, world: WorldState) -> None:
+    """The keyed channels' live state. The key itself is opaque data — only
+    the reference and the shape are checked. Holders may name nodes with no
+    character (died, re-rolled): the key was delivered to the NODE and cannot
+    be un-delivered."""
+    campaign = world.campaign
     for cid, raw in data.get("secrets", {}).items():
-        # The key itself is opaque data — only the reference and the shape are
-        # checked. Holders may name nodes with no character (died, re-rolled):
-        # the key was delivered to the NODE and cannot be un-delivered.
         if cid not in campaign.secret_channels and cid not in campaign.settlements:
             raise SaveError(f"keyed channel '{cid}' is not in the loaded content")
         psk = raw.get("psk") if isinstance(raw, dict) else None
         if not isinstance(psk, str):
             raise SaveError(f"secret channel '{cid}': psk must be a string, "
                             f"got {psk!r}")
-        holders = set(_str_items(raw, "holders", f"secret channel '{cid}'"))
+        holders = set(_str_list(raw, "holders", f"secret channel '{cid}'"))
         if holders and not psk:
             # grant() mints before adding the first holder, so this state is
             # impossible live — and restoring it would hand players a blank
             # key and make rotation silently no-op on the `not psk` guard.
             raise SaveError(f"secret channel '{cid}': has holders but no psk")
         world.secrets[cid] = SecretChannelState(psk=psk, holders=holders)
-    _validate_stock(world)
-    # Content may have grown since the save: an item added to the shop has no
-    # stock entry yet (absence means "did not exist then", not "sold out"), so
-    # it starts at its content default — the save only overrides what it knew.
-    if campaign.shop:
-        for it in campaign.shop.items:
-            if it.stock is not None and it.id not in world.shop_stock:
-                world.shop_stock[it.id] = it.stock
-    return world
+
+
+def _fill_new_stock(world: WorldState) -> None:
+    """Content may have grown since the save: an item added to the shop has
+    no stock entry yet (absence means "did not exist then", not "sold out"),
+    so it starts at its content default — the save only overrides what it
+    knew."""
+    shop = world.campaign.shop
+    if not shop:
+        return
+    for it in shop.items:
+        if it.stock is not None and it.id not in world.shop_stock:
+            world.shop_stock[it.id] = it.stock
 
 
 def _migrate(data: dict) -> object:
@@ -261,7 +279,7 @@ def _migrate(data: dict) -> object:
     Returns the resulting format tag (whatever it is — the caller still
     rejects anything that isn't current, so an unknown or future format
     fails with the same clear error as before)."""
-    if data.get("save_format") == 2:                       # 2 -> 3: stealth (hito 15)
+    if data.get("save_format") == 2:                       # 2 -> 3: stealth
         data.setdefault("stealth_counter", 0)
         for c in data.get("characters", {}).values():
             for stat in ("stealth", "perception", "initiative"):
@@ -294,35 +312,51 @@ def _migrate(data: dict) -> object:
 
 
 def _restore_character(node: str, raw: dict, world: WorldState) -> Character:
-    """One character back from the save, every reference resolved: their room
-    (current chapter if alive inside an adventure; any of its rooms if dead —
-    transitions only relocate the living), their items, quests and faction."""
+    """One character back from the save, every reference resolved: their
+    room, their items and equipment, quests and faction."""
     ctx = f"character '{node}'"
     char = Character(
-        name=_str(raw, "name", ctx), origin=raw.get("origin", ""),
+        name=_require_str(raw, "name", ctx), origin=raw.get("origin", ""),
         description=raw.get("description", ""), backstory=[str(s) for s in raw.get("backstory", [])],
-        max_hp=_int(raw, "max_hp", ctx), hp=_int(raw, "hp", ctx),
-        gold=_int(raw, "gold", ctx), attack=_int(raw, "attack", ctx),
-        hit_chance=_int(raw, "hit_chance", ctx),
-        stealth=_int(raw, "stealth", ctx), perception=_int(raw, "perception", ctx),
-        initiative=_int(raw, "initiative", ctx),
-        location=_str(raw, "location", ctx), inventory=_str_items(raw, "inventory", ctx),
-        creation_seed=_int(raw, "creation_seed", ctx), adventure=raw.get("adventure", ""),
-        flags=set(_str_items(raw, "flags", ctx)),
+        max_hp=_require_int(raw, "max_hp", ctx), hp=_require_int(raw, "hp", ctx),
+        gold=_require_int(raw, "gold", ctx), attack=_require_int(raw, "attack", ctx),
+        hit_chance=_require_int(raw, "hit_chance", ctx),
+        stealth=_require_int(raw, "stealth", ctx), perception=_require_int(raw, "perception", ctx),
+        initiative=_require_int(raw, "initiative", ctx),
+        location=_require_str(raw, "location", ctx), inventory=_str_list(raw, "inventory", ctx),
+        creation_seed=_require_int(raw, "creation_seed", ctx), adventure=raw.get("adventure", ""),
+        flags=set(_str_list(raw, "flags", ctx)),
         faction=str(raw.get("faction", "")),
     )
-    sneaking = raw.get("sneaking", False)
-    if not isinstance(sneaking, bool):
-        raise SaveError(f"{ctx}: field 'sneaking' must be true/false, got {sneaking!r}")
-    char.sneaking = sneaking
-    char.noticed_by = set(_str_items(raw, "noticed_by", ctx))
-    if char.noticed_by and not char.sneaking:
-        # reveal() always clears both together; a save that disagrees is corrupt.
-        raise SaveError(f"{ctx}: has noticed_by but is not sneaking")
+    _restore_stealth(char, raw, ctx)
     if char.faction and char.faction not in world.factions:
         raise SaveError(f"{ctx}: faction '{char.faction}' is not in the loaded content")
     if char.origin and char.origin not in world.origins:
         raise SaveError(f"{ctx}: origin '{char.origin}' is not in the loaded content")
+    _check_room(node, char, world, ctx)
+    known_items = world.campaign.item_ids()
+    for item in char.inventory:
+        if item not in known_items:
+            raise SaveError(f"{ctx}: inventory item '{item}' is not in the loaded content")
+    _restore_equipment(char, raw, world, ctx)
+    _restore_quests(char, raw, world, ctx)
+    return char
+
+
+def _restore_stealth(char: Character, raw: dict, ctx: str) -> None:
+    sneaking = raw.get("sneaking", False)
+    if not isinstance(sneaking, bool):
+        raise SaveError(f"{ctx}: field 'sneaking' must be true/false, got {sneaking!r}")
+    char.sneaking = sneaking
+    char.noticed_by = set(_str_list(raw, "noticed_by", ctx))
+    if char.noticed_by and not char.sneaking:
+        # reveal() always clears both together; a save that disagrees is corrupt.
+        raise SaveError(f"{ctx}: has noticed_by but is not sneaking")
+
+
+def _check_room(node: str, char: Character, world: WorldState, ctx: str) -> None:
+    """The character's room exists where they are: the world, or — inside an
+    adventure they are on the roster of — a room of that adventure."""
     if char.adventure:
         inst = world.running.get(char.adventure)
         if inst is None:
@@ -340,21 +374,23 @@ def _restore_character(node: str, raw: dict, world: WorldState) -> Character:
     if char.location and char.location not in rooms:
         raise SaveError(f"{ctx}: location '{char.location}' does not exist "
                         f"(known here: {sorted(rooms)})")
-    known_items = world.campaign.item_ids()
-    for item in char.inventory:
-        if item not in known_items:
-            raise SaveError(f"{ctx}: inventory item '{item}' is not in the loaded content")
+
+
+def _restore_equipment(char: Character, raw: dict, world: WorldState, ctx: str) -> None:
     # Optional (saves before 2026-09-24 had no equipment): absent = nothing on.
     equipped = raw.get("equipped", {})
     if not isinstance(equipped, dict):
         raise SaveError(f"{ctx}: field 'equipped' must be a table, got {equipped!r}")
-    catalog = world.campaign.shop.by_id() if world.campaign.shop else {}
+    catalog = world.campaign.item_catalog()
     for slot, item in equipped.items():
         if item not in char.inventory:
             raise SaveError(f"{ctx}: equips '{item}', which it does not carry")
         if catalog[item].slot != slot:
             raise SaveError(f"{ctx}: '{item}' is not worn in slot '{slot}'")
     char.equipped = {str(k): str(v) for k, v in equipped.items()}
+
+
+def _restore_quests(char: Character, raw: dict, world: WorldState, ctx: str) -> None:
     for qid, raw_p in raw.get("quests", {}).items():
         quest = world.quests.get(qid)
         if quest is None:
@@ -362,7 +398,7 @@ def _restore_character(node: str, raw: dict, world: WorldState) -> Character:
         done = raw_p.get("done", False)
         if not isinstance(done, bool):
             # bool(...) would silently turn "false" (a truthy string) into a
-            # completed quest — the same paranoia as _as_int, for the same reason.
+            # completed quest — the same paranoia as _strict_int, for the same reason.
             raise SaveError(f"{ctx}: quest '{qid}' field 'done' must be true/false, "
                             f"got {done!r}")
         if done:
@@ -370,35 +406,34 @@ def _restore_character(node: str, raw: dict, world: WorldState) -> Character:
             continue
         # An unfinished quest names its current objective by id; resolving it
         # against the (possibly edited) content is what makes drift loud.
-        oid = _str(raw_p, "objective", f"{ctx} quest '{qid}'")
+        oid = _require_str(raw_p, "objective", f"{ctx} quest '{qid}'")
         ids = [o.id for o in quest.objectives]
         if oid not in ids:
             raise SaveError(f"{ctx}: quest '{qid}' is on objective '{oid}', which is "
                             f"no longer one of its objectives {ids}")
         char.quests[qid] = QuestProgress(objective=ids.index(oid), done=False)
-    return char
 
 
 def _restore_pending(node: str, raw: dict,
                      world: WorldState) -> PendingCreation | PendingDialogue:
     kind = raw.get("kind")
-    if kind in ("npc", "prologue", "parley"):
+    if kind in DIALOGUE_KINDS:
         return _restore_dialogue(node, kind, raw, world)
     if kind != "creation":
         raise SaveError(f"pending '{node}': unknown kind {kind!r}")
     ctx = f"pending creation '{node}'"
     p = PendingCreation(
-        name=_str(raw, "name", ctx), seed=_int(raw, "seed", ctx),
-        stage=raw.get("stage", "choose_origin"), description=raw.get("description", ""),
+        name=_require_str(raw, "name", ctx), seed=_require_int(raw, "seed", ctx),
+        stage=raw.get("stage", STAGE_CHOOSE_ORIGIN), description=raw.get("description", ""),
         origin=raw.get("origin"), step=raw.get("step"),
-        shown=[_as_int(i, f"{ctx} shown") for i in raw.get("shown", [])],
+        shown=[_strict_int(i, f"{ctx} shown") for i in raw.get("shown", [])],
         effects=[dict(e) for e in raw.get("effects", [])],
-        backstory=_str_items(raw, "backstory", ctx),
-        flags=_str_items(raw, "flags", ctx),
-        items=_str_items(raw, "items", ctx),
-        world_flags=_str_items(raw, "world_flags", ctx),
-        quest_ids=_str_items(raw, "quest_ids", ctx),
-        channel_ids=_str_items(raw, "channel_ids", ctx),
+        backstory=_str_list(raw, "backstory", ctx),
+        flags=_str_list(raw, "flags", ctx),
+        items=_str_list(raw, "items", ctx),
+        world_flags=_str_list(raw, "world_flags", ctx),
+        quest_ids=_str_list(raw, "quest_ids", ctx),
+        channel_ids=_str_list(raw, "channel_ids", ctx),
         faction=str(raw.get("faction", "")),
     )
     for qid in p.quest_ids:
@@ -409,14 +444,14 @@ def _restore_pending(node: str, raw: dict,
             raise SaveError(f"{ctx}: pending channel '{cid}' is not in the loaded content")
     if p.faction and p.faction not in world.factions:
         raise SaveError(f"{ctx}: pending faction '{p.faction}' is not in the loaded content")
-    if p.stage not in ("choose_origin", "step", "describe"):
+    if p.stage not in CREATION_STAGES:
         raise SaveError(f"{ctx}: unknown stage '{p.stage}'")
     # Past choose_origin, an origin (and, mid-walk, a step) must exist: the
     # flow would otherwise KeyError on the player's very next DM — and since
     # the save still holds the bad pending, crash the node again on relaunch.
-    if p.stage in ("step", "describe") and p.origin is None:
+    if p.stage in (STAGE_STEP, STAGE_DESCRIBE) and p.origin is None:
         raise SaveError(f"{ctx}: stage '{p.stage}' but no origin chosen")
-    if p.stage == "step" and p.step is None:
+    if p.stage == STAGE_STEP and p.step is None:
         raise SaveError(f"{ctx}: stage 'step' but no current step")
     if p.origin is not None:
         origin = world.origins.get(p.origin)
@@ -424,7 +459,7 @@ def _restore_pending(node: str, raw: dict,
             raise SaveError(f"{ctx}: origin '{p.origin}' is not in the loaded content")
         if p.step is not None and p.step not in origin.graph.steps:
             raise SaveError(f"{ctx}: step '{p.step}' is not in origin '{p.origin}'")
-        if p.stage == "step":
+        if p.stage == STAGE_STEP:
             # The player's next answer indexes options via `shown`; unchecked,
             # a corrupt save turns their "1" into an IndexError that kills the
             # node — and again on every relaunch. Empty `shown` is just as bad:
@@ -442,9 +477,7 @@ def _restore_pending(node: str, raw: dict,
             if not isinstance(expr, str):
                 raise SaveError(f"{ctx}: effect '{stat}={expr!r}' must be a string "
                                 f"(use \"+2\", \"-1\", \"+1d4\")")
-            try:
-                roll_effect(expr, random.Random(0))   # the real parser is the validator
-            except ValueError:
+            if not valid_effect(expr):
                 raise SaveError(f"{ctx}: malformed effect '{stat}={expr}'")
     return p
 
@@ -452,22 +485,22 @@ def _restore_pending(node: str, raw: dict,
 def _restore_dialogue(node: str, kind: str, raw: dict, world: WorldState) -> PendingDialogue:
     ctx = f"pending dialogue '{node}'"
     p = PendingDialogue(
-        kind=kind, source=_str(raw, "source", ctx), step=_str(raw, "step", ctx),
-        shown=[_as_int(i, f"{ctx} shown") for i in raw.get("shown", [])],
+        kind=kind, source=_require_str(raw, "source", ctx), step=_require_str(raw, "step", ctx),
+        shown=[_strict_int(i, f"{ctx} shown") for i in raw.get("shown", [])],
         location=raw.get("location", ""), mode=raw.get("mode", ""),
     )
-    if p.mode not in ("", "scene", "decision"):
+    if p.mode not in DIALOGUE_MODES:
         raise SaveError(f"{ctx}: mode must be '', 'scene' or 'decision', got {p.mode!r}")
-    if kind == "npc":
+    if kind == DIALOGUE_NPC:
         npc = world.npcs.get(p.source)
         if npc is None:
             raise SaveError(f"{ctx}: npc '{p.source}' is not in the loaded content")
         graph = npc.dialogue
-    elif kind == "parley":
-        graph = next((inst.adventure.parleys[p.source] for inst in world.running.values()
-                      if p.source in inst.adventure.parleys), None)
-        if graph is None:
+    elif kind == DIALOGUE_PARLEY:
+        inst = world.instance_with_parley(p.source)
+        if inst is None:
             raise SaveError(f"{ctx}: no running adventure has a parley with '{p.source}'")
+        graph = inst.adventure.parleys[p.source]
     else:
         adventure = world.adventures.get(p.source)
         if adventure is None or adventure.prologue is None:
@@ -496,7 +529,7 @@ def _restore_instance(aid: str, raw: dict, world: WorldState) -> AdventureInstan
     if adventure is None:
         raise SaveError(f"{ctx}: not in the loaded content "
                         f"(available: {sorted(world.adventures)})")
-    chapter = _str(raw, "current_chapter", ctx)
+    chapter = _require_str(raw, "current_chapter", ctx)
     if chapter not in adventure.chapters:
         raise SaveError(f"{ctx}: chapter '{chapter}' is not in the adventure "
                         f"(available: {sorted(adventure.chapters)})")
@@ -508,17 +541,17 @@ def _restore_instance(aid: str, raw: dict, world: WorldState) -> AdventureInstan
         roster[str(n)] = RosterEntry(home=str(e.get("home", "")), door=str(e.get("door", "")))
     inst = AdventureInstance(
         adventure=adventure, current_chapter=chapter,
-        flags=set(_str_items(raw, "flags", ctx)),
+        flags=set(_str_list(raw, "flags", ctx)),
         roster=roster,
     )
     rooms = set(inst.locations())
     for mid, m in raw.get("monsters", {}).items():
         mctx = f"{ctx} monster '{mid}'"
         monster = MonsterInstance(
-            id=mid, name=_str(m, "name", mctx), hp=_int(m, "hp", mctx),
-            location=_str(m, "location", mctx), damage=_int(m, "damage", mctx),
-            hit_chance=_int(m, "hit_chance", mctx), loot_gold=_int(m, "loot_gold", mctx),
-            perception=_int(m, "perception", mctx), initiative=_int(m, "initiative", mctx),
+            id=mid, name=_require_str(m, "name", mctx), hp=_require_int(m, "hp", mctx),
+            location=_require_str(m, "location", mctx), damage=_require_int(m, "damage", mctx),
+            hit_chance=_require_int(m, "hit_chance", mctx), loot_gold=_require_int(m, "loot_gold", mctx),
+            perception=_require_int(m, "perception", mctx), initiative=_require_int(m, "initiative", mctx),
             on_noticing=_noticing_value(m, mctx))
         if monster.location not in rooms:
             raise SaveError(f"{mctx}: stands in '{monster.location}', not a room of "
@@ -536,7 +569,7 @@ def _noticing_value(raw: dict, ctx: str) -> str:
     loader enforces — a corrupt value would make sneak_in silently treat the
     creature as neither quiet, shout nor attack."""
     value = raw.get("on_noticing")
-    if value not in ("shout", "quiet", "attack"):
+    if value not in MONSTER_NOTICINGS:
         raise SaveError(f"{ctx}: on_noticing must be shout/quiet/attack, got {value!r}")
     return value
 
@@ -544,8 +577,8 @@ def _noticing_value(raw: dict, ctx: str) -> str:
 def _restore_combat(loc: str, raw: dict, world: WorldState) -> CombatState:
     ctx = f"combat at '{loc}'"
     combat = CombatState(
-        location=_str(raw, "location", ctx), order=_str_items(raw, "order", ctx),
-        current=_int(raw, "current", ctx), adventure=raw.get("adventure", ""),
+        location=_require_str(raw, "location", ctx), order=_str_list(raw, "order", ctx),
+        current=_require_int(raw, "current", ctx), adventure=raw.get("adventure", ""),
     )
     if combat.location != loc:
         # Everything looks a fight up by its dict key; a mismatch would make it
@@ -577,10 +610,10 @@ def _restore_combat(loc: str, raw: dict, world: WorldState) -> CombatState:
     return combat
 
 
-def _founded(data: dict, campaign: Campaign) -> list:
+def _founded(data: dict, campaign: Campaign) -> list[str]:
     """The founded-settlements list, order preserved (order IS the physical
     slot assignment, so shuffling it would silently remap radios)."""
-    founded = _str_items(data, "founded", "save")
+    founded = _str_list(data, "founded", "save")
     for stid in founded:
         if stid not in campaign.settlements:
             raise SaveError(f"founded settlement '{stid}' is not in the loaded content")
@@ -597,27 +630,30 @@ def _validate_stock(world: WorldState) -> None:
 
 
 # --- typed extraction helpers ------------------------------------------
+# Strict on purpose, unlike the loader's (engine/loader/fields.py), which
+# coerces: content is typed by a person in TOML, a save is written by the
+# engine — a save value of the wrong type is corruption, not a slip.
 
-def _str(d: dict, key: str, ctx: str) -> str:
+def _require_str(d: dict, key: str, ctx: str) -> str:
     if key not in d:
         raise SaveError(f"{ctx}: missing field '{key}'")
     return str(d[key])
 
 
-def _int(d: dict, key: str, ctx: str) -> int:
+def _require_int(d: dict, key: str, ctx: str) -> int:
     if key not in d:
         raise SaveError(f"{ctx}: missing field '{key}'")
-    return _as_int(d[key], f"{ctx} field '{key}'")
+    return _strict_int(d[key], f"{ctx} field '{key}'")
 
 
-def _as_int(value, what: str) -> int:
+def _strict_int(value, what: str) -> int:
     # bool is an int subclass; a save holding `true` for hp is corrupt, not 1.
     if isinstance(value, bool) or not isinstance(value, int):
         raise SaveError(f"{what} must be an integer, got {value!r}")
     return value
 
 
-def _str_items(d: dict, key: str, what: str) -> list[str]:
+def _str_list(d: dict, key: str, what: str) -> list[str]:
     """`d[key]` as a list of strings ([] when absent), refusing a bare string.
 
     Iterating `"abc"` yields `'a','b','c'` without an exception, so a corrupt
@@ -631,7 +667,7 @@ def _str_items(d: dict, key: str, what: str) -> list[str]:
 
 # --- storage backends ---------------------------------------------------
 
-class Store:
+class SaveBackend:
     """Where snapshots live. Interface + swappable backend, like `Transport`:
     JSON on disk now, SQLite later, without the game logic noticing."""
 
@@ -645,7 +681,7 @@ class Store:
         raise NotImplementedError
 
 
-class JsonStore(Store):
+class JsonSaveFile(SaveBackend):
     """Atomic JSON snapshot on disk (write to a temp file + `os.replace`).
 
     A single writer (the DM node) and a small structured state make this
@@ -675,5 +711,5 @@ class JsonStore(Store):
             json.dump(data, f, ensure_ascii=False, indent=2)
             f.write("\n")
             f.flush()
-            os.fsync(f.fileno())    # §7: a field node dies without warning; make it hit disk
+            os.fsync(f.fileno())    # a field node dies without warning; make it hit disk
         os.replace(tmp, self.path)

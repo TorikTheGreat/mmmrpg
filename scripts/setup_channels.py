@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Provision a Meshtastic radio with the game's channels, **by role**.
 
-The runtime addresses channels by role: the persistent world holds
-slots 1-3, a running adventure takes 4-5, and 6/7 are reserved for a settlement
-and a traded secret. This script writes exactly that layout, deriving each
-channel from the content:
+The runtime addresses channels by role (transport/channels.py): the
+persistent world holds slots 1-3, a running adventure takes 4-5, and 6-7 stay
+on the DM's side (founded settlements, the secret wildcard). This script
+writes a player's share of that layout — `host.channel_plan.player_layout`,
+the same plan the join QR and the DM radio use — deriving each channel from
+the content:
 
   - **world rooms** -> slots 1..3, all sharing the campaign's readable PSK, so a
     player pastes one key and then only edits the room name to move.
@@ -16,7 +18,8 @@ channel from the content:
 
 It never touches channel 0 (LongFast / primary) and refuses to clobber a foreign
 channel it finds in a game slot. Writes can be dropped by a serial glitch, so it
-verifies name **and** PSK, and retries.
+verifies name **and** PSK on a fresh connection, and retries through a reboot
+(transport/provision.py).
 
 The air settings — region, modem preset, frequency slot and (only if the
 organizer set it) power — come from `radio.toml`, and are written after the
@@ -36,8 +39,6 @@ import base64
 import sys
 from pathlib import Path
 
-from meshtastic.protobuf import channel_pb2
-
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
@@ -50,13 +51,14 @@ from transport.provision import provision, tune                          # noqa:
 from transport.radio_config import join_url, load_radio_config           # noqa: E402
 
 CAMPAIGN = ROOT / "content" / "campaign.toml"
-SECONDARY = channel_pb2.Channel.Role.SECONDARY
 
 
-# Channel names OUR earlier provisioning wrote to these radios (PoC era and
-# bench tests). Recognized as ours so re-provisioning can recycle them; a name
-# not in content and not here is somebody else's channel and stays refused.
-# Marco authorized recycling test_comms on 2026-07-23.
+# Channel names OUR earlier provisioning wrote to the bench radios (PoC era
+# and bench tests). Recognized as ours so re-provisioning can recycle them; a
+# name not in content and not here is somebody else's channel and stays
+# refused. Temporary: Marco decided to drop this (and the old room-named and
+# `cuervo1`-style adventure names in `our_room_names`) once every bench radio
+# has been reprovisioned with the current layout.
 LEGACY_NAMES = {"test_comms", "mmm-a", "mmm-b", "mmm-c", "mmm-d"}
 
 
@@ -66,6 +68,8 @@ def our_room_names(content: Content) -> set[str]:
     The adventure slots held per-adventure names before (room names, then
     `cuervo1`-style frequencies), so those are ours to overwrite — only a
     name we do not recognise at all is someone else's channel worth refusing.
+    Those legacy names go with LEGACY_NAMES, after the radios are
+    reprovisioned.
     """
     campaign = content.campaign
     names = {name for _, name, _ in player_layout(campaign)} | set(LEGACY_NAMES)

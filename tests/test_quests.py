@@ -9,24 +9,16 @@ from engine import quests
 from engine.dispatch import handle_message
 from engine.model import Quest, QuestObjective
 from engine.state import QuestProgress
-from engine.store import restore, snapshot
-from helpers import new_world, with_char, ask_roque_about_the_thief, pick
+from engine.saves import restore, snapshot
+from helpers import ask_roque_about_the_thief, content_of, dm, new_world, texts, with_char
 from engine.message import Message
-
-
-def _dm(w, node, text, now=0.0):
-    return handle_message(w, Message(node, "dm", None, "DM", text), now)
-
-
-def _texts(replies):
-    return "\n".join(r.text for r in replies)
 
 
 def _with_quest(w, node="J1"):
     """The content path: Roque offers the errand and the player takes it."""
     with_char(w, node, location="taberna")
     ask_roque_about_the_thief(w, node)
-    return _dm(w, node, "2")                 # take the errand -> give_quest
+    return dm(w, node, "2")                 # take the errand -> give_quest
 
 
 # --- start, advance, complete — all from content ------------------------
@@ -35,19 +27,19 @@ def test_an_npc_can_give_a_quest():
     w = new_world()
     replies = _with_quest(w)
     assert "el_favor_de_roque" in w.characters["J1"].quests
-    assert "Nueva misión" in _texts(replies)
-    assert "espada" in _texts(_dm(w, "J1", "misiones")).lower()   # current objective shown
+    assert "Nueva misión" in texts(replies)
+    assert "espada" in texts(dm(w, "J1", "misiones")).lower()   # current objective shown
 
 
 def test_an_objective_completes_the_moment_its_condition_holds():
     w = new_world()
     _with_quest(w)
     w.characters["J1"].gold = 50
-    _dm(w, "J1", "ir tienda")
-    replies = _dm(w, "J1", "comprar espada_corta")
+    dm(w, "J1", "ir tienda")
+    replies = dm(w, "J1", "comprar espada_corta")
     progress = w.characters["J1"].quests["el_favor_de_roque"]
     assert progress.objective == 1                    # armed; now clean the crypt
-    assert "ahora" in _texts(replies).lower()         # and the player was told
+    assert "ahora" in texts(replies).lower()         # and the player was told
 
 
 def test_the_full_quest_rides_the_adventure_to_completion():
@@ -58,12 +50,12 @@ def test_the_full_quest_rides_the_adventure_to_completion():
     _with_quest(w)
     char = w.characters["J1"]
     char.gold, char.attack, char.hit_chance = 50, 100, 100
-    _dm(w, "J1", "ir tienda")
-    _dm(w, "J1", "comprar espada_corta")
-    _dm(w, "J1", "ir taberna")
+    dm(w, "J1", "ir tienda")
+    dm(w, "J1", "comprar espada_corta")
+    dm(w, "J1", "ir taberna")
     ask_roque_about_the_thief(w, "J1")
-    _dm(w, "J1", "1")                                 # chase the thief -> prologue
-    _dm(w, "J1", "1")                                 # in through the crypt mouth
+    dm(w, "J1", "1")                                 # chase the thief -> prologue
+    dm(w, "J1", "1")                                 # in through the crypt mouth
     gold_before = char.gold
     replies = handle_message(w, Message("J1", "channel", "cripta", None, "!atacar goblin"), 0.0)
 
@@ -76,26 +68,25 @@ def test_the_full_quest_rides_the_adventure_to_completion():
     assert any(r.kind == "channel" and r.target == "plaza" and "ronda" in r.text.lower()
                for r in replies)                       # the room hears the announcement
     # Finished quests live in their own view (Marco, playtest 2026-09-24):
-    assert "roque" not in _texts(_dm(w, "J1", "misiones")).lower()
-    assert "cumplida" in _texts(_dm(w, "J1", "misiones cumplidas")).lower()
+    assert "roque" not in texts(dm(w, "J1", "misiones")).lower()
+    assert "cumplida" in texts(dm(w, "J1", "misiones cumplidas")).lower()
 
 
 def test_progress_survives_a_restart():
     w = new_world()
     _with_quest(w)
     w.characters["J1"].gold = 50
-    _dm(w, "J1", "ir tienda")
-    _dm(w, "J1", "comprar espada_corta")               # objective 1 done
+    dm(w, "J1", "ir tienda")
+    dm(w, "J1", "comprar espada_corta")               # objective 1 done
     w.flags.add("mundo_de_prueba")
 
-    w2 = restore(json.loads(json.dumps(snapshot(w))), w.campaign, w.origins,
-                 w.adventures, w.bestiary, w.npcs, w.quests)
+    w2 = restore(json.loads(json.dumps(snapshot(w))), content_of(w))
     assert w2.characters["J1"].quests["el_favor_de_roque"].objective == 1
     assert "mundo_de_prueba" in w2.flags
     w2.flags.add("cripta_limpiada")                    # ...the adventure ends after the restart
     replies = quests.advance(w2)
     assert w2.characters["J1"].quests["el_favor_de_roque"].done
-    assert "cumplida" in _texts(replies).lower()
+    assert "cumplida" in texts(replies).lower()
 
 
 # --- the second way in: automatic start ---------------------------------
@@ -110,7 +101,7 @@ def test_a_quest_with_start_when_starts_by_itself():
     with_char(w, "J1", location="taberna")
     replies = ask_roque_about_the_thief(w, "J1")
     assert "chismosa" in w.characters["J1"].quests
-    assert "La chismosa" in _texts(replies)
+    assert "La chismosa" in texts(replies)
 
 
 # --- conditions: the one evaluator, everywhere --------------------------
@@ -163,7 +154,7 @@ def test_restore_refuses_a_stringly_done_flag():
     data = snapshot(w)
     data["characters"]["J1"]["quests"]["el_favor_de_roque"]["done"] = "false"
     with pytest.raises(SaveError, match="true/false"):
-        restore(data, w.campaign, w.origins, w.adventures, w.bestiary, w.npcs, w.quests)
+        restore(data, content_of(w))
 
 
 def test_progress_is_saved_by_objective_id_and_drift_fails_loudly():
@@ -172,13 +163,12 @@ def test_progress_is_saved_by_objective_id_and_drift_fails_loudly():
     import pytest
 
     from engine.errors import SaveError
-    from engine.model import QuestObjective
 
     w = new_world()
     _with_quest(w)
     w.characters["J1"].gold = 50
-    _dm(w, "J1", "ir tienda")
-    _dm(w, "J1", "comprar espada_corta")               # now on 'limpiar_la_cripta'
+    dm(w, "J1", "ir tienda")
+    dm(w, "J1", "comprar espada_corta")               # now on 'limpiar_la_cripta'
     data = snapshot(w)
     assert data["characters"]["J1"]["quests"]["el_favor_de_roque"]["objective"] \
         == "limpiar_la_cripta"
@@ -186,14 +176,14 @@ def test_progress_is_saved_by_objective_id_and_drift_fails_loudly():
     # content edited: the objective the save names still exists -> restore lands on it
     w.quests["el_favor_de_roque"].objectives.insert(0, QuestObjective(
         id="nuevo", description="algo nuevo", done_when=["world.nunca"]))
-    w2 = restore(data, w.campaign, w.origins, w.adventures, w.bestiary, w.npcs, w.quests)
+    w2 = restore(data, content_of(w))
     obj = w2.characters["J1"].quests["el_favor_de_roque"].objective
     assert w.quests["el_favor_de_roque"].objectives[obj].id == "limpiar_la_cripta"
 
     # ...but an objective that vanished from content fails loudly
     data["characters"]["J1"]["quests"]["el_favor_de_roque"]["objective"] = "borrado"
     with pytest.raises(SaveError, match="borrado"):
-        restore(data, w.campaign, w.origins, w.adventures, w.bestiary, w.npcs, w.quests)
+        restore(data, content_of(w))
 
 
 def test_restore_refuses_a_stringly_world_flag_list():
@@ -206,7 +196,7 @@ def test_restore_refuses_a_stringly_world_flag_list():
     data = snapshot(w)
     data["world_flags"] = "abc"
     with pytest.raises(SaveError, match="list"):
-        restore(data, w.campaign, w.origins, w.adventures, w.bestiary, w.npcs, w.quests)
+        restore(data, content_of(w))
 
 
 def test_duplicate_objective_ids_are_rejected_at_load(tmp_path):
@@ -232,7 +222,6 @@ def test_a_cost_nobody_can_refuse_becomes_a_debt():
     """Marco, 2026-09-27: where a gold loss can't be refused, gold stops at 0
     and the character is marked `debtor`; paying it back is the campaign's."""
     from engine.state import settle_debt
-    from helpers import new_world, with_char
     w = new_world()
     char = with_char(w, "J1", location="plaza", gold=3)
     char.gold -= 10
@@ -244,7 +233,7 @@ def test_a_cost_nobody_can_refuse_becomes_a_debt():
 def test_walking_out_owing_gold_tells_the_player():
     from engine import abandon
     from engine.model import InteractionOption
-    from helpers import enter_adventure, new_world, with_char
+    from helpers import enter_adventure
     w = new_world()
     char = with_char(w, "J1", location="plaza", gold=2)
     enter_adventure(w, "J1")
@@ -253,3 +242,42 @@ def test_walking_out_owing_gold_tells_the_player():
     out = abandon.abandon(w, "J1", char, "")
     assert char.gold == 0 and "debtor" in char.flags
     assert any("debiendo 3" in r.text for r in out)
+
+
+# --- rewards and news --------------------------------------------------------
+
+def test_a_quest_reward_can_be_an_item():
+    w = new_world()
+    char = with_char(w, "J1", location="plaza")
+    quest = next(iter(w.quests.values()))
+    quest.complete.give_items = ["pocion"]
+    out = quests._complete(w, "J1", char, quest)
+    assert "pocion" in char.inventory
+    assert "Poción" in out[0].text
+
+
+def test_a_quest_granted_already_half_done_names_the_real_next_goal():
+    """Playtest 2026-09-24: accepting the tutorial said «Ahora: Escucha las
+    lecciones» and at once «Ahora: Ve a la tienda» — the first goal was met
+    by the very answer."""
+    w = new_world()
+    with_char(w, "J1", location="plaza")
+    dm(w, "J1", "hablar Mira")
+    text = texts(dm(w, "J1", "1"))
+    assert "Escucha las lecciones" not in text
+    assert text.count("Ve a la tienda") == 1
+    assert w.characters["J1"].quests["primeros_pasos"].objective == 1
+
+
+def test_quest_news_carries_the_quest_in_braces():
+    """Playtest 2026-09-25: quest progress fused into other messages was easy
+    to miss — { } now mark quests, as [ ] mark system codes."""
+    w = new_world()
+    with_char(w, "J1", location="plaza", gold=20)
+    dm(w, "J1", "hablar mira")
+    started = texts(dm(w, "J1", "1"))
+    assert "{Primeros pasos} Nueva misión." in started
+    dm(w, "J1", "9")
+    dm(w, "J1", "ir tienda")
+    assert "{Primeros pasos} Ahora:" in texts(dm(w, "J1", "comprar pocion"))
+    assert texts(dm(w, "J1", "misiones")).startswith("{Primeros pasos}")

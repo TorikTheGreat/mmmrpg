@@ -15,9 +15,9 @@ def test_two_sim_tabs_share_one_world(tmp_path):
     j1.dm_engine("crear Ana")
     hub.pump(now=1.0)
     feeds = j1.poll()
-    assert any(f.channel == DM_FEED and "Ana" in f.text for f in feeds)
+    assert any(f.where == DM_FEED and "Ana" in f.text for f in feeds)
     assert "J1" in hub.session.world.pending
-    assert not any(f.channel == DM_FEED for f in j2.poll())   # J2 got no private line
+    assert not any(f.where == DM_FEED for f in j2.poll())   # J2 got no private line
     hub.close()
 
 
@@ -25,7 +25,7 @@ def test_channel_talk_reaches_the_other_tab_and_the_engine(tmp_path):
     hub = _hub(tmp_path)
     j1, j2 = hub.link("J1"), hub.link("J2")
     j1.say("plaza", "hola?")
-    assert any(f.channel == "plaza" and f.sender == "J1" for f in j2.poll())
+    assert any(f.where == "plaza" and f.sender == "J1" for f in j2.poll())
     hub.pump(now=1.0)      # chat: engine ignores it, but it flowed through
     hub.close()
 
@@ -35,7 +35,7 @@ def test_player_to_player_dm_never_touches_the_engine(tmp_path):
     j1, j2 = hub.link("J1"), hub.link("J2")
     before = len(hub.session.transport.outbox)
     j1.dm_player("J2", "¿traicionamos a la milicia?")
-    got = [f for f in j2.poll() if f.channel == DM_FEED]
+    got = [f for f in j2.poll() if f.where == DM_FEED]
     assert got and got[0].sender == "J1" and "milicia" in got[0].text
     hub.pump(now=1.0)
     assert len(hub.session.transport.outbox) == before   # the engine never spoke

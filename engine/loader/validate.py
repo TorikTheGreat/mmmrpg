@@ -1,22 +1,24 @@
 """Cross-file checks: what no single file can know (a placement names a real
 NPC, an ending a real adventure and room, a reward a real item or
-settlement, radio names are unique across everything)."""
+settlement, radio names are unique across everything). Run by
+`load_content` once every file is loaded; the first problem raises a
+`ContentError`.
+"""
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from ..errors import ContentError
-from ..model import (
-    ADVENTURE_FREQUENCIES, Adventure, Campaign, Faction, Interaction, Npc, Origin, Quest,
-)
+from ..model import ADVENTURE_FREQUENCIES, Adventure, Campaign, Interaction, Quest
 
 from .interactions import _all_interactions
 
+if TYPE_CHECKING:
+    from .content import Content
 
-def validate_content(campaign: Campaign, adventures: dict[str, Adventure],
-                     npcs: dict[str, Npc] | None = None,
-                     origins: dict[str, Origin] | None = None,
-                     quests: dict[str, Quest] | None = None,
-                     factions: dict[str, Faction] | None = None) -> None:
+
+def validate_content(content: Content) -> None:
     """Cross-bundle checks that need several halves of the content at once.
 
     An adventure is loaded on its own (it is a portable bundle), so it cannot
@@ -26,67 +28,145 @@ def validate_content(campaign: Campaign, adventures: dict[str, Adventure],
     interaction ending (`enter`/`at`/`prologue`) names a real adventure/room,
     a `give_quest` names a real quest, and a quest's rewards exist.
     """
-    npcs = npcs or {}
-    quests = quests or {}
-    factions = factions or {}
+    campaign, adventures = content.campaign, content.adventures
     # Walking out of an adventure or a quest leaves the same engine flag,
     # `abandoned.<id>`: sharing an id would make one read as the other (a
     # quest would stop auto-starting because its namesake adventure was left).
-    for shared in sorted(set(adventures) & set(quests)):
+    for shared in sorted(set(adventures) & set(content.quests)):
         raise ContentError(f"quest '{shared}' and adventure '{shared}' share an id — "
                            f"`abandoned.{shared}` would mean both; rename one")
-    for aid, a in adventures.items():
+    _check_adventure_refs(content)
+    _check_world_refs(content)
+    _check_radio_names(campaign, adventures)
+    interactions = _all_interactions(content.npcs, content.origins, adventures)
+    _check_item_refs(interactions, content.quests, campaign)
+    _check_interaction_refs(interactions, content)
+    _check_quest_rewards(content.quests, campaign)
+    _check_settlement_refs(content)
+
+
+def _check_adventure_refs(content: Content) -> None:
+    """What an adventure's chapters name outside the bundle: a world room to
+    return to, NPCs placed, factions an encounter has a stance toward."""
+    for aid, a in content.adventures.items():
         for cid, ch in a.chapters.items():
-            if ch.return_to and ch.return_to not in campaign.world.locations:
+            if ch.return_to and ch.return_to not in content.campaign.world.locations:
                 raise ContentError(
                     f"adventure '{aid}' [chapters.{cid}]: return_to '{ch.return_to}' is not one "
-                    f"of the world's rooms {sorted(campaign.world.locations)}")
+                    f"of the world's rooms {sorted(content.campaign.world.locations)}")
             for p in ch.npcs:
-                if p.npc not in npcs:
+                if p.npc not in content.npcs:
                     raise ContentError(
                         f"adventure '{aid}' [chapters.{cid}]: places unknown npc '{p.npc}'")
             for e in ch.encounters:
                 for fid in e.factions:
-                    if fid not in factions:
+                    if fid not in content.factions:
                         raise ContentError(
                             f"adventure '{aid}' [chapters.{cid}]: encounter "
                             f"'{e.monster}' has a stance for unknown faction '{fid}'")
-    for p in campaign.npcs:
-        if p.npc not in npcs:
+
+
+def _check_world_refs(content: Content) -> None:
+    """What the campaign file names in other files: placed NPCs, and the
+    factions a raid has a stance toward."""
+    for p in content.campaign.npcs:
+        if p.npc not in content.npcs:
             raise ContentError(f"campaign [[npcs]]: unknown npc '{p.npc}'")
-    for r in campaign.raids:
+    for r in content.campaign.raids:
         for fid in r.factions:
-            if fid not in factions:
+            if fid not in content.factions:
                 raise ContentError(f"raid '{r.id}': has a stance for unknown "
                                    f"faction '{fid}'")
 
-    # Every radio name must be unique: two channels sharing a name (with
-    # different keys) look identical in the stock app, and the wrong key WILL
-    # get pasted.
+
+# --- Radio names -------------------------------------------------------
+
+def _check_radio_names(campaign: Campaign, adventures: dict[str, Adventure]) -> None:
+    """Raise the first radio-name clash that is an error (see
+    `radio_name_clashes`)."""
+    errors, _ = radio_name_clashes(campaign, adventures)
+    if errors:
+        raise ContentError(errors[0])
+
+
+def radio_name_clashes(campaign: Campaign,
+                       adventures: dict[str, Adventure]) -> tuple[list[str], dict[str, str]]:
+    """Every radio name clash, as (errors, warnings by secret channel id).
+
+    Players configure radios by typing names, and two channels sharing a name
+    (with different keys) look identical in the stock app: the wrong key WILL
+    get pasted. What must never clash — an error: keyed channels among
+    themselves (secret channels go by display name, settlements by id, the
+    room convention), and any adventure frequency with anything. A secret
+    channel named like a room is only warned about (hygiene.py), as it always
+    was."""
+    errors: list[str] = []
     taken = {loc: "world room" for loc in campaign.world.locations}
+    keyed: set[str] = set()
+    for sc in campaign.secret_channels.values():
+        if sc.name in keyed:
+            errors.append(f"campaign: two secret channels share the name '{sc.name}'")
+        keyed.add(sc.name)
+    for stid in campaign.settlements:
+        if stid in keyed:
+            errors.append(f"campaign: two keyed channels share the name '{stid}'")
+        keyed.add(stid)
     taken.update({st: "settlement" for st in campaign.settlements})
     taken.update({sc.name: "secret channel" for sc in campaign.secret_channels.values()})
     for i in range(ADVENTURE_FREQUENCIES):
         freq = campaign.frequency(i)
         if freq in taken:
-            raise ContentError(
-                f"campaign: adventure frequency '{freq}' clashes with {taken[freq]} "
-                f"'{freq}' — choose another `adventure_channel`")
+            errors.append(f"campaign: adventure frequency '{freq}' clashes with "
+                          f"{taken[freq]} '{freq}' — choose another `adventure_channel`")
         taken[freq] = "the campaign's adventure frequency"
     for aid, a in sorted(adventures.items()):
         for freq in a.channels:
             if freq in taken:
-                raise ContentError(
-                    f"adventure '{aid}': frequency '{freq}' clashes with {taken[freq]} "
-                    f"'{freq}'")
+                errors.append(f"adventure '{aid}': frequency '{freq}' clashes with "
+                              f"{taken[freq]} '{freq}'")
             taken[freq] = f"adventure '{aid}'"
 
+    rooms = set(campaign.world.locations).union(*(a.locations for a in adventures.values()))
+    warnings = {scid: (f"[secret_channels.{scid}]: its radio name '{sc.name}' "
+                       f"is also a room's channel name — players configure by "
+                       f"typing names, and two channels named alike invite "
+                       f"pasting the wrong key")
+                for scid, sc in campaign.secret_channels.items() if sc.name in rooms}
+    return errors, warnings
+
+
+# --- What options and rewards name -------------------------------------
+
+def _check_item_refs(interactions: list, quests: dict[str, Quest], campaign: Campaign) -> None:
+    """Every item an option or a quest gives must be one the campaign
+    defines (today: the shop — the only item registry there is), or a save
+    holding the granted item would be refused on restore."""
+    known_items = campaign.item_ids()
+    for what, inter in interactions:
+        for sid, st in inter.steps.items():
+            for opt in st.options:
+                for item in opt.give_items:
+                    if item not in known_items:
+                        raise ContentError(
+                            f"{what} [steps.{sid}]: gives unknown item '{item}' "
+                            f"(known: {sorted(known_items)})")
+    for qid, quest in quests.items():
+        for item in quest.complete.give_items:
+            if item not in known_items:
+                raise ContentError(
+                    f"quest '{qid}' [complete]: gives unknown item '{item}' "
+                    f"(known: {sorted(known_items)})")
+
+
+def _check_interaction_refs(interactions: list, content: Content) -> None:
+    """What each option names elsewhere: an adventure to enter, a quest, a
+    faction, a keyed channel, a room to walk to, a settlement to found."""
+    campaign, quests, factions = content.campaign, content.quests, content.factions
     keyed = set(campaign.secret_channels) | set(campaign.settlements)
     known_rooms = (set(campaign.world.locations) | set(campaign.settlements)
-                   | {loc for a in adventures.values() for loc in a.locations})
-    interactions = _all_interactions(npcs, origins or {}, adventures)
+                   | {loc for a in content.adventures.values() for loc in a.locations})
     for what, inter in interactions:
-        _validate_endings(what, inter, campaign, adventures)
+        _validate_endings(what, inter, content.adventures)
         for sid, st in inter.steps.items():
             for opt in st.options:
                 if opt.give_quest and opt.give_quest not in quests:
@@ -115,41 +195,12 @@ def validate_content(campaign: Campaign, adventures: dict[str, Adventure],
                         f"{what} [steps.{sid}]: founds unknown settlement "
                         f"'{opt.found_settlement}' (available: {sorted(campaign.settlements)})")
 
-    for qid, quest in quests.items():
-        for item in quest.complete.give_items:
-            if item not in campaign.item_ids():
-                raise ContentError(
-                    f"quest '{qid}' [complete]: gives unknown item '{item}' "
-                    f"(known: {sorted(campaign.item_ids())})")
-        target = quest.complete.found_settlement
-        if target and target not in campaign.settlements:
-            raise ContentError(f"quest '{qid}' [complete]: founds unknown settlement "
-                               f"'{target}' (available: {sorted(campaign.settlements)})")
-    for stid, st in campaign.settlements.items():
-        if st.faction not in factions:
-            raise ContentError(f"[settlements.{stid}]: belongs to unknown faction "
-                               f"'{st.faction}' (available: {sorted(factions)})")
-        for a in adventures.values():
-            if stid in a.locations:
-                raise ContentError(f"[settlements.{stid}]: its id collides with a room "
-                                   f"of adventure '{a.id}'")
 
-
-def _validate_endings(what: str, inter: Interaction, campaign: Campaign,
-                      adventures: dict[str, Adventure]) -> None:
+def _validate_endings(what: str, inter: Interaction, adventures: dict[str, Adventure]) -> None:
     """An ending that admits (`enter`/`at`) or chains (`prologue`) must point at
-    a real adventure — and `prologue` at one that actually has a prologue. A
-    `give_items` must name items the campaign defines (today: the shop — the
-    only item registry there is), or a save holding the granted item would be
-    refused on restore."""
-    known_items = campaign.item_ids()
+    a real adventure — and `prologue` at one that actually has a prologue."""
     for sid, st in inter.steps.items():
         for opt in st.options:
-            for item in opt.give_items:
-                if item not in known_items:
-                    raise ContentError(
-                        f"{what} [steps.{sid}]: gives unknown item '{item}' "
-                        f"(known: {sorted(known_items)})")
             for aid in (opt.enter, opt.prologue):
                 if aid and aid not in adventures:
                     raise ContentError(
@@ -172,3 +223,26 @@ def _validate_endings(what: str, inter: Interaction, campaign: Campaign,
                         f"{what} [steps.{sid}]: enters '{opt.enter}' at '{opt.at}', which "
                         f"is not a room of its start chapter ({sorted(start_rooms)}) — "
                         f"the door would silently fall back to the first room")
+
+
+def _check_quest_rewards(quests: dict[str, Quest], campaign: Campaign) -> None:
+    """A quest's `[complete]` founding names a declared settlement (its items
+    are checked with every other grant, `_check_item_refs`)."""
+    for qid, quest in quests.items():
+        target = quest.complete.found_settlement
+        if target and target not in campaign.settlements:
+            raise ContentError(f"quest '{qid}' [complete]: founds unknown settlement "
+                               f"'{target}' (available: {sorted(campaign.settlements)})")
+
+
+def _check_settlement_refs(content: Content) -> None:
+    """A settlement belongs to a registered faction, and its id — its future
+    room — collides with no adventure room."""
+    for stid, st in content.campaign.settlements.items():
+        if st.faction not in content.factions:
+            raise ContentError(f"[settlements.{stid}]: belongs to unknown faction "
+                               f"'{st.faction}' (available: {sorted(content.factions)})")
+        for a in content.adventures.values():
+            if stid in a.locations:
+                raise ContentError(f"[settlements.{stid}]: its id collides with a room "
+                                   f"of adventure '{a.id}'")

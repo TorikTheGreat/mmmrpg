@@ -1,12 +1,17 @@
-"""Shared content fixtures.
+"""Shared test fixtures.
 
 One place that knows how the content is laid out (world + bestiary +
-adventures), so a change to the layout touches one file instead of ten.
+adventures), so a change to the layout touches one file instead of ten —
+and the few verbs every test speaks: `dm`, `ch`, `texts`, `pick`.
 """
 
+from dataclasses import replace
 from pathlib import Path
 
-from engine.loader import load_content, load_origins
+from engine.dispatch import handle_message
+from engine.loader import Content, load_content
+from engine.message import Message
+from engine.reply import Reply
 from engine.state import WorldState, new_character
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -28,6 +33,15 @@ def new_world(*, with_origins: bool = False, **kw) -> WorldState:
     return WorldState.new(c.campaign, origins, **c.world_kwargs(), **kw)
 
 
+def content_of(world: WorldState, **changed) -> Content:
+    """The content `world` was built from, as `saves.restore` takes it —
+    with `changed` parts swapped in (content edited while the save aged)."""
+    return replace(Content(campaign=world.campaign, origins=world.origins,
+                           adventures=world.adventures, bestiary=world.bestiary,
+                           npcs=world.npcs, quests=world.quests, factions=world.factions),
+                   **changed)
+
+
 def with_char(world: WorldState, node: str = "J1", *, name: str = "Grognak",
               location: str | None = None, **stats):
     """Put a character in the world (in `location`, or the world's spawn)."""
@@ -46,23 +60,52 @@ def enter_adventure(world: WorldState, node: str = "J1", adventure: str = ADVENT
     return world.admit(node, adventure, at=at)
 
 
-def pick(world: WorldState, node: str, prefix: str):
+def dm(world: WorldState, node: str, text: str, now: float = 0.0) -> list[Reply]:
+    """`node` sends `text` to the DM by direct message."""
+    return handle_message(world, Message(node, "dm", None, "DM", text), now)
+
+
+def ch(world: WorldState, node: str, room: str, text: str, now: float = 0.0) -> list[Reply]:
+    """`node` says `text` on the channel of `room`."""
+    return handle_message(world, Message(node, "channel", room, None, text), now)
+
+
+def texts(replies: list[Reply]) -> str:
+    """Every reply's text, one per line — what the players read, to search in."""
+    return "\n".join(r.text for r in replies)
+
+
+def party_in_bodega(world: WorldState, chapter: str = "la_guarida",
+                    nodes: tuple[str, ...] = ("J1", "J2")):
+    """Players (named after their nodes, sure to hit and to kill) inside
+    la_bodega_del_cuervo, at `chapter` — the stage for scenes and decisions."""
+    from engine import story
+    for n in nodes:
+        with_char(world, n, name=n, location="plaza", hit_chance=100, attack=100)
+        world.admit(n, "la_bodega_del_cuervo", force=True, at="patio")
+    inst = world.running["la_bodega_del_cuervo"]
+    if chapter != inst.current_chapter:
+        story._enter_chapter(world, inst, chapter)
+    return inst
+
+
+def pick(world: WorldState, node: str, prefix: str, *, step: str | None = None):
     """Answer the open dialogue with the option whose text starts with
     `prefix` — by what the player reads, not by a number that shifts
-    whenever content adds or gates an option."""
+    whenever content adds or gates an option. `step`, when given, is the
+    step the dialogue must be on (it documents the path and checks it)."""
     from engine import interaction
-    from engine.dispatch import handle_message
-    from engine.message import Message
     p = world.pending[node]
-    step = interaction._graph_of(world, p).steps[p.step]
-    n = next(k for k, i in enumerate(p.shown, 1) if step.options[i].text.startswith(prefix))
-    return handle_message(world, Message(node, "dm", None, "DM", str(n)), 0.0)
+    if step is not None:
+        assert p.step == step, f"{node} is on step {p.step!r}, not {step!r}"
+    graph_step = interaction._graph_of(world, p).steps[p.step]
+    n = next(k for k, i in enumerate(p.shown, 1)
+             if graph_step.options[i].text.startswith(prefix))
+    return dm(world, node, str(n))
 
 
 def ask_roque_about_the_thief(world: WorldState, node: str = "J1"):
     """Roque's rumor mill -> the crypt hook (raises `vio_el_robo`)."""
-    from engine.dispatch import handle_message
-    from engine.message import Message
-    handle_message(world, Message(node, "dm", None, "DM", "hablar tabernero"), 0.0)
+    dm(world, node, "hablar tabernero")
     pick(world, node, "¿Qué se cuenta?")
     return pick(world, node, "Lo del ladrón")
