@@ -1,0 +1,16 @@
+# How the game's radios are tuned. This belongs to whoever RUNS the game,
+# not to the campaign: the same campaign can run across a city or around one
+# table. Read by scripts/setup_channels.py (a player's radio, and the one-QR
+# join link) and checked by the DM host at startup.
+
+[radio]
+region = "US"          # Meshtastic region (US, EU_868, ANZ, ...)
+preset = "LONG_FAST"   # modem preset; everyone in the game must share it
+slot = 40              # frequency slot; 0 = the preset's default (the public mesh's).
+                       # 40 keeps test traffic off the public slot (Costa Rica
+                       # community guide, 2026-09-25).
+
+# tx_power = 5         # dBm. Leave it out and nothing we hand a player touches
+                       # their power. Set it low only when everyone plays close
+                       # together (a one-shot in one house): then they don't
+                       # have to think about it.

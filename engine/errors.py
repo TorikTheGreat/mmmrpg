@@ -32,4 +32,7 @@ class SaveError(_HumanError):
     the save aged). Restoring is strict on purpose: a broken reference fails
     loudly naming the exact reference, instead of being cleaned up in silence
     — in an alpha, hand-fixing the save is acceptable; hiding the error is not.
+    The one exception is a conversation half-way that no longer fits the
+    content: it is closed with a note (store.restore), since it holds no
+    value and redoing it costs one `hablar`.
     """

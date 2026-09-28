@@ -38,7 +38,7 @@ def _mid_game_world():
 
     with_char(w, "J4", name="Eva", location="taberna")
     handle_message(w, Message("J4", "dm", None, "DM", "hablar tabernero"))
-    handle_message(w, Message("J4", "dm", None, "DM", "2"))     # buy a round: rolls, ends
+    handle_message(w, Message("J4", "dm", None, "DM", "1"))     # buy a round: rolls, ends
     handle_message(w, Message("J4", "dm", None, "DM", "hablar tabernero"))   # talk again, mid-flow
     w.characters["J2"].faction = "milicia"                      # an affiliated character
     w.raid_counter = 3                                          # a spent raid stream
@@ -86,7 +86,10 @@ def test_roundtrip_keeps_the_mid_game_facts():
     assert entry.door == "cripta"       # ...and so does which door they came in by
     assert "marca_de_prueba" in w2.running["cripta_del_goblin"].flags
     assert w2.pending["J4"].kind == "npc" and w2.pending["J4"].step == "saludo"
-    assert w2.dialogue_counter == 2     # Eva's round + Nix's mark keep their stream places
+    # The dialogue stream keeps its place (how many rolls happened depends on
+    # content — the mark stopped paying gold on 2026-09-25 — the roundtrip
+    # must not).
+    assert w2.dialogue_counter == w.dialogue_counter >= 1
     assert w2.characters["J2"].faction == "milicia"
     assert w2.raid_counter == 3         # the raid stream keeps its place too
     assert w2.secrets["el_nido"].psk == w.secrets["el_nido"].psk
@@ -254,13 +257,16 @@ def test_pending_creation_item_removed_from_content_is_refused():
         _restore(w, data)
 
 
-def test_pending_dialogue_for_a_removed_npc_is_refused():
+def test_a_conversation_with_a_removed_npc_is_closed_not_fatal():
+    """Marco, 2026-09-25: a half-way talk that no longer fits the content is
+    let go with a note — it must not keep the whole game from booting."""
     w = new_world()
     with_char(w, "J1", location="taberna")
     handle_message(w, Message("J1", "dm", None, "DM", "hablar tabernero"))
     data = snapshot(w)
-    with pytest.raises(SaveError, match="tabernero"):
-        restore(data, w.campaign, w.origins, w.adventures, w.bestiary, {})   # npc gone
+    w2 = restore(data, w.campaign, w.origins, w.adventures, w.bestiary, {})   # npc gone
+    assert "J1" not in w2.pending and "J1" in w2.characters
+    assert any("tabernero" in note for note in w2.restore_notes)
 
 
 def test_combat_filed_under_another_room_is_refused():
@@ -328,14 +334,15 @@ def test_wrong_container_type_fails_as_save_error_not_traceback():
         _restore(w, data)
 
 
-def test_pending_dialogue_with_nothing_shown_is_refused():
-    """Same bar as the creation flow: an unanswerable prompt is refused at
-    restore, not left for the player to discover."""
+def test_a_conversation_with_nothing_shown_is_closed_at_restore():
+    """An unanswerable prompt is never left for the player to discover: it
+    is closed at restore (with a note), not kept."""
     w = _mid_game_world()
     data = snapshot(w)
     data["pending"]["J4"]["shown"] = []
-    with pytest.raises(SaveError, match="shown"):
-        _restore(w, data)
+    w2 = _restore(w, data)
+    assert "J4" not in w2.pending
+    assert any("shown" in note for note in w2.restore_notes)
 
 
 # --- format 2 -> 3 migration (hito 15) ---------------------------------

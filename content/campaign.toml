@@ -20,7 +20,7 @@ adventure_channel = "aventura"
 # Lo que oye todo personaje recién nacido, después de su ficha: por dónde
 # empezar (en el primer playtest real nadie le decía al jugador que había un
 # tutorial).
-welcome = "Mira, la pregonera, está en la plaza y enseña a los recién llegados: escríbele «hablar Mira» por mensaje directo."
+welcome = "Mira, la pregonera, está en la plaza y enseña a los recién llegados. Escribe aquí «hablar Mira»."
 
 [world]
 locations = ["plaza", "tienda", "taberna"]
@@ -62,6 +62,21 @@ location = "tienda"
 npc = "encapuchado"
 location = "taberna"
 
+#  Contenido multijugador del mundo (2026-09-25): el gancho del molino y
+#  la quest grupal del pan (Aurelia), el carro y la tregua (Fermín), la
+#  mitad miliciana de la tregua (Ulla).
+[[npcs]]
+npc = "panadera"
+location = "plaza"
+
+[[npcs]]
+npc = "carretero"
+location = "taberna"
+
+[[npcs]]
+npc = "sargento"
+location = "tienda"
+
 # ---------------------------------------------------------------------
 #  Bandas que pasan (encuentros del mundo): tu facción cambia la
 #  probabilidad de que te roben. Cuervos: intocables. Milicia: objetivo.
@@ -80,6 +95,24 @@ amount = "2d4"
 
   [raids.factions.milicia]
   chance_mod = 40
+
+  # La tregua del camino cambia la patrulla (reglas condicionales: la primera
+  # que calza gana, y va antes que la tabla de facciones). El miliciano que
+  # emboscó a los Cuervos es su presa preferida; si la tregua se rompió, la
+  # Milicia entera paga; si se selló, la patrulla deja en paz a los
+  # milicianos (-100: lo que promete el encapuchado al sellar). (Un Cuervo
+  # que vendió la ruta ayudó a su banda: la patrulla no lo castiga.)
+  [[raids.stances]]
+  when = ["flag.rep.rompio_la_tregua", "faction.milicia"]
+  chance_mod = 80
+
+  [[raids.stances]]
+  when = ["world.tregua_rota", "faction.milicia"]
+  chance_mod = 60
+
+  [[raids.stances]]
+  when = ["world.tregua_sellada", "faction.milicia"]
+  chance_mod = -100
 
 # ---------------------------------------------------------------------
 #  Canales secretos: la declaración es contenido; la CLAVE se acuña en

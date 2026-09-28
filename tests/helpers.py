@@ -44,3 +44,25 @@ def enter_adventure(world: WorldState, node: str = "J1", adventure: str = ADVENT
     """Earn the hook and be admitted — the normal way in, minus the prologue."""
     world.characters[node].flags.add(HOOK_FLAG)
     return world.admit(node, adventure, at=at)
+
+
+def pick(world: WorldState, node: str, prefix: str):
+    """Answer the open dialogue with the option whose text starts with
+    `prefix` — by what the player reads, not by a number that shifts
+    whenever content adds or gates an option."""
+    from engine import interaction
+    from engine.dispatch import handle_message
+    from transport.base import Message
+    p = world.pending[node]
+    step = interaction._graph_of(world, p).steps[p.step]
+    n = next(k for k, i in enumerate(p.shown, 1) if step.options[i].text.startswith(prefix))
+    return handle_message(world, Message(node, "dm", None, "DM", str(n)), 0.0)
+
+
+def ask_roque_about_the_thief(world: WorldState, node: str = "J1"):
+    """Roque's rumor mill -> the crypt hook (raises `vio_el_robo`)."""
+    from engine.dispatch import handle_message
+    from transport.base import Message
+    handle_message(world, Message(node, "dm", None, "DM", "hablar tabernero"), 0.0)
+    pick(world, node, "¿Qué se cuenta?")
+    return pick(world, node, "Lo del ladrón")

@@ -93,6 +93,13 @@ def handle_message(world: WorldState, msg: Message, now: float = 0.0) -> list[Re
                 world.last_command[(msg.sender, msg.kind)] = msg.text
                 return (_dispatch(world, msg, cmd, now)
                         + interaction.reminder(world, msg.sender))
+            char = world.characters.get(msg.sender)
+            if (tag == "command" and cmd.verb == commands.TALK and char is not None
+                    and interaction.already_talking_to(world, msg.sender, char, cmd.arg_text)):
+                # «hablar Mira» while talking to Mira: you are already here —
+                # the open question again, not a walk-out-and-back-in
+                # (playtest 2026-09-25: it restarted her greeting).
+                return interaction.reminder(world, msg.sender)
             if tag == "command" and cmd.route != commands.CHANNEL:
                 interaction.close(world, msg.sender)
                 return ([Reply("dm", msg.sender, vocab.DIALOGUE_LEFT)]
@@ -289,7 +296,10 @@ def _handle_buy(world: WorldState, node: str, char: Character, cmd: Command,
         world.shop_stock[item.id] -= 1
     bought = vocab.BUY_OK.format(item=item.name, price=item.price, gold=char.gold)
     if item.slot:           # equipment does nothing until worn: say how
-        bought += " " + vocab.BUY_EQUIP_HINT.format(item=item.name)
+        # The id, as the shop lists it «(espada_corta)»: one word to type
+        # (playtest 2026-09-25 — the name works too, but the hint should show
+        # the same form the player just used to buy).
+        bought += " " + vocab.BUY_EQUIP_HINT.format(id=item.id)
     return [Reply("dm", node, bought)]
 
 

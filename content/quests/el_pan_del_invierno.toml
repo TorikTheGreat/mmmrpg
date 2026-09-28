@@ -1,0 +1,32 @@
+# =====================================================================
+#  Quest GRUPAL en el mundo: dos partes, y cada jugador puede poner una
+#  sola (las opciones leen `not.flag.aporte_al_pan`), así que hacen falta
+#  al menos dos personas. Cada parte gira un flag de MUNDO; los objetivos
+#  leen esos flags, así que avanzan a la vez para todos los que la llevan
+#  y se completa para todos en cuanto existen las dos partes.
+#    - colecta_reunida: Aurelia (plaza), 5 oro
+#    - carro_contratado: Fermín (taberna), 5 oro, o gratis con tregua
+#  La completa marca el mundo (pan_del_invierno): Roque lo cuenta, y
+#  Aurelia deja de ofrecerla (no se repite con flags de mundo pegajosos).
+# =====================================================================
+
+[quest]
+id = "el_pan_del_invierno"
+name = "El pan del invierno"
+description = "Sin molino no hay harina. Entre varios: cada uno pone una sola parte."
+
+[[objectives]]
+id = "la_colecta"
+description = "Que alguien ponga la colecta: 5 oro a Aurelia, en la plaza."
+done_when = ["world.colecta_reunida"]
+
+[[objectives]]
+id = "el_carro"
+description = "Que otra persona, apuntada con Aurelia, contrate a Fermín en la taberna."
+done_when = ["world.carro_contratado"]
+
+[complete]
+lore = "Llega el carro de Fermín y la plaza huele a pan. Aurelia te guarda una hogaza y unas monedas."
+effects = { gold = "+6" }
+set_flags = ["rep.amigo_del_molino"]
+set_world_flags = ["pan_del_invierno"]

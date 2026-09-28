@@ -1,0 +1,61 @@
+# =====================================================================
+#  NPC de aventura (el_molino_quemado, capítulo 2, sala granero).
+#  Punto de DECISIÓN en escena pública («!hablar Jacinta» en el canal):
+#  cada presente elige por su cuenta qué hace con SU parte de la paga
+#  del Tizón. Tres caminos:
+#    - guardarse la paga: oro, y la marca rep.bolsillo_tiznado
+#    - dejarla para Ruperta: una poción de Jacinta y rep.honrado_del_molino
+#    - no esperar: `move_to` a la escalera, con el vigía (el grupo se
+#      parte: unos deciden, otros van a parlamentar o a pelear)
+#  Cada uno decide una sola vez: las opciones con premio se ocultan a
+#  quien ya eligió (si no, hablar dos veces pagaría dos veces).
+# =====================================================================
+
+[npc]
+id = "molino_jacinta"
+name = "Jacinta, la quemadora"
+description = "Una quemadora joven, encerrada en el granero con los sacos."
+farewell = "Jacinta mira la puerta abierta, sin decidirse a salir."
+start = "encerrada"
+
+[steps.encerrada]
+prompt = "«Los míos me encerraron aquí por no querer prender el fuego con el niño adentro.»"
+
+  [[steps.encerrada.options]]
+  text = "¿Dónde está el Tizón?"
+  lore = "«Tras la puerta del horno, al pie de la escalera. Su vigía no deja pasar a nadie... salvo por oro.»"
+  next = "encerrada"
+
+  [[steps.encerrada.options]]
+  text = "¿Y el grano del pueblo?"
+  lore = "«Aquí, en sacos. El Tizón quiere venderlo caro cuando falte el pan.»"
+  next = "encerrada"
+
+  [[steps.encerrada.options]]
+  text = "¿Qué hay en ese cofre?"
+  conditions = ["not.flag.rep.bolsillo_tiznado", "not.flag.rep.honrado_del_molino"]
+  lore = "«La paga del Tizón.» Jacinta abre la tapa de una patada: monedas tiznadas."
+  next = "paga"
+
+[steps.paga]
+decision = true
+prompt = "«Esa es la paga del Tizón. Yo no la quiero. Cada quien sabrá qué hace con su parte.»"
+
+  [[steps.paga.options]]
+  text = "Guardarte tu parte."
+  conditions = ["not.flag.rep.bolsillo_tiznado", "not.flag.rep.honrado_del_molino"]
+  effects = { gold = "+8" }
+  lore = "Ocho monedas tiznadas. Nadie en el pueblo tiene por qué saberlo... salvo quien te vio."
+  set_flags = ["rep.bolsillo_tiznado"]
+
+  [[steps.paga.options]]
+  text = "Dejarla para Ruperta."
+  conditions = ["not.flag.rep.bolsillo_tiznado", "not.flag.rep.honrado_del_molino"]
+  lore = "Jacinta asiente. «Toma esto, entonces: el Tizón no lo va a extrañar.»"
+  give_items = ["pocion"]
+  set_flags = ["rep.honrado_del_molino"]
+
+  [[steps.paga.options]]
+  text = "No hay tiempo: ir con el vigía."
+  lore = "Dejas el cofre a los demás y vuelves a la escalera."
+  move_to = "escalera"

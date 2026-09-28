@@ -1,0 +1,137 @@
+# =====================================================================
+#  Fermín, el carretero (taberna). El puente entre la quest grupal y la
+#  tensión de facciones:
+#    - la otra mitad de el_pan_del_invierno: contratar su carro (pagando,
+#      o gratis si hay tregua). Una sola parte por jugador.
+#    - dador de la_tregua_del_camino, que solo se juega entre DOS
+#      jugadores de bandos rivales: un miliciano da su palabra ante la
+#      sargento Ulla (tienda) y un cuervo ante el encapuchado (taberna).
+#      Quien habla primero se expone: el otro puede sellar... o venderlo.
+#    - lee rep.rompio_la_tregua: al traidor no lo lleva ni a la esquina,
+#      y se lo dice (el camino sur).
+# =====================================================================
+
+[npc]
+id = "carretero"
+name = "Fermín, el carretero"
+description = "Botas de barro seco y un látigo enrollado en la mesa. Hace días que no sale."
+farewell = "Fermín vuelve a mirar el fondo del vaso."
+start = "mesa"
+
+[steps.mesa]
+prompt = "«¿Vienes a beber o a darme trabajo?»"
+
+  #  El camino sur, después de la tregua: sellada, rota, o rota por ti.
+  #  (El «antes» vive en el paso `tregua`, que solo existe mientras la
+  #  tregua no está decidida: así la mesa cabe en 8 opciones.)
+  [[steps.mesa.options]]
+  text = "El camino"
+  conditions = ["world.tregua_sellada"]
+  lore = "«Con tregua, hasta la mula silba. Milicia y Cuervos se saludan... de lejos.»"
+  next = "mesa"               # informativa: vuelve al menú
+
+  [[steps.mesa.options]]
+  text = "El camino"
+  conditions = ["world.tregua_rota", "not.flag.rep.rompio_la_tregua"]
+  lore = "«Alguien vendió la tregua. Ahora hay sangre en las cunetas. Y yo sé quién fue.»"
+  next = "mesa"               # informativa: vuelve al menú
+
+  #  El costo visible de rep.rompio_la_tregua: Fermín te lo dice a la cara.
+  [[steps.mesa.options]]
+  text = "El camino"
+  conditions = ["world.tregua_rota", "flag.rep.rompio_la_tregua"]
+  lore = "«¿Tú me preguntas por el camino? Tú vendiste la tregua. A ti no te llevo ni a la esquina.»"
+  next = "mesa"               # informativa: vuelve al menú
+
+  #  La mitad del pan. Al que rompió la tregua no le acepta el dinero.
+  [[steps.mesa.options]]
+  text = "Pagar el carro de harina (5 oro)"
+  conditions = ["flag.sabe_del_pan", "not.world.carro_contratado",
+                "not.flag.aporte_al_pan", "not.flag.rep.rompio_la_tregua",
+                "not.world.tregua_sellada"]
+  lore = "«Por ese precio me juego el pellejo. Salgo al alba a por la harina.»"
+  effects = { gold = "-5" }
+  set_flags = ["aporte_al_pan"]
+  set_world_flags = ["carro_contratado"]
+  announce = "Fermín apura el vaso y sale a enganchar la mula."
+
+  [[steps.mesa.options]]
+  text = "Hay tregua: sal gratis"
+  conditions = ["flag.sabe_del_pan", "world.tregua_sellada",
+                "not.world.carro_contratado", "not.flag.aporte_al_pan"]
+  lore = "«Con el camino en paz, esto lo hago por el pueblo.»"
+  set_flags = ["aporte_al_pan"]
+  set_world_flags = ["carro_contratado"]
+  announce = "Fermín apura el vaso y sale a enganchar la mula."
+
+  #  Para quien todavía no sabe del pan: la pista hacia Aurelia (así el
+  #  segundo jugador del pan sabe que antes debe apuntarse con ella).
+  [[steps.mesa.options]]
+  text = "¿Llevarías harina?"
+  conditions = ["not.flag.sabe_del_pan", "not.world.pan_del_invierno"]
+  lore = "«Si Aurelia me lo pide. Habla con ella en la plaza.»"
+  next = "mesa"               # informativa: vuelve al menú
+
+  [[steps.mesa.options]]
+  text = "La tregua"
+  conditions = ["not.world.tregua_resuelta"]
+  next = "tregua"
+
+  #  El premio de cumplir la palabra: solo para quien la dio (el traidor
+  #  nunca carga di_mi_palabra). Sellar paga 12 y traicionar 5 (Ulla o el
+  #  encapuchado): cumplir vale más que vender, para los dos bandos.
+  [[steps.mesa.options]]
+  text = "Cobrar la tregua"
+  conditions = ["world.tregua_sellada", "flag.di_mi_palabra", "not.flag.cobro_la_tregua"]
+  lore = "«Palabra cumplida, pago cumplido.» Y en la taberna ya te saludan de los dos lados."
+  effects = { gold = "+12" }
+  set_flags = ["cobro_la_tregua", "hito.politica.la_tregua_del_camino"]
+
+[steps.tregua]
+prompt = "«Un miliciano y un cuervo, cada uno ante los suyos, y el camino queda en paz. ¿Qué me dices?»"
+
+  #  Informativa y siempre visible: también es el «¿qué me tocaba?».
+  [[steps.tregua.options]]
+  text = "¿Cómo funciona?"
+  lore = "«Primero hablan conmigo. Luego el miliciano da palabra a Ulla, en la tienda, y el cuervo al encapuchado, aquí. El segundo sella... o vende al primero.»"
+  next = "tregua"
+
+  #  El «antes» del camino sur (este paso solo existe sin tregua decidida).
+  [[steps.tregua.options]]
+  text = "El camino"
+  lore = "«Es de los Cuervos, y la Milicia los caza allí mismo. Un carretero en medio es un carretero muerto.»"
+  next = "tregua"
+
+  #  Quién ya habló: dos respuestas excluyentes (sin tregua decidida, a lo
+  #  sumo un bando dio su palabra).
+  [[steps.tregua.options]]
+  text = "¿Quién habló?"
+  conditions = ["world.palabra_de_la_milicia"]
+  lore = "«La Milicia, ante Ulla. Falta un cuervo que hable con el encapuchado.»"
+  next = "tregua"
+
+  [[steps.tregua.options]]
+  text = "¿Quién habló?"
+  conditions = ["world.palabra_de_los_cuervos"]
+  lore = "«Los Cuervos, ante el encapuchado. Falta un miliciano que hable con Ulla.»"
+  next = "tregua"
+
+  [[steps.tregua.options]]
+  text = "Hablaré con Ulla."
+  conditions = ["faction.milicia", "not.flag.sabe_de_la_tregua"]
+  lore = "«Ulla es dura, pero cumple. Ahora falta un cuervo con agallas.»"
+  set_flags = ["sabe_de_la_tregua"]
+  give_quest = "la_tregua_del_camino"
+
+  [[steps.tregua.options]]
+  text = "Hablaré con el encapuchado."
+  conditions = ["faction.cuervos", "not.flag.sabe_de_la_tregua"]
+  lore = "«Que no te vea dudar. Ahora falta un miliciano con agallas.»"
+  set_flags = ["sabe_de_la_tregua"]
+  give_quest = "la_tregua_del_camino"
+
+  [[steps.tregua.options]]
+  text = "No soy de ningún bando."
+  conditions = ["faction.none"]
+  lore = "«Entonces tráeme a uno de cada lado. Borin apunta milicianos; el encapuchado, cuervos.»"
+  next = "tregua"             # informativa: vuelve al menú

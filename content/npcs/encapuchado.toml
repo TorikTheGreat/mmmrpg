@@ -5,25 +5,28 @@
 #    - faction.milicia -> la deserción (traición pagada) solo a milicianos
 #    - faction.cuervos -> la salida (leave_faction) solo a miembros
 #  El announce hace pública la deserción: la sala ve el gesto, no el trato.
+#  El oro de bienvenida (bolsa de la marca, doble de la deserción) se
+#  cobra una vez por personaje: salir y volver no es una granja.
 # =====================================================================
 
 [npc]
 id = "encapuchado"
 name = "Un encapuchado"
 description = "Bebe solo, de espaldas a la pared. Te estaba mirando primero."
+farewell = "Vuelve a su jarra como si no existieras."   # al elegir «9) Terminar»
 start = "sombra"
 
 [steps.sombra]
 prompt = "«¿Trabajo, o problemas?»"
 
   [[steps.sombra.options]]
-  text = "Escuchar su propuesta."
+  text = "Escucharlo."
   conditions = ["faction.none"]
   lore = "«Los Cuervos cuidan a los suyos. Pregunta por ahí quién come mejor.»"
   next = "oferta"
 
   [[steps.sombra.options]]
-  text = "«La Milicia no paga. ¿Y ustedes?»"
+  text = "«La Milicia no paga.»"
   conditions = ["faction.milicia"]
   lore = "El encapuchado sonríe por primera vez. «Un desertor con criterio.»"
   next = "desercion"
@@ -35,24 +38,56 @@ prompt = "«¿Trabajo, o problemas?»"
   leave_faction = true
 
   [[steps.sombra.options]]
-  text = "«Hay un soplón en el nido.»"
+  text = "«Hay un soplón.»"
   conditions = ["faction.cuervos"]
   lore = "Los ojos del encapuchado se afilan. «Entonces cambiamos la cerradura.»"
   rotate_channel = "el_nido"
 
+  #  La mitad cuerva de la_tregua_del_camino (la da Fermín). La opción de
+  #  despedida «Problemas no, gracias.» pasó al `farewell` (regla 4 de la
+  #  guía), que además deja sitio en la lista para esta.
   [[steps.sombra.options]]
-  text = "Problemas no, gracias."
-  lore = "Vuelve a su jarra como si no existieras."
+  text = "La tregua"
+  conditions = ["faction.cuervos", "flag.sabe_de_la_tregua",
+                "not.world.tregua_resuelta", "not.flag.di_mi_palabra"]
+  next = "tregua"
+
+  #  Estado de la palabra dada, mientras el otro bando no hable.
+  [[steps.sombra.options]]
+  text = "¿Y mi palabra?"
+  conditions = ["faction.cuervos", "flag.di_mi_palabra", "not.world.tregua_resuelta"]
+  lore = "«Dada. Falta la del otro lado.»"
+  next = "sombra"             # informativa: vuelve al menú
+
+  #  La bolsa de la marca, una vez por personaje (ver `oferta`). La
+  #  deserción ya la incluye: también gira ya_cobro_la_marca.
+  [[steps.sombra.options]]
+  text = "¿Y mi bolsa?"
+  conditions = ["faction.cuervos", "not.flag.ya_cobro_la_marca"]
+  lore = "Te pone diez monedas en la mano. «Bolsillo lleno, como te dije.»"
+  effects = { gold = "+10" }
+  set_flags = ["ya_cobro_la_marca"]
+  next = "sombra"
+
+  #  El costo visible de rep.rompio_la_tregua (de cualquier bando).
+  [[steps.sombra.options]]
+  text = "¿Confías en mí?"
+  conditions = ["flag.rep.rompio_la_tregua"]
+  lore = "«Rompiste una tregua. Contigo, todo al contado y por adelantado.»"
+  next = "sombra"             # informativa: vuelve al menú
 
 [steps.oferta]
 prompt = "«Marca del Cuervo, bolsillo lleno. ¿Entras?»"
 
+  #  La marca no paga: la bolsa se pide aparte («¿Y mi bolsa?», en
+  #  `sombra`) y se cobra UNA vez por personaje (ya_cobro_la_marca), así
+  #  salirse y volver a entrar ya no rinde. Una sola opción de marca: el
+  #  pródigo vuelve por el mismo camino que el nuevo.
   [[steps.oferta.options]]
   text = "Aceptar la marca."
-  lore = "Te aprietan el antebrazo. Ya está: eres cuervo."
+  lore = "Te aprietan el antebrazo. Ya eres cuervo. «Tu bolsa, pídemela cuando quieras.»"
   join_faction = "cuervos"
   give_channel = "el_nido"
-  effects = { gold = "+10" }
 
   [[steps.oferta.options]]
   text = "Pensarlo mejor."
@@ -61,15 +96,62 @@ prompt = "«Marca del Cuervo, bolsillo lleno. ¿Entras?»"
 [steps.desercion]
 prompt = "«Deserta y te pago el doble de bienvenida. La Milicia ni se entera... hoy.»"
 
+  #  El doble de bienvenida se paga UNA vez por personaje (y cuenta como la
+  #  bolsa de la marca). Quien vuelve a desertar cambia de bando sin oro.
   [[steps.desercion.options]]
   text = "Desertar a los Cuervos."
+  conditions = ["not.flag.ya_cobro_desercion"]
   lore = "El oro pesa. La mirada de tus vecinos va a pesar más."
   join_faction = "cuervos"
   give_channel = "el_nido"
   effects = { gold = "+20" }
-  set_flags = ["rep.desertor"]
+  set_flags = ["rep.desertor", "ya_cobro_desercion", "ya_cobro_la_marca"]
   announce = "Alguien sella un trato con el encapuchado. Un apretón, una bolsa, silencio."
+
+  [[steps.desercion.options]]
+  text = "Desertar a los Cuervos."
+  conditions = ["flag.ya_cobro_desercion"]
+  lore = "«¿Otra vez? La bolsa ya la cobraste.» Te marca sin pagar un cobre."
+  join_faction = "cuervos"
+  give_channel = "el_nido"
+  set_flags = ["rep.desertor"]
+  announce = "Alguien sella un trato con el encapuchado. Un apretón, y nada más."
 
   [[steps.desercion.options]]
   text = "Mantenerse fiel."
   lore = "«Lealtad. Qué antigüedad.»"
+
+#  La tregua del camino, lado cuervo: espejo de la sargento Ulla. Quien
+#  habla segundo decide si sella o vende al que se expuso.
+[steps.tregua]
+prompt = "«¿Palabra de Cuervo a los de palo? Tú hablas por el nido.»"
+
+  [[steps.tregua.options]]
+  text = "Dar mi palabra."
+  conditions = ["not.world.palabra_de_la_milicia"]
+  lore = "«Dada. Ahora falta un miliciano que dé la suya ante Ulla.»"
+  set_flags = ["di_mi_palabra"]
+  set_world_flags = ["palabra_de_los_cuervos"]
+
+  [[steps.tregua.options]]
+  text = "Sellar la tregua."
+  conditions = ["world.palabra_de_la_milicia"]
+  lore = "El encapuchado escupe en su mano y te la tiende. «Desde hoy, ningún miliciano pierde la bolsa en el camino.»"
+  set_flags = ["di_mi_palabra"]
+  set_world_flags = ["palabra_de_los_cuervos", "tregua_sellada", "tregua_resuelta"]
+  announce = "El encapuchado alza la jarra hacia nadie: «Tregua en el camino.»"
+
+  #  La traición: solo existe si la Milicia ya se expuso. Paga 5, menos que
+  #  sellar (12, con Fermín): vender es tentador, no rentable.
+  [[steps.tregua.options]]
+  text = "Vender la ruta de la patrulla."
+  conditions = ["world.palabra_de_la_milicia"]
+  lore = "«La patrulla irá confiada. Qué pena.» Te desliza tu parte bajo la mesa."
+  effects = { gold = "+5" }
+  set_flags = ["rep.rompio_la_tregua"]
+  set_world_flags = ["tregua_rota", "tregua_resuelta"]
+  announce = "Un papel cambia de manos bajo la mesa del encapuchado."
+
+  [[steps.tregua.options]]
+  text = "Pensarlo mejor."
+  lore = "«Piensa rápido. La Milicia no espera.»"

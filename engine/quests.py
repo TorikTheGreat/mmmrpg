@@ -99,7 +99,8 @@ def _complete(world: WorldState, node: str, char: Character, quest) -> list[Repl
     if quest.complete_effects:
         apply_effects(char, quest.complete_effects, world.dialogue_rng())
         char.hp = min(char.hp, char.max_hp)
-    item_names = render.item_names(world, quest.complete_give_items)
+    catalog = world.campaign.shop.by_id() if world.campaign.shop else {}
+    item_names = render.item_refs(catalog, quest.complete_give_items)
     replies = [Reply("dm", node, completion_text(quest, item_names))]
     if quest.complete_announce and char.location:
         replies.append(Reply("channel", char.location, quest.complete_announce))

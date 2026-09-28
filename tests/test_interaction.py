@@ -6,7 +6,7 @@ game enters an adventure ONLY through its hook; no `unirse` command exists.
 from engine import commands
 from engine.dispatch import handle_message
 from engine.state import PendingDialogue
-from helpers import new_world, with_char
+from helpers import new_world, with_char, ask_roque_about_the_thief, pick
 from transport.base import Message
 
 
@@ -50,14 +50,13 @@ def test_conditioned_option_is_hidden_until_earned():
     with_sword = _texts(_dm(w2, "J1", "hablar tabernero"))
     assert "espada" in with_sword.lower()
     # ...and the numbering maps onto what was SHOWN: picking it works.
-    replies = _dm(w2, "J1", "2")
+    replies = pick(w2, "J1", "Presumir")
     assert "respetuoso" in _texts(replies)
 
 
 def test_choice_applies_flags_and_walks_on():
     w = _world_at_tavern()
-    _dm(w, "J1", "hablar tabernero")
-    replies = _dm(w, "J1", "1")                     # ask for rumors
+    replies = ask_roque_about_the_thief(w, "J1")
     assert "vio_el_robo" in w.characters["J1"].flags
     assert "1)" in _texts(replies)                  # next step prompts again
 
@@ -79,8 +78,8 @@ def test_a_dialogue_survives_a_restart():
     _dm(w, "J1", "hablar tabernero")
     w2 = restore(json.loads(json.dumps(snapshot(w))), w.campaign, w.origins,
                  w.adventures, w.bestiary, w.npcs)
-    replies = _dm(w2, "J1", "1")                    # answered after the restart
-    assert "vio_el_robo" in w2.characters["J1"].flags
+    replies = pick(w2, "J1", "¿Qué se cuenta?")     # answered after the restart
+    assert w2.pending["J1"].step == "mentidero"
     assert "1)" in _texts(replies)
 
 
@@ -97,7 +96,7 @@ def test_the_hook_cannot_be_bypassed():
     # reaching the prologue offer without the flag (the sword path) locks too
     w.characters["J1"].inventory.append("espada_corta")
     _dm(w, "J1", "hablar tabernero")
-    _dm(w, "J1", "2")                                      # brag: no flag raised
+    pick(w, "J1", "Presumir")                              # brag: no flag raised
     replies = _dm(w, "J1", "1")                            # chase the thief anyway
     assert "no ves cómo entrar" in _texts(replies).lower()
     assert w.characters["J1"].adventure == ""
@@ -105,8 +104,7 @@ def test_the_hook_cannot_be_bypassed():
 
 def test_the_full_diegetic_entry_choosing_the_sneaky_door():
     w = _world_at_tavern()
-    _dm(w, "J1", "hablar tabernero")
-    _dm(w, "J1", "1")                       # rumors -> flag raised
+    ask_roque_about_the_thief(w, "J1")
     replies = _dm(w, "J1", "1")             # chase the thief -> prologue prompt
     assert "ladrón" in _texts(replies).lower() or "grieta" in _texts(replies).lower()
 
@@ -122,8 +120,7 @@ def test_the_full_diegetic_entry_choosing_the_sneaky_door():
 
 def test_the_frontal_door_places_in_the_crypt():
     w = _world_at_tavern()
-    _dm(w, "J1", "hablar tabernero")
-    _dm(w, "J1", "1")
+    ask_roque_about_the_thief(w, "J1")
     _dm(w, "J1", "1")
     _dm(w, "J1", "1")                       # straight through the crypt mouth
     assert w.characters["J1"].location == "cripta"
@@ -133,8 +130,7 @@ def test_the_frontal_door_places_in_the_crypt():
 def test_no_free_slot_stops_the_prologue_before_it_starts():
     w = _world_at_tavern()
     w.max_running = 0
-    _dm(w, "J1", "hablar tabernero")
-    _dm(w, "J1", "1")
+    ask_roque_about_the_thief(w, "J1")
     replies = _dm(w, "J1", "1")             # chase the thief
     assert "más tarde" in _texts(replies).lower()
     assert "J1" not in w.pending            # not led into a prologue that can't open
@@ -164,8 +160,7 @@ def test_a_shut_door_grants_nothing_and_a_retry_grants_once():
     """The slot can fill between the prologue's prompt and the answer; a failed
     entry must not hand out the option's items (retrying would double them)."""
     w = _world_at_tavern()
-    _dm(w, "J1", "hablar tabernero")
-    _dm(w, "J1", "1")
+    ask_roque_about_the_thief(w, "J1")
     _dm(w, "J1", "1")                       # prologue prompt (slot was free)
     w.max_running = 0                       # ...and now it isn't
     replies = _dm(w, "J1", "2")             # squeeze through the crack
@@ -174,8 +169,7 @@ def test_a_shut_door_grants_nothing_and_a_retry_grants_once():
     assert w.characters["J1"].adventure == ""
 
     w.max_running = 1                       # the slot frees; the retry works...
-    _dm(w, "J1", "hablar tabernero")
-    _dm(w, "J1", "1")
+    ask_roque_about_the_thief(w, "J1")
     _dm(w, "J1", "1")
     _dm(w, "J1", "2")
     assert w.characters["J1"].inventory.count("pocion") == 1   # ...and grants exactly once
@@ -185,8 +179,8 @@ def test_a_silent_plain_ending_still_says_goodbye():
     """On LoRa, silence reads as a lost message; an ending must always answer."""
     w = _world_at_tavern()
     step = w.npcs["tabernero"].dialogue.steps["saludo"]
-    nada = next(o for o in step.options if o.text.startswith("Solo miraba"))
-    nada.lore = ""                          # a content author forgot the goodbye line
+    nada = next(o for o in step.options if o.text.startswith("Invitar"))
+    nada.lore, nada.effects = "", {}        # a content author forgot the goodbye line
     _dm(w, "J1", "hablar tabernero")
     shown = w.pending["J1"].shown           # answer by its visible number, however
     number = shown.index(step.options.index(nada)) + 1   # many options sit before it
@@ -196,10 +190,11 @@ def test_a_silent_plain_ending_still_says_goodbye():
 
 def test_a_lethal_effect_ends_the_talk_and_never_admits_the_corpse():
     w = _world_at_tavern()
-    ronda = w.npcs["tabernero"].dialogue.steps["saludo"].options[2]
+    ronda = next(o for o in w.npcs["tabernero"].dialogue.steps["saludo"].options
+                 if o.text.startswith("Invitar"))
     ronda.effects = {"max_hp": "-999"}      # the house pours something lethal
     _dm(w, "J1", "hablar tabernero")
-    replies = _dm(w, "J1", "2")             # buy the round
+    replies = pick(w, "J1", "Invitar")      # buy the round
     assert not w.characters["J1"].alive
     assert "muerto" in _texts(replies).lower()
     assert "J1" not in w.pending
@@ -270,8 +265,7 @@ def test_the_conversation_ends_when_the_npc_is_gone():
 
 def test_entry_announces_the_departure_too():
     w = _world_at_tavern()
-    _dm(w, "J1", "hablar tabernero")
-    _dm(w, "J1", "1")
+    ask_roque_about_the_thief(w, "J1")
     _dm(w, "J1", "1")
     replies = _dm(w, "J1", "2")                         # enter via the crack
     assert any(r.kind == "channel" and r.target == "taberna" and "marcha" in r.text

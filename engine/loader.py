@@ -17,7 +17,10 @@ from pathlib import Path
 from transport.channels import ADVENTURE_CHANNELS
 from .errors import ContentError
 from .delivery import HEADER_RESERVE, PACKET_BUDGET
+from . import vocab_es as vocab
+from .interaction import LEAVE_CHOICE, MAX_OPTIONS, option_label
 from .quests import completion_text
+from .render import item_refs
 from .state import roll_effect
 from .model import (
     EQUIPMENT_SLOTS, STATS, Adventure, Campaign, Chapter, CharacterStart, Edge, Encounter, Faction,
@@ -86,6 +89,8 @@ def _all_interactions(npcs, origins, adventures) -> list:
     out += [(f"origin '{oid}'", o.graph) for oid, o in origins.items()]
     out += [(f"adventure '{aid}' prologue", a.prologue)
             for aid, a in adventures.items() if a.prologue]
+    out += [(f"adventure '{aid}' parley '{mid}'", graph)
+            for aid, a in adventures.items() for mid, graph in a.parleys.items()]
     return out
 
 
@@ -265,7 +270,29 @@ def _option_from(opt: dict, ctx: str, *, text_required: bool = True) -> Interact
         enter=opt.get("enter", ""), at=opt.get("at", ""),
         prologue=opt.get("prologue", ""),
         move_to=str(opt.get("move_to", "")),
+        set_adventure_flags=_str_list(opt, "set_adventure_flags", ctx),
+        creature=str(opt.get("creature", "")),
+        check_you=_check_of(opt, "you", ctx),
+        check_vs=_check_of(opt, "vs", ctx),
+        fail_lore=str(opt.get("fail_lore", "")),
+        fail_next=opt.get("fail_next"),
+        fail_creature=str(opt.get("fail_creature", "")),
     )
+
+
+PLAYER_CHECK_STATS = ("attack", "hit_chance", "stealth", "perception", "initiative")
+CREATURE_CHECK_STATS = ("damage", "hit_chance", "perception", "initiative")
+CREATURE_OUTCOMES = ("", "retreats", "attacks")
+
+
+def _check_of(opt: dict, side: str, ctx: str) -> str:
+    """One side of an option's `check = { you = "stealth", vs = "perception" }`."""
+    check = opt.get("check")
+    if check is None:
+        return ""
+    if not isinstance(check, dict) or set(check) != {"you", "vs"}:
+        raise ContentError(f"{ctx}: `check` is {{ you = <your stat>, vs = <its stat> }}")
+    return str(check[side])
 
 
 def _interaction_from(steps_raw: dict, start: str, ctx: str) -> Interaction:
@@ -279,7 +306,7 @@ def _interaction_from(steps_raw: dict, start: str, ctx: str) -> Interaction:
     return Interaction(start=start, steps=steps)
 
 
-def _validate_interaction(inter: Interaction, ctx: str) -> None:
+def _validate_interaction(inter: Interaction, ctx: str, *, parley: bool = False) -> None:
     """Check an interaction graph: the start step exists, every option's `next`
     resolves, effects are well-formed, ending fields are consistent, every step
     is reachable, and at least one *ending* is reachable (a graph with none
@@ -291,6 +318,9 @@ def _validate_interaction(inter: Interaction, ctx: str) -> None:
     for sid, st in inter.steps.items():
         if not st.options:
             raise ContentError(f"{ctx} [steps.{sid}]: has no options")
+        if len(st.options) > MAX_OPTIONS:
+            raise ContentError(f"{ctx} [steps.{sid}]: {len(st.options)} options; at most "
+                               f"{MAX_OPTIONS} — «{LEAVE_CHOICE}) Terminar» is the engine's")
         for opt in st.options:
             if opt.next is not None and opt.next not in inter.steps:
                 raise ContentError(
@@ -317,9 +347,11 @@ def _validate_interaction(inter: Interaction, ctx: str) -> None:
                     f"{ctx} [steps.{sid}]: option has `at` without `enter` — "
                     f"`at` chooses the room of the adventure being entered")
             _check_effects(opt.effects, f"{ctx} [steps.{sid}]")
+            _validate_parley_fields(opt, f"{ctx} [steps.{sid}]", inter, parley)
 
     reachable = _reachable(
-        inter.start, lambda n: [o.next for o in inter.steps[n].options if o.next])
+        inter.start, lambda n: [s for o in inter.steps[n].options
+                                for s in (o.next, o.fail_next) if s])
     orphans = sorted(set(inter.steps) - reachable)
     if orphans:
         raise ContentError(f"{ctx}: steps unreachable from '{inter.start}': {orphans}")
@@ -494,6 +526,35 @@ def _check_channel_name(name, ctx: str) -> None:
             f"the radio would truncate it and the channel hash would never match")
 
 
+def _validate_parley_fields(opt: InteractionOption, ctx: str, inter: Interaction,
+                            parley: bool) -> None:
+    """Checks and creature outcomes only make sense facing a creature."""
+    uses = opt.creature or opt.check_you or opt.fail_creature or opt.fail_next or opt.fail_lore
+    if uses and not parley:
+        raise ContentError(f"{ctx}: `creature`, `check` and `fail_*` are for a `[parley]` "
+                           f"(talking to a creature), not this dialogue")
+    for field_name, value in (("creature", opt.creature), ("fail_creature", opt.fail_creature)):
+        if value not in CREATURE_OUTCOMES:
+            raise ContentError(f"{ctx}: {field_name} must be 'retreats' or 'attacks', "
+                               f"got '{value}'")
+    if opt.check_you:
+        if opt.check_you not in PLAYER_CHECK_STATS:
+            raise ContentError(f"{ctx}: check you = '{opt.check_you}' — use one of "
+                               f"{list(PLAYER_CHECK_STATS)}")
+        if opt.check_vs not in CREATURE_CHECK_STATS:
+            raise ContentError(f"{ctx}: check vs = '{opt.check_vs}' — use one of "
+                               f"{list(CREATURE_CHECK_STATS)}")
+    elif opt.fail_next or opt.fail_creature or opt.fail_lore:
+        raise ContentError(f"{ctx}: `fail_*` needs a `check` (nothing can fail without one)")
+    if opt.fail_next is not None and opt.fail_next not in inter.steps:
+        raise ContentError(f"{ctx}: fail_next '{opt.fail_next}' does not exist")
+    if opt.creature and opt.next is not None:
+        raise ContentError(f"{ctx}: once the creature {opt.creature[:-1]}s, the talk is "
+                           f"over — `creature` goes on an ending (no `next`)")
+    if opt.fail_creature and opt.fail_next is not None:
+        raise ContentError(f"{ctx}: `fail_creature` ends the talk — drop `fail_next`")
+
+
 def _validate_campaign(c: Campaign, ctx: str) -> None:
     """Check the world: it has rooms, they all resolve, and the shop stands in
     one of them. There is no graph to check — the world is a flat, persistent
@@ -593,6 +654,13 @@ def load_adventure(path, bestiary: dict[str, Monster] | None = None) -> Adventur
                                      _require(pr, "start", pctx), pctx)
         _validate_interaction(prologue, pctx)
 
+    parleys = {}
+    for mid, pr in raw.get("parley", {}).items():
+        pctx = f"{ctx} [parley.{mid}]"
+        parleys[mid] = _interaction_from(_require(pr, "steps", pctx),
+                                         _require(pr, "start", pctx), pctx)
+        _validate_interaction(parleys[mid], pctx, parley=True)
+
     if "channel_base" in ad:
         # Said loudly, not ignored: the pre-2026-09-24 spelling.
         raise ContentError(f"{actx}: `channel_base` is gone — name the adventure's own "
@@ -628,7 +696,8 @@ def load_adventure(path, bestiary: dict[str, Monster] | None = None) -> Adventur
     adventure = Adventure(
         id=aid, title=ad.get("title", aid), description=ad.get("description", ""),
         channels=channels, key_phrase=key_phrase, entry=_str_list(ad, "entry", actx),
-        prologue=prologue, on_all_down=ad.get("on_all_down", ""), on_abandon=on_abandon,
+        prologue=prologue, parleys=parleys,
+        on_all_down=ad.get("on_all_down", ""), on_abandon=on_abandon,
         start_chapter=_require(ad, "start_chapter", actx), chapters=chapters,
         locations=_locations_from(raw), monsters=_monsters_from(raw, ctx),
     )
@@ -697,6 +766,12 @@ def _validate_adventure(a: Adventure, ctx: str, bestiary: dict[str, Monster]) ->
         raise ContentError(
             f"{ctx} [adventure]: start_chapter '{a.start_chapter}' is terminal, so the "
             f"adventure would end before anyone could play it (and never free its slots)")
+
+    placed_anywhere = {e.monster for ch in a.chapters.values() for e in ch.encounters}
+    for mid in a.parleys:
+        if mid not in placed_anywhere:
+            raise ContentError(f"{ctx} [parley.{mid}]: no chapter places a creature "
+                               f"'{mid}' — nobody to talk to")
 
     reachable = _reachable(a.start_chapter, lambda n: [p.to for p in a.chapters[n].paths])
     orphans = sorted(ids - reachable)
@@ -1075,6 +1150,12 @@ def content_warnings(campaign: Campaign, adventures: dict[str, Adventure],
         instance_flags = {a.on_all_down} if a.on_all_down else set()
         for ch in a.chapters.values():
             instance_flags.update(e.on_death for e in ch.encounters if e.on_death)
+        # ...and whatever a conversation raises on the instance (a bribed
+        # guard, a turned bandit): `set_adventure_flags` anywhere in content.
+        for _, inter in _all_interactions(npcs, origins, adventures):
+            for st in inter.steps.values():
+                for o in st.options:
+                    instance_flags.update(o.set_adventure_flags)
         for cid, ch in a.chapters.items():
             for edge in ch.paths:
                 for c in edge.conditions:
@@ -1179,7 +1260,8 @@ def _length_warnings(campaign: Campaign, interactions, quests: dict[str, Quest],
     warnings = []
     for what, inter in interactions:
         for sid, st in inter.steps.items():
-            options = "\n".join(f"{i}) {o.text}" for i, o in enumerate(st.options, 1))
+            options = "\n".join([f"{i}) {option_label(o)}" for i, o in enumerate(st.options, 1)]
+                                 + [f"{LEAVE_CHOICE}) {vocab.OPTION_LEAVE}"])
             if size(options) > options_budget:
                 warnings.append(f"{what} [steps.{sid}]: the option list is "
                                 f"{size(options)} bytes; it is never split, so it "
@@ -1215,14 +1297,15 @@ def _length_warnings(campaign: Campaign, interactions, quests: dict[str, Quest],
                                 f"exceeds the packet budget")
     for qid, q in quests.items():
         first = q.objectives[0].description if q.objectives else ""
-        composed = f"{q.name}: {q.description}\n{first}"
+        composed = vocab.QUEST_STARTED.format(name=q.name, description=q.description,
+                                              objective=first)
         if size(composed) > MESSAGE_BYTES_BUDGET:
             warnings.append(f"quest '{qid}': the start message (name+description+"
                             f"first objective) exceeds the packet budget")
         # The completion DM (bench run 2026-09-24: the reward spilled into a
         # packet of its own, «[5/5] +25)»). A DM's budget leaves room for [n/N].
         catalog = campaign.shop.by_id() if campaign.shop else {}
-        items = [catalog[i].name if i in catalog else i for i in q.complete_give_items]
+        items = item_refs(catalog, q.complete_give_items)
         if size(completion_text(q, items)) > MESSAGE_BYTES_BUDGET - HEADER_RESERVE:
             warnings.append(f"quest '{qid}' [complete]: the completion message (lore + "
                             f"rewards) exceeds one packet — shorten the lore")
@@ -1237,12 +1320,16 @@ def _charset_warnings(*content) -> list[str]:
     screen sets the rule, so every string any content carries is checked
     (ids included: they are shown too, as channel names and in `mirar`)."""
     found: dict[str, set[str]] = {}
+    reserved: dict[str, set[str]] = {}
 
     def walk(value, path: str) -> None:
         if isinstance(value, str):
             bad = {c for c in value if ord(c) > 0xFF}
             if bad:
                 found.setdefault(path, set()).update(bad)
+            marks = {c for c in value if c in "[]{}"}
+            if marks:
+                reserved.setdefault(path, set()).update(marks)
         elif is_dataclass(value):
             for f in fields(value):
                 walk(getattr(value, f.name), f"{path}.{f.name}")
@@ -1255,9 +1342,12 @@ def _charset_warnings(*content) -> list[str]:
 
     for i, root in enumerate(content):
         walk(root, "")
-    return [f"text at {path.lstrip('.')} uses {''.join(sorted(chars))!r}, outside "
-            f"Latin-1 — some radios (the T-Deck) can't show it"
-            for path, chars in sorted(found.items())]
+    return ([f"text at {path.lstrip('.')} uses {''.join(sorted(chars))!r}, outside "
+             f"Latin-1 — some radios (the T-Deck) can't show it"
+             for path, chars in sorted(found.items())]
+            + [f"text at {path.lstrip('.')} uses {''.join(sorted(chars))!r} — [ ] and "
+               f"{{ }} are the engine's signals (system codes, quests)"
+               for path, chars in sorted(reserved.items())])
 
 
 # --- Sidequests --------------------------------------------------------
@@ -1403,4 +1493,5 @@ def load_npc(path) -> Npc:
                on_noticing=_noticing(np, f"{ctx} [npc]", allowed=("shout", "quiet"),
                                      default="quiet"),
                private=bool(np.get("private", False)),
+               farewell=str(np.get("farewell", "")),
                dialogue=dialogue)

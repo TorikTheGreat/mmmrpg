@@ -41,7 +41,7 @@ def test_equipping_a_weapon_adds_its_damage_to_atq():
     assert w.attack_of(char) == 7
     status = _texts(_dm(w, "J1", "estado"))
     assert "ATQ 7" in status and "arma: Espada corta" in status
-    assert "Espada corta (en uso)" in _texts(_dm(w, "J1", "inventario"))
+    assert "Espada corta (espada_corta, en uso)" in _texts(_dm(w, "J1", "inventario"))
 
 
 def test_the_weapon_hits_harder_in_a_fight():
@@ -119,4 +119,4 @@ def test_equipment_content_is_checked(tmp_path, extra, match):
 def test_buying_equipment_says_how_to_wear_it():
     w = new_world()
     with_char(w, "J1", location="tienda", gold=50)
-    assert "equipar Espada corta" in _texts(_dm(w, "J1", "comprar espada"))
+    assert "equipar espada_corta" in _texts(_dm(w, "J1", "comprar espada"))

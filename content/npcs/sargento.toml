@@ -1,0 +1,146 @@
+# =====================================================================
+#  Ulla, la sargento (tienda): la cara de la Milicia en el mundo.
+#  Mitad miliciana de la_tregua_del_camino (la otra es el encapuchado):
+#    - faction.* decide qué te dice: a los sueltos los manda con Borin,
+#      a los cuervos los vigila, con los milicianos negocia.
+#    - la guardia de la obra de El Faro: la parte sin oro de la fundación
+#      (la otra, la madera, se la paga otro miliciano a Borin).
+#    - la tregua es un dilema entre dos jugadores rivales: dar la palabra
+#      primero te expone; si el cuervo ya la dio, puedes sellarla o
+#      emboscarlos (rep.rompio_la_tregua, botín, tregua rota para todos).
+# =====================================================================
+
+[npc]
+id = "sargento"
+name = "Ulla, la sargento"
+description = "Cota remendada y lanza apoyada en el mostrador. Vigila la puerta, no las mercancías."
+farewell = "Ulla vuelve a vigilar la puerta."
+perception = 60
+start = "guardia"
+
+[steps.guardia]
+prompt = "«¿Algo que declarar?»"
+
+  [[steps.guardia.options]]
+  text = "¿Qué vigilas?"
+  lore = "«La tienda de Borin. La robaron una vez; no habrá otra.»"
+  next = "guardia"            # informativa: vuelve al menú
+
+  [[steps.guardia.options]]
+  text = "¿Cómo me uno?"
+  conditions = ["faction.none"]
+  lore = "«La lista la lleva Borin. Pregúntale por la Milicia.»"
+  next = "guardia"            # informativa: vuelve al menú
+
+  [[steps.guardia.options]]
+  text = "Vengo a comprar."
+  conditions = ["faction.cuervos"]
+  lore = "«Pues compra. Y sal. Esa marca en el brazo no se me olvida.»"
+  next = "guardia"            # informativa: vuelve al menú
+
+  #  La guardia de la obra de El Faro: la mitad de la fundación que no es
+  #  oro (la otra es la madera de Borin). Mientras no haya asentamiento.
+  [[steps.guardia.options]]
+  text = "El Faro."
+  conditions = ["faction.milicia", "flag.empresa_del_faro", "not.settlement.el_faro"]
+  next = "obra"
+
+  [[steps.guardia.options]]
+  text = "Lo de la tregua."
+  conditions = ["faction.milicia", "flag.sabe_de_la_tregua",
+                "not.world.tregua_resuelta", "not.flag.di_mi_palabra"]
+  next = "tregua"
+
+  #  Estado de la palabra dada, mientras el otro bando no hable.
+  [[steps.guardia.options]]
+  text = "¿Y mi palabra?"
+  conditions = ["faction.milicia", "flag.di_mi_palabra", "not.world.tregua_resuelta"]
+  lore = "«Dada. Falta la del otro lado.»"
+  next = "guardia"            # informativa: vuelve al menú
+
+  #  Después: dos respuestas excluyentes a la misma pregunta.
+  [[steps.guardia.options]]
+  text = "¿Aguanta la tregua?"
+  conditions = ["world.tregua_sellada"]
+  lore = "«Aguanta. No me gusta, pero aguanta.»"
+  next = "guardia"            # informativa: vuelve al menú
+
+  [[steps.guardia.options]]
+  text = "¿Aguanta la tregua?"
+  conditions = ["world.tregua_rota"]
+  lore = "«¿Qué tregua? Ahora cada cuervo del camino es un blanco.»"
+  next = "guardia"            # informativa: vuelve al menú
+
+[steps.obra]
+prompt = "«La obra de la loma necesita guardia de noche, o los Cuervos se llevan los tablones. ¿Qué quieres?»"
+
+  #  La otra parte de la obra (patrón del pan): cuesta turnos, no oro.
+  [[steps.obra.options]]
+  text = "Hacer la guardia de la obra."
+  conditions = ["not.flag.aporte_al_faro", "not.world.faro_guardia"]
+  lore = "«Apuntado: tus noches en la loma, hasta que haya muros. Si falta la madera, que otro miliciano se la pague a Borin.»"
+  set_flags = ["aporte_al_faro"]
+  set_world_flags = ["faro_guardia"]
+  announce = "Ulla apunta un nombre en la lista de guardia de la loma: El Faro tiene quien lo vigile."
+
+  [[steps.obra.options]]
+  text = "¿Por qué no pongo las dos?"
+  lore = "«Porque un pueblo lo levantan muchos. Si uno solo puede con todo, que le pague la obra entera a Borin: 30 oro.»"
+  next = "obra"
+
+  #  El solitario que ya puso la madera (no puede hacer la guardia: una
+  #  parte por cabeza) completa la obra pagándola: 10 + 20 = los mismos 30
+  #  de la vía de un solo bolsillo.
+  [[steps.obra.options]]
+  text = "Pagar la guardia (20 oro)."
+  conditions = ["flag.aporte_al_faro", "world.faro_madera", "not.world.faro_guardia"]
+  lore = "Ulla cuenta las monedas. «Pago a dos mozos para las noches de la loma. Tú solo, ¿eh?»"
+  effects = { gold = "-20" }
+  set_world_flags = ["faro_guardia"]
+  announce = "Ulla contrata guardia para la loma: alguien pagó de su bolsillo el resto de la obra."
+
+  #  La guardia ya la hace otro miliciano: el estado, no una instrucción.
+  [[steps.obra.options]]
+  text = "¿Y la guardia?"
+  conditions = ["world.faro_guardia", "not.flag.aporte_al_faro"]
+  lore = "«Ya la hace otro. Si falta madera, a Borin.»"
+  next = "obra"
+
+  [[steps.obra.options]]
+  text = "Ya puse mi parte."
+  conditions = ["flag.aporte_al_faro"]
+  lore = "«Y la Milicia lo sabe. La otra parte la pone otro: trae a alguien. En misiones ves qué falta.»"
+  next = "obra"
+
+[steps.tregua]
+prompt = "«¿Palabra a los Cuervos? Hablas por la Milicia. ¿Qué hacemos?»"
+
+  [[steps.tregua.options]]
+  text = "Dar mi palabra."
+  conditions = ["not.world.palabra_de_los_cuervos"]
+  lore = "«Dada. Ahora falta la suya. Si el cuervo la vende, la culpa es tuya.»"
+  set_flags = ["di_mi_palabra"]
+  set_world_flags = ["palabra_de_la_milicia"]
+
+  [[steps.tregua.options]]
+  text = "Sellar la tregua."
+  conditions = ["world.palabra_de_los_cuervos"]
+  lore = "Ulla te estrecha la mano, seca y firme. «Desde hoy, ni palos ni cuchillos. Que Fermín cargue su carro.»"
+  set_flags = ["di_mi_palabra"]
+  set_world_flags = ["palabra_de_la_milicia", "tregua_sellada", "tregua_resuelta"]
+  announce = "Ulla clava un aviso en la puerta: «Tregua en el camino sur.»"
+
+  #  La traición: solo existe si el otro bando ya se expuso. Paga 5, menos
+  #  que sellar (12, con Fermín): traicionar es tentador, no rentable.
+  [[steps.tregua.options]]
+  text = "Emboscarlos: se fían."
+  conditions = ["world.palabra_de_los_cuervos"]
+  lore = "«Se fían de nosotros. Error suyo.» Esa noche la Milicia vuelve del camino con botín."
+  effects = { gold = "+5" }
+  set_flags = ["rep.rompio_la_tregua"]
+  set_world_flags = ["tregua_rota", "tregua_resuelta"]
+  announce = "La Milicia sale armada hacia el camino sur. Alguien rompió una promesa."
+
+  [[steps.tregua.options]]
+  text = "Pensarlo mejor."
+  lore = "«Tómate la noche. No más.»"

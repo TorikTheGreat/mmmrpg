@@ -94,7 +94,7 @@ def _stand_on(world: WorldState, node: str, pending: PendingCreation, origin: Or
     step = origin.graph.steps[step_id]
     pending.step = step_id
     pending.shown = visible_options(world, step, None)
-    return step_replies(node, step, pending.shown, lead=lead)
+    return step_replies(node, step, pending.shown, lead=lead, leave=False)
 
 
 def _finalize(world: WorldState, node: str, pending: PendingCreation) -> list[Reply]:
@@ -122,7 +122,7 @@ def _finalize(world: WorldState, node: str, pending: PendingCreation) -> list[Re
     if char.location:                       # let others in the room see the newcomer
         replies.append(Reply("channel", char.location, vocab.BORN_PUBLIC.format(name=char.name)))
     born = vocab.BORN_SUFFIX.format(location=render.loc_ref(world, char.location))
-    replies.append(Reply("dm", node, f"{render.status_line(world, char)}\n{born}"))
+    replies.append(Reply("dm", node, f"{render.status_line(world, char, place=False)}\n{born}"))
     if world.campaign.welcome:
         replies.append(Reply("dm", node, world.campaign.welcome))
     for quest_id in pending.quest_ids:      # a starter quest arrives with the birth notice

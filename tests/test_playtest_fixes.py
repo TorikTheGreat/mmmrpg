@@ -237,7 +237,7 @@ def test_using_equipment_points_to_equipar():
     w = new_world()
     char = with_char(w, "J1", location="plaza")
     char.inventory.append("espada_corta")
-    assert "equipar Espada corta" in _texts(_dm(w, "J1", "usar espada"))
+    assert "equipar espada_corta" in _texts(_dm(w, "J1", "usar espada"))
     assert "espada_corta" in char.inventory
 
 
@@ -334,8 +334,14 @@ def test_the_chapter_change_is_announced_with_where_to_play():
     assert "Ahora se juega en: La guarida del Cuervo, canal aventura1" in news[0].text
     # every frequency the adventure used hears it (patio=aventura1, bodega=aventura2)
     assert {r.target for r in news} >= {"guarida", "bodega"}
-    # and by DM too, for players who never look at channels
-    assert any(r.kind == "dm" and "los espera" in r.text for r in replies)
+    # the room itself goes where the group now stands, once, for everyone
+    staged = next(r for r in news if r.target == "guarida")
+    assert "La guarida del Cuervo" in staged.text and "Aquí: " in staged.text
+    assert "Puedes hablar con: Tolo" in staged.text
+    # ...and by DM only a pointer (2026-09-25: no longer the whole text twice)
+    dms = [r for r in replies if r.kind == "dm" and r.target == "J1"]
+    assert any("sigue en el canal aventura1" in r.text for r in dms)
+    assert not any("los espera" in r.text for r in dms)
 
 
 def test_the_radio_plan_names_frequencies_not_rooms():
@@ -506,3 +512,203 @@ def test_provision_does_not_wait_after_its_last_attempt(monkeypatch):
     assert prov.provision("/dev/x", [(1, "a", b"k")], set(), log=lambda *_: None,
                           attempts=3) is False
     assert sleeps == [prov.REBOOT_WAIT] * 2
+
+
+def test_the_birth_notice_says_where_you_are_once():
+    """Playtest 2026-09-25: «· en Plaza del pueblo (plaza)» then «Llegas a
+    Plaza del pueblo (plaza).» — the same place twice in one message."""
+    w = new_world(with_origins=True)
+    _dm(w, "J1", "crear Ana")
+    replies = []
+    for _ in range(10):
+        if "J1" in w.characters:
+            break
+        p = w.pending["J1"]
+        replies = _dm(w, "J1", "-" if p.stage == "describe" else "1")
+    sheet = next(r.text for r in replies if "PV" in r.text)
+    assert sheet.count("Plaza del pueblo") == 1
+
+
+# --- 2026-09-25: «9) Terminar» and [fin] (Marco on the T-Deck) --------------
+
+def test_every_conversation_offers_a_way_out_last():
+    w = new_world()
+    with_char(w, "J1", location="plaza")
+    block = next(r for r in _dm(w, "J1", "hablar mira") if r.block)
+    assert block.text.splitlines()[-1] == "9) Terminar"
+
+
+def test_nine_ends_the_conversation_with_fin():
+    w = new_world()
+    with_char(w, "J1", location="plaza")
+    _dm(w, "J1", "hablar mira")
+    out = _dm(w, "J1", "9")
+    assert "J1" not in w.pending
+    assert out[-1].text.endswith("[fin]")
+
+
+def test_every_ending_says_fin():
+    """Buying Roque's round ends the talk — and says so."""
+    from helpers import pick
+    w = new_world()
+    with_char(w, "J1", location="taberna", gold=10)
+    _dm(w, "J1", "hablar roque")
+    out = pick(w, "J1", "Invitar una ronda")
+    assert "J1" not in w.pending and out[-1].text == "[fin]"
+
+
+def test_leaving_says_the_npcs_farewell():
+    """«Solo miraba.» options are gone (9 does it); their flavour lives on
+    as the NPC's `farewell` (Marco, 2026-09-25)."""
+    w = new_world()
+    with_char(w, "J1", location="taberna")
+    _dm(w, "J1", "hablar roque")
+    out = _dm(w, "J1", "9")
+    assert out[-1].text == "Roque vuelve a sus jarras. [fin]"
+    assert "Solo miraba" not in _texts(_dm(w, "J1", "hablar roque"))
+
+
+def test_an_informative_question_returns_to_the_menu():
+    """Answering «¿Alguna novedad?» to Mira ended the talk."""
+    w = new_world()
+    with_char(w, "J1", location="plaza")
+    _dm(w, "J1", "hablar mira")
+    out = _dm(w, "J1", "2")
+    assert w.pending["J1"].step == "saludo"
+    assert not any("[fin]" in r.text for r in out)
+
+
+def test_ending_a_public_scene_is_said_on_the_channel():
+    from engine import story
+    from engine.model import NpcPlacement
+    w = new_world()
+    for n in ("J1", "J2"):
+        with_char(w, n, name=n, location="plaza")
+        w.admit(n, "la_bodega_del_cuervo", force=True, at="patio")
+    inst = w.running["la_bodega_del_cuervo"]
+    story._enter_chapter(w, inst, "la_guarida")
+    inst.chapter().npcs.append(NpcPlacement(npc="borin", location="guarida"))
+    _ch(w, "J1", "guarida", "!hablar borin")
+    out = _ch(w, "J1", "guarida", "!9")
+    assert any(r.kind == "channel" and "J1 termina la conversación" in r.text for r in out)
+    assert "guarida" not in w.scene_deadlines
+
+
+def test_creation_has_no_way_out_option():
+    w = new_world(with_origins=True)
+    out = _dm(w, "J1", "crear Ana")
+    assert not any("Terminar" in r.text for r in out)
+
+
+def test_a_step_is_capped_at_eight_options():
+    import pytest
+    from engine import loader
+    from engine.errors import ContentError
+    from engine.model import Interaction, InteractionOption, InteractionStep
+    graph = Interaction(start="a", steps={"a": InteractionStep(
+        id="a", prompt="?", options=[InteractionOption(text=str(i)) for i in range(9)])})
+    with pytest.raises(ContentError, match="at most 8"):
+        loader._validate_interaction(graph, "npc x")
+
+
+def test_an_interrupted_tutorial_can_be_resumed():
+    """Playtest 2026-09-25: walking away from Mira mid-tutorial left no way
+    back to the lesson."""
+    w = new_world()
+    with_char(w, "J1", location="plaza")
+    _dm(w, "J1", "hablar mira")
+    _dm(w, "J1", "1")                                   # «Soy nuevo» -> lesson step
+    _dm(w, "J1", "9")                                   # walks away before listening
+    block = next(r for r in _dm(w, "J1", "hablar mira") if r.block)
+    assert "¿Qué me tocaba?" in block.text
+    n = next(line.split(")")[0] for line in block.text.splitlines()
+             if "¿Qué me tocaba?" in line)
+    _dm(w, "J1", n)
+    assert w.pending["J1"].step == "moverse"
+
+
+def test_talking_again_to_whom_you_are_talking_to_reminds():
+    """Playtest 2026-09-25: «hablar Mira» mid-talk with Mira restarted her
+    greeting — walking out and back in, mid-sentence."""
+    w = new_world()
+    with_char(w, "J1", location="plaza")
+    _dm(w, "J1", "hablar mira")
+    _dm(w, "J1", "1")                                  # into the lesson
+    out = _dm(w, "J1", "hablar Mira")
+    assert w.pending["J1"].step == "moverse"            # still where we were
+    assert any("Sigues hablando" in r.text for r in out)
+    assert not any("[fin]" in r.text for r in out)
+
+
+def test_talking_to_someone_else_leaves_the_first_talk():
+    w = new_world()
+    with_char(w, "J1", location="taberna")
+    _dm(w, "J1", "hablar roque")
+    out = _dm(w, "J1", "hablar encapuchado")
+    assert w.pending["J1"].source == "encapuchado"
+    assert any("[fin]" in r.text for r in out)
+
+
+def test_quest_news_carries_the_quest_in_braces():
+    """Playtest 2026-09-25: quest progress fused into other messages was easy
+    to miss — { } now mark quests, as [ ] mark system codes."""
+    w = new_world()
+    char = with_char(w, "J1", location="plaza", gold=20)
+    _dm(w, "J1", "hablar mira")
+    started = _texts(_dm(w, "J1", "1"))
+    assert "{Primeros pasos} Nueva misión." in started
+    _dm(w, "J1", "9")
+    _dm(w, "J1", "ir tienda")
+    assert "{Primeros pasos} Ahora:" in _texts(_dm(w, "J1", "comprar pocion"))
+    assert _texts(_dm(w, "J1", "misiones")).startswith("{Primeros pasos}")
+
+
+def test_content_using_the_engines_brackets_is_warned():
+    from engine.loader import content_warnings, load_content
+    c = load_content(CAMPAIGN)
+    c.npcs["borin"].dialogue.steps["mostrador"].prompt = "«[Cerrado]»"
+    w = content_warnings(c.campaign, c.adventures, c.npcs, c.origins, c.quests, c.factions)
+    assert any("engine's signals" in x and "mostrador" in x for x in w)
+
+
+def test_a_question_that_loops_back_is_not_asked_again():
+    """Playtest 2026-09-25: after each answer Mira repeated «Última lección…»."""
+    w = new_world()
+    char = with_char(w, "J1", location="plaza")
+    char.flags.update({"tutorial_iniciado", "tutorial_completo"})
+    _dm(w, "J1", "hablar mira")
+    _dm(w, "J1", "1")                                  # «Recuérdame cómo pelear»
+    out = _texts(_dm(w, "J1", "1"))                    # «¿Cómo se pelea?» loops back
+    assert "Última lección" not in out
+    assert "9) Terminar" in out                        # the list is there to answer
+    assert w.pending["J1"].step == "peligros"
+
+
+def test_items_always_show_the_id_to_type():
+    """Playtest 2026-09-25: the shop showed «(espada_corta)», the inventory
+    and rewards did not — every place an item is shown now says it."""
+    w = new_world()
+    char = with_char(w, "J1", location="plaza")
+    char.inventory += ["pocion", "pocion", "espada_corta"]
+    out = _texts(_dm(w, "J1", "inventario"))
+    assert "Poción (pocion) x2" in out and "Espada corta (espada_corta)" in out
+
+
+def test_a_reward_names_the_id_too():
+    from engine import interaction
+    from engine.model import InteractionOption
+    w = new_world()
+    char = with_char(w, "J1", location="plaza")
+    out = interaction.apply_block(w, "J1", char, InteractionOption(
+        text="", give_items=["pocion"]))
+    assert "Recibes: Poción (pocion)." in _texts(out)
+
+
+def test_look_says_other_players_not_alone():
+    """Playtest 2026-09-25: «Estás solo aquí» with Mira standing right there."""
+    w = new_world()
+    with_char(w, "J1", location="plaza")
+    out = _texts(_dm(w, "J1", "mirar"))
+    assert "No hay otros jugadores aquí." in out and "Mira" in out
+    with_char(w, "J2", name="Bruno", location="plaza")
+    assert "Otros jugadores aquí: Bruno." in _texts(_dm(w, "J1", "mirar"))

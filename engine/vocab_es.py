@@ -62,9 +62,11 @@ STATUS = ("{name}: PV {hp}/{max_hp} · ATQ {attack} · PREC {hit_chance}% "
           "· SIG {stealth} · PCP {perception} · INI {initiative} · Oro {gold}")
 STATUS_FACTION = " · {faction}"    # appended when the character belongs to one
 STATUS_PLACE = " · en {place}"     # where you are: a DM-only player never sees channels
-LOOK_HERE = "Contigo aquí: {who}."
-LOOK_ALONE = "Estás solo aquí."
+LOOK_HERE = "Otros jugadores aquí: {who}."
+LOOK_ALONE = "No hay otros jugadores aquí."   # NPCs and creatures get their own lines
 LOOK_CREATURES = "Hay aquí: {who}."
+LOOK_PARTY = "Aquí: {who}."        # a room described on its channel, for everyone
+CHAPTER_POINTER = "La historia avanza: sigue en el canal {channel}."
 HELP_LIST_HEADER = "Comandos"
 HELP_DETAIL_HINT = "Detalle: «ayuda <comando>»."
 HELP_UNKNOWN = "no existe el comando «{name}». Escribe «ayuda»."
@@ -125,7 +127,7 @@ SNEAK_OK = "Te cuelas en {location}."
 
 # --- Shop ---
 SHOP_HEADER = "En venta:"
-BUY_EQUIP_HINT = "Es equipo: escribe «equipar {item}» para que cuente."
+BUY_EQUIP_HINT = "Es equipo: escribe «equipar {id}» para que cuente."
 BUY_OK = "Compras {item} por {price}o. Te quedan {gold}o."
 BUY_NO_SHOP_HERE = "aquí no hay tienda."
 BUY_NO_ITEM = "no existe «{item}» en la tienda."
@@ -135,8 +137,17 @@ BUY_NO_GOLD = "no te alcanza: «{item}» cuesta {price}o y tienes {gold}o."
 # --- NPCs and interactions ---
 LOOK_NPCS = "Puedes hablar con: {who}."
 NO_NPC = "aquí no hay nadie que se llame «{npc}»."
-DIALOGUE_LEFT = "Dejas la conversación atrás."
-DIALOGUE_OVER = "No hay más que decir."
+END_MARK = "[fin]"      # every conversation's last line (Marco, 2026-09-25)
+OPTION_LEAVE = "Terminar"   # the engine's own last option, always numbered LEAVE_CHOICE
+DIALOGUE_LEFT = "Dejas la conversación atrás. [fin]"
+DIALOGUE_OVER = "No hay más que decir. [fin]"
+DIALOGUE_ENDED = "Terminas la conversación. [fin]"
+SCENE_ENDED = "{name} termina la conversación. [fin]"
+CREATURE_SILENT = "{name} no está para charlas."
+PARLEY_IN_COMBAT = "En plena pelea no hay charla con {name}."
+CREATURE_RETREATS = "{name} se retira."
+CHECK_OK = "({stat}: lo logras)"
+CHECK_FAIL = "({stat}: fallas)"
 STILL_TALKING = "Sigues hablando con {who}. Responde con un número:"
 NOTHING_TO_REPEAT = "No hay nada que repetir todavía."
 NO_OPEN_QUESTION = "No tienes ninguna pregunta abierta. Para hablar con alguien: «hablar <nombre>»."
@@ -156,7 +167,7 @@ ABANDON_NOTHING = "no tienes ninguna misión ni aventura llamada «{what}»."
 ABANDON_IN_COMBAT = "no puedes abandonar en pleno combate: primero huye («ir <lugar>»)."
 ABANDONED_QUEST = "Dejas la misión {name}."
 ABANDONED_ADVENTURE = "Abandonas {title}."
-USE_IS_EQUIPMENT = "{item} no se usa: se equipa. Escribe «equipar {item}»."
+USE_IS_EQUIPMENT = "{item} no se usa: se equipa. Escribe «equipar {id}»."
 EQUIP_NOT_EQUIPMENT = "{item} no es equipo."
 EQUIP_ALREADY = "Ya tienes equipado: {item}."
 EQUIP_DONE = "Te equipas con {item} ({bonus}). Antes: {old}."
@@ -164,7 +175,11 @@ EQUIP_DONE_FIRST = "Te equipas con {item} ({bonus})."
 EQUIP_PUBLIC = "{name} se equipa con {item}."
 EQUIP_BONUS = {"damage": "daño +{n}"}
 STATUS_EQUIPPED = " · {slot}: {item}"
-INVENTORY_IN_USE = "{item} (en uso)"
+# An item is always shown with its id, the one word to type (Marco,
+# 2026-09-25): the shop listed it, the inventory and rewards didn't.
+ITEM_REF = "{name} ({id})"
+ITEM_REF_WORN = "{name} ({id}, en uso)"
+ITEM_COUNT = "{ref} x{n}"
 USE_NO_EFFECT = "{item} no tiene un uso directo."
 USE_ALREADY_FULL = "Ya estás al máximo de PV; guardas {item}."
 USE_HEALED = "Usas {item}: recuperas {hp} PV ({now}/{max})."
@@ -186,11 +201,14 @@ RAID_ROBBED_PUBLIC = "Le vacían los bolsillos a {name}."
 RAID_ROBBED = "Te quitan {gold}o."
 
 # --- Sidequests ---
-QUEST_STARTED = "Nueva misión: {name}. {description}\nAhora: {objective}"
-QUEST_ADVANCED = "{name}. Ahora: {objective}"
-QUEST_DONE = "Misión cumplida: {name}."
-QUEST_LINE = "{name}: {objective}"
-QUEST_LINE_DONE = "{name}: cumplida"
+# Quest lines carry the quest's name in braces (Marco, 2026-09-25): at a
+# glance, in a fused packet, «this is about a quest» — [ ] are system codes,
+# « » are speech, { } are quests.
+QUEST_STARTED = "{{{name}}} Nueva misión. {description}\nAhora: {objective}"
+QUEST_ADVANCED = "{{{name}}} Ahora: {objective}"
+QUEST_DONE = "{{{name}}} ¡Misión cumplida!"
+QUEST_LINE = "{{{name}}} {objective}"
+QUEST_LINE_DONE = "{{{name}}} cumplida"
 NO_QUESTS = "No tienes misiones activas. Las terminadas: «misiones cumplidas»."
 NO_DONE_QUESTS = "Todavía no cumpliste ninguna misión."
 DONE_KEYWORD = "cumplidas"

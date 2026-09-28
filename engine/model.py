@@ -225,6 +225,11 @@ class Adventure:
     #  The entry microadventure: a DM-guided interaction whose endings admit the
     #  player (`enter`/`at`), deciding which room — which channel — they start
     #  on. Optional: a hook may also admit directly from an NPC option.
+    parleys: dict[str, "Interaction"] = field(default_factory=dict)
+    #  `[parley.<creature>]`: talking to a creature placed in this adventure
+    #  (Marco, playtest 2026-09-25 — bribe, intimidate, deceive, turn the
+    #  bandit). Contextual on purpose: the same bestiary bandit says different
+    #  things in different adventures.
     on_all_down: str = ""             # instance flag raised when every member present is down
     on_abandon: "InteractionOption | None" = None
     #  `[abandon]`: what walking out mid-adventure costs — the DESIGNER's call
@@ -386,6 +391,23 @@ class InteractionOption:
     at: str = ""           # ...and the room to enter by — the prologue's real payoff:
     #                        which of the adventure channels you start on
     prologue: str = ""     # ending: start this adventure's entry prologue instead
+    set_adventure_flags: list[str] = field(default_factory=list)
+    #  Flags on the ADVENTURE INSTANCE (what chapter edges read as `flag.*`):
+    #  how a conversation — a bribed guard — moves the story like a death does.
+    creature: str = ""
+    #  Parley only: what the creature does after this choice — "retreats"
+    #  (leaves the room, no fight, no kill) or "attacks" (the talk goes wrong:
+    #  a fight starts with its free strike).
+    check_you: str = ""
+    check_vs: str = ""
+    #  Parley only: an opposed roll, your stat against the creature's (Marco,
+    #  2026-09-25) — the stealth formula: you succeed on d100 <= 50 + yours -
+    #  theirs. The option's consequences apply only on success.
+    fail_lore: str = ""
+    fail_next: str | None = None
+    fail_creature: str = ""
+    #  ...and on failure: what is said, where the talk goes (a step, or it
+    #  ends), and what the creature does.
     move_to: str = ""
     #  After this choice, the chooser walks to that room (announced like `ir`).
     #  The bifurcation of Marco's group decisions (playtest 2026-09-24): who
@@ -528,6 +550,10 @@ class Npc:
     #  "quiet" (default: people remember and say nothing — the flag is the
     #  memory) or "shout" (a guard raises the alarm: public discovery).
     #  NPCs don't fight, so "attack" is not valid here.
+    farewell: str = ""
+    #  What the NPC does when the player picks «9) Terminar» («Roque vuelve a
+    #  sus jarras.»): the flavour a «Solo miraba» option used to carry, now
+    #  that the engine offers the way out (Marco, 2026-09-25).
     private: bool = False
     #  Refuses public scenes (`!hablar` on a channel): some conversations must
     #  never be overheard. `hablar` by DM always works.

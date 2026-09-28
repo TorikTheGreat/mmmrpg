@@ -1,0 +1,32 @@
+# =====================================================================
+#  NPC de aventura (el_molino_quemado, capítulo 1, sala molienda).
+#  Mitad B del rompecabezas de coordinación: tirar de la palanca con él
+#  pone el flag de instancia `freno_suelto`. Con la compuerta abierta
+#  (mitad A, en la acequia) la muela se alza y se baja al sótano.
+# =====================================================================
+
+[npc]
+id = "molino_nando"
+name = "Nando, el hijo de la molinera"
+description = "Tiznado, abrazado a una palanca."
+farewell = "Nando se abraza otra vez a la palanca."
+start = "palanca"
+
+[steps.palanca]
+prompt = "«Si el agua mueve la rueda y soltamos el freno, la muela se alza. Pero alguien debe abrir la compuerta afuera.»"
+
+  [[steps.palanca.options]]
+  text = "Tirar de la palanca con Nando"
+  lore = "El freno cede con un chasquido. Si el agua corre, la muela se alzará; si no, falta abrir la compuerta de la acequia."
+  set_adventure_flags = ["freno_suelto"]
+  announce = "Algo cruje en la molienda: alguien soltó el freno de la muela."
+
+  [[steps.palanca.options]]
+  text = "¿Qué hay bajo la trampilla?"
+  lore = "«El sótano: la escalera, el granero y el horno. Ahí se metió el Tizón con los sacos del pueblo.»"
+  next = "palanca"
+
+  [[steps.palanca.options]]
+  text = "¿Quién abre la compuerta?"
+  lore = "«Mi mamá está en la acequia, pero tiene las manos quemadas. Que alguien la ayude con la manivela.»"
+  next = "palanca"

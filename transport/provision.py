@@ -109,3 +109,30 @@ def _is_correct(ch, name: str, psk: bytes) -> bool:
     """A slot is correct only if it is our secondary with the right name AND PSK."""
     return (ch.role == SECONDARY and ch.settings.name == name
             and bytes(ch.settings.psk) == psk)
+
+
+def tune(port: str, cfg, log=print, attempts: int = 4) -> bool:
+    """Make the radio's air settings match `cfg` (a RadioConfig): region,
+    preset, frequency slot and — only if the organizer set one — power.
+    True once a fresh connection reads them back right.
+
+    A LoRa write reboots the radio, so each pass opens its own connection,
+    and a dropped link is waited out like in `provision`."""
+    from .radio_config import apply_lora, lora_differences
+
+    for attempt in range(1, attempts + 1):
+        try:
+            iface = SerialInterface(devPath=port)
+            try:
+                if not lora_differences(iface.localNode.localConfig.lora, cfg):
+                    return True
+                changes = apply_lora(iface.localNode, cfg)
+                for name, (old, new) in changes.items():
+                    log(f"  lora.{name}: {old} -> {new}")
+            finally:
+                iface.close()
+        except Exception as e:
+            log(f"tune attempt {attempt}: radio dropped ({type(e).__name__})")
+        if attempt < attempts:
+            time.sleep(REBOOT_WAIT)          # the write reboots it: let it come back
+    return False

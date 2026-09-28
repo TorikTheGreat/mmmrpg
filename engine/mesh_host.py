@@ -24,6 +24,7 @@ from transport.channels import (
     allocate, readable_psk, warn_unallocated,
 )
 from transport.meshtastic_transport import MeshtasticTransport
+from transport.radio_config import RADIO_TOML, load_radio_config, lora_differences
 from transport.telemetry import Telemetry
 
 from . import combat, delivery, dispatch, interaction, raids, story
@@ -338,6 +339,8 @@ def main(argv: list[str] | None = None) -> int:
     if world.characters or world.running:
         print(f"restored save {session.store.path.name}: {len(world.characters)} "
               f"characters, {len(world.running)} adventures running")
+    for note in world.restore_notes:
+        print(f"WARNING: {note}", file=sys.stderr)
     if telemetry:
         telemetry.log("session_start",
                       detail=f"node={session.transport.node} world={world.world_locations}")
@@ -346,6 +349,9 @@ def main(argv: list[str] | None = None) -> int:
     print(f"world: {session.channels}  |  adventures available: "
           f"{sorted(session.content.adventures)}  |  save: {session.store.path.name}  "
           f"|  blocked: {len(world.blocked)}")
+
+    for warning in air_warnings(session.transport):
+        print(f"WARNING: {warning}", file=sys.stderr)
 
     # Interrupted turns restart at the full limit, re-announced — a node crash
     # must never cost a player their turn (see combat.rearm).
@@ -363,6 +369,26 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         session.close()
     return 0
+
+
+def air_warnings(transport, path: Path = RADIO_TOML) -> list[str]:
+    """Read-only check of the DM radio against `radio.toml`.
+
+    A DM on another region, preset or frequency slot than the players hears
+    none of them, and nothing else would say why. The host only warns: a
+    LoRa write reboots the radio (and on fw 2.7.15 once cost the T-Beam its
+    node id), so retuning the DM stays a deliberate act — run
+    `scripts/setup_channels.py` on it."""
+    try:
+        cfg = load_radio_config(path)
+    except ValueError as e:
+        return [str(e)]
+    iface = getattr(transport, "_iface", None)
+    if cfg is None or iface is None:
+        return []
+    diffs = lora_differences(iface.localNode.localConfig.lora, cfg)
+    return [f"DM radio lora.{name} is {old}, {path.name} says {new}: players tuned by "
+            f"{path.name} may not hear this DM" for name, (old, new) in diffs.items()]
 
 
 def _mtime(path: Path) -> float | None:

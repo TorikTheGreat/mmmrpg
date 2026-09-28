@@ -10,7 +10,7 @@ from engine.dispatch import handle_message
 from engine.model import Quest, QuestObjective
 from engine.state import QuestProgress
 from engine.store import restore, snapshot
-from helpers import new_world, with_char
+from helpers import new_world, with_char, ask_roque_about_the_thief, pick
 from transport.base import Message
 
 
@@ -25,8 +25,7 @@ def _texts(replies):
 def _with_quest(w, node="J1"):
     """The content path: Roque offers the errand and the player takes it."""
     with_char(w, node, location="taberna")
-    _dm(w, node, "hablar tabernero")
-    _dm(w, node, "1")                        # rumors (raises the hook flag too)
+    ask_roque_about_the_thief(w, node)
     return _dm(w, node, "2")                 # take the errand -> give_quest
 
 
@@ -62,8 +61,7 @@ def test_the_full_quest_rides_the_adventure_to_completion():
     _dm(w, "J1", "ir tienda")
     _dm(w, "J1", "comprar espada_corta")
     _dm(w, "J1", "ir taberna")
-    _dm(w, "J1", "hablar tabernero")
-    _dm(w, "J1", "1")
+    ask_roque_about_the_thief(w, "J1")
     _dm(w, "J1", "1")                                 # chase the thief -> prologue
     _dm(w, "J1", "1")                                 # in through the crypt mouth
     gold_before = char.gold
@@ -110,8 +108,7 @@ def test_a_quest_with_start_when_starts_by_itself():
         objectives=[QuestObjective(id="x", description="Averigua más.",
                                    done_when=["world.nunca"])])
     with_char(w, "J1", location="taberna")
-    _dm(w, "J1", "hablar tabernero")
-    replies = _dm(w, "J1", "1")                        # raises vio_el_robo
+    replies = ask_roque_about_the_thief(w, "J1")
     assert "chismosa" in w.characters["J1"].quests
     assert "La chismosa" in _texts(replies)
 

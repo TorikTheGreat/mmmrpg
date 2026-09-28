@@ -2,17 +2,25 @@
 #  La cadena difícil cuya recompensa es el settlement entero (Hito 14).
 #  Ejercita: quest gateada por facción+mundo (la da Borin), sumidero de
 #  oro vía opción (aportar materiales), y [complete] con found_settlement.
+#  Esfuerzo de GRUPO (patrón «una parte cada uno», como el pan): la obra
+#  pide dos partes, cada miliciano pone UNA (`not.flag.aporte_al_faro`):
+#    - faro_madera: la madera, a Borin (tienda), 10 oro
+#    - faro_guardia: la guardia de la obra, con Ulla (tienda), sin oro
+#  Los objetivos leen flags de MUNDO: avanzan para todos los que llevan la
+#  quest. La vía de un solo bolsillo sigue existiendo (30 oro a Borin, pone
+#  las dos partes a la vez): cara a propósito. Quien ya puso la madera y no
+#  tiene con quién, paga la guardia a Ulla (20 oro): los mismos 30 en total.
 # =====================================================================
 
 [quest]
 id = "la_fundacion_del_faro"
 name = "La fundación de El Faro"
-description = "La Milicia quiere alzar su propio asentamiento sobre la loma."
+description = "La Milicia quiere su asentamiento en la loma."
 
 [[objectives]]
 id = "materiales"
-description = "Reúne los materiales (Borin sabe qué falta y cuánto cuesta)."
-done_when = ["flag.materiales_aportados"]
+description = "Madera (Borin) y guardia (Ulla), una parte por miliciano. O 30 oro a Borin."
+done_when = ["world.faro_madera", "world.faro_guardia"]
 
 [[objectives]]
 id = "el_favor_del_pueblo"

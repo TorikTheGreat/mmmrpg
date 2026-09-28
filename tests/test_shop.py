@@ -58,8 +58,8 @@ def test_look_shows_the_wares():
     assert "Espada corta" in text and "espada_corta" in text and "[x1]" in text
 
 
-def test_inventory_shows_item_names_not_ids():
+def test_inventory_shows_the_name_and_the_id_to_type():
     w, _ = _world_at_shop(gold=20)
     _buy(w, "J1", "espada_corta")
     replies = handle_message(w, Message("J1", "dm", None, "DM", "inventario"))
-    assert "Espada corta" in replies[0].text   # display name, not the raw id
+    assert "Espada corta (espada_corta)" in replies[0].text

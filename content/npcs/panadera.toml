@@ -1,0 +1,141 @@
+# =====================================================================
+#  Aurelia, la panadera (plaza). Dos papeles:
+#    - GANCHO de la aventura el_molino_quemado (contrato con esa
+#      aventura: la opción que acepta gira `oyo_el_molino` y encadena a
+#      su prólogo). Tiene opción «más tarde» para reunir grupo: la entrada
+#      pide el flag a CADA jugador, así que cada uno debe hablar con ella.
+#      La aventura se juega una vez: todo se cierra con
+#      `not.world.molino_liberado`, y después queda su eco (gratitud,
+#      recompensa una vez por persona, noticias).
+#    - Dadora de la quest GRUPAL el_pan_del_invierno: dos partes, cada
+#      jugador puede poner UNA sola (`not.flag.aporte_al_pan`), así que
+#      hacen falta dos personas. El progreso vive en flags de mundo.
+# =====================================================================
+
+[npc]
+id = "panadera"
+name = "Aurelia, la panadera"
+description = "Harina en los brazos y ojeras de no dormir. Mira hacia el río."
+farewell = "Aurelia vuelve a amasar lo poco que le queda."
+start = "puesto"
+
+[steps.puesto]
+prompt = "«¿Qué te trae por mi puesto?»"
+
+  #  El gancho: solo a quien aún no lo oyó, y solo mientras el molino
+  #  siga tomado.
+  [[steps.puesto.options]]
+  text = "¿Y el molino?"
+  conditions = ["not.flag.oyo_el_molino", "not.world.molino_liberado"]
+  lore = "«El Tizón, un quemagraneros, prendió el molino del río y se encerró en el sótano con el grano del pueblo. Ruperta, la molinera, sigue allí.»"
+  next = "molino"
+
+  [[steps.puesto.options]]
+  text = "Ir al molino"
+  conditions = ["flag.oyo_el_molino", "not.world.molino_liberado"]
+  lore = "«Ruperta los espera en la acequia. Vuelvan todos.»"
+  prologue = "el_molino_quemado"
+
+  #  El eco (después de la victoria): la misma pregunta, otra respuesta.
+  [[steps.puesto.options]]
+  text = "¿Y el molino?"
+  conditions = ["world.molino_liberado"]
+  lore = "«Ruperta ya barre la ceniza y la muela aguanta. En primavera vuelve a girar.»"
+  next = "puesto"             # informativa: vuelve al menú
+
+  #  La gratitud: una vez por persona, para quien aceptó el encargo y no lo
+  #  abandonó (la victoria no marca a cada miembro; esto es lo que hay).
+  [[steps.puesto.options]]
+  text = "Vuelvo del molino"
+  conditions = ["world.molino_liberado", "flag.oyo_el_molino", "not.flag.gracias_del_molino",
+                "not.flag.abandono.el_molino_quemado"]
+  lore = "«¡Ruperta y su chico, a salvo!» Te llena las manos: la poción que guardaba y unas monedas."
+  effects = { gold = "+5" }
+  give_items = ["pocion"]
+  set_flags = ["gracias_del_molino"]
+  announce = "Aurelia abraza a alguien en medio de la plaza: «¡El molino es nuestro otra vez!»"
+
+  [[steps.puesto.options]]
+  text = "¿Y el pan?"
+  conditions = ["not.flag.sabe_del_pan", "not.world.pan_del_invierno"]
+  lore = "«Sin harina no hay pan. Hacen falta dos cosas: una colecta que la pague y un carro que la traiga de fuera.»"
+  next = "pan"
+
+  #  Retomar el encargo (regla 5): mientras el pan no haya llegado.
+  [[steps.puesto.options]]
+  text = "¿Qué falta para el pan?"
+  conditions = ["flag.sabe_del_pan", "not.world.pan_del_invierno"]
+  next = "tareas"
+
+  #  El lector de rep.amigo_del_molino (lo da la quest del pan): una pista
+  #  hacia la tregua del camino.
+  [[steps.puesto.options]]
+  text = "¿Un secreto?"
+  conditions = ["flag.rep.amigo_del_molino"]
+  lore = "«Un secreto de panadera: la sargento Ulla y el encapuchado se odian, pero los dos comen de mi pan. Fermín sueña con verlos en paz.»"
+  next = "puesto"             # informativa: vuelve al menú
+
+# La decisión egoísta del molino tiene eco en el pueblo (la marca que deja
+# guardarse el cofre de Jacinta). Una sola reacción: el paso ya está al tope
+# de 8 opciones.
+  [[steps.puesto.options]]
+  text = "¿Qué dicen de mí?"
+  conditions = ["flag.rep.bolsillo_tiznado"]
+  lore = "«Alguien se guardó lo del cofre del molino. No diré nombres... todavía.»"
+  next = "puesto"             # informativa: vuelve al menú
+
+[steps.molino]
+prompt = "«¿Irías? Solo no: el Tizón no es un ratero cualquiera.»"
+
+  [[steps.molino.options]]
+  text = "Ir ya al molino."
+  lore = "«Que el río los cuide.»"
+  set_flags = ["oyo_el_molino"]
+  prologue = "el_molino_quemado"
+
+  #  La opción «más tarde»: engancha sin partir, para reunir grupo.
+  [[steps.molino.options]]
+  text = "Reunir un grupo antes."
+  lore = "«Bien pensado. Que cada uno hable conmigo: al molino solo mando a quien conozco. Cuando estén todos, pídanme ir al molino.»"
+  set_flags = ["oyo_el_molino"]
+
+  [[steps.molino.options]]
+  text = "Todavía no."
+  lore = "«El grano no espera. Pero lo entiendo.»"
+
+[steps.pan]
+prompt = "«¿Te apuntas? Cada quien pone una parte, no dos: así el pan es de todos.»"
+
+  [[steps.pan.options]]
+  text = "Me apunto."
+  set_flags = ["sabe_del_pan"]
+  give_quest = "el_pan_del_invierno"
+  next = "tareas"
+
+  [[steps.pan.options]]
+  text = "Ahora no."
+  lore = "«El hambre también espera. Poco.»"
+
+[steps.tareas]
+prompt = "«¿Qué parte pones tú?»"
+
+  [[steps.tareas.options]]
+  text = "Poner la colecta (5 oro)."
+  conditions = ["not.flag.aporte_al_pan", "not.world.colecta_reunida"]
+  lore = "«Con esto se paga la harina. El carro, que lo ponga otro.»"
+  effects = { gold = "-5" }
+  set_flags = ["aporte_al_pan"]
+  set_world_flags = ["colecta_reunida"]
+  announce = "Aurelia hace sonar una bolsa: «¡La colecta del pan está hecha!»"
+
+  [[steps.tareas.options]]
+  text = "¿Y el carro?"
+  conditions = ["not.world.carro_contratado"]
+  lore = "«Fermín, el carretero, bebe en la taberna. Tiene carro y miedo al camino sur. Que lo convenza quien no haya puesto ya su parte.»"
+  next = "tareas"             # informativa: vuelve al menú
+
+  [[steps.tareas.options]]
+  text = "Ya puse mi parte."
+  conditions = ["flag.aporte_al_pan"]
+  lore = "«Y bien puesta. La otra la pone otra persona: trae a alguien. En misiones ves qué falta.»"
+  next = "tareas"             # informativa: vuelve al menú

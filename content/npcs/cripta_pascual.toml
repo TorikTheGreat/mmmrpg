@@ -1,0 +1,48 @@
+# =====================================================================
+#  NPC de aventura (cripta_del_goblin, capítulo descenso, sala tunel).
+#  La mitad espía del patrón «dos salas, una trampa»: por una grieta del
+#  túnel se ven las manos del goblin. Quien mira gana el flag de personaje
+#  `vio_la_trampa_del_goblin`, que el parlamento del goblin (en la cripta)
+#  lee para desenmascararlo sin tirada. En grupo: uno espía, otro juega
+#  (o el mismo va y vuelve). Admite escena pública (!hablar Pascual).
+# =====================================================================
+
+[npc]
+id = "cripta_pascual"
+name = "Pascual, el desplumado"
+description = "Descalzo, escondido en el túnel."
+farewell = "Pascual se encoge otra vez contra la piedra."
+start = "escondite"
+
+[steps.escondite]
+prompt = "«Chis, baja la voz. Ese goblin me ganó las botas a las cartas. Juraría que hace trampa.»"
+
+  [[steps.escondite.options]]
+  text = "Mirar por la grieta"
+  conditions = ["not.flag.vio_la_trampa_del_goblin"]
+  lore = "Por la grieta ves la mesa del goblin, de espaldas. Entre mano y mano se saca un as de detrás de la oreja. Ya sabes dónde mirar."
+  set_flags = ["vio_la_trampa_del_goblin"]
+  next = "escondite"          # sigue la charla: «¿Qué hago con lo que vi?»
+
+  [[steps.escondite.options]]
+  text = "¿Qué hago con lo que vi?"
+  conditions = ["flag.vio_la_trampa_del_goblin"]
+  lore = "«Ve a la cripta y enséñale ese as a todos. O dile a quien juegue dónde mirar. Un tramposo pillado no se queda.»"
+  next = "escondite"
+
+  [[steps.escondite.options]]
+  text = "¿Y si le gano sin más?"
+  lore = "«Nadie le gana sin más. Hay que pillarlo: ojo atento, o saber dónde mirar.»"
+  next = "escondite"
+
+  [[steps.escondite.options]]
+  text = "¿Y tus botas?"
+  lore = "«Perdidas. Si el goblin se va, que se las lleve. Yo no vuelvo a jugar.»"
+  next = "escondite"
+
+  #  El final de la charla, para quien ya vio la trampa: a la mesa del goblin.
+  [[steps.escondite.options]]
+  text = "Ir a la cripta"
+  conditions = ["flag.vio_la_trampa_del_goblin"]
+  lore = "«Suerte. Y no le mires las cartas: mírale la oreja.»"
+  move_to = "cripta"

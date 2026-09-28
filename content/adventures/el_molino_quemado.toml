@@ -1,0 +1,248 @@
+# =====================================================================
+#  Aventura para GRUPOS (2-4 jugadores): ejercita el juego en grupo
+#  solo con mecánicas que ya existen.
+#    - capítulo 1: rompecabezas de COORDINACIÓN entre las dos salas.
+#      Hacen falta dos flags de instancia, cada uno puesto por un NPC de
+#      una sala distinta (compuerta en la acequia, freno en la molienda).
+#      Un jugador solo puede resolverlo yendo y viniendo; en grupo, cada
+#      uno toma una sala.
+#    - capítulo 2: ESCENA PÚBLICA con decisión personal (Jacinta, en el
+#      granero) cuya opción disidente manda a la escalera con `move_to`,
+#      y PARLAMENTO con el vigía (soborno y dos chequeos que, si fallan,
+#      desatan la pelea). Su huida abre la misma arista que su muerte.
+#    - capítulo 3: jefe (el Tizón) pensado para 2-3: uno solo sufre.
+#    - finales: victoria marca el mundo (molino_liberado); derrota por
+#      on_all_down.
+#  Gancho (contrato con el mundo): un NPC del mundo pone el flag
+#  `oyo_el_molino` y encadena a este prólogo.
+# =====================================================================
+
+[adventure]
+id = "el_molino_quemado"
+title = "El molino quemado"
+description = "El Tizón quemó el molino del río y se metió al sótano con el grano del pueblo."
+start_chapter = "la_muela"
+entry = ["flag.oyo_el_molino"]
+on_all_down = "grupo_caido"
+
+# --- criaturas propias (definición en línea, no en el bestiario) ---
+[[monsters]]
+id = "vigia"
+name = "Vigía del Tizón"
+hp = 10
+damage = 3
+hit_chance = 70
+loot_gold = 5
+perception = 40
+initiative = 6
+description = "Garrote al hombro y hollín hasta las cejas. Cobra por vigilar."
+
+#  El jefe: pensado para 2-3 personajes de arranque (20 PV, ATQ 3, 70%).
+#  Simulado (200 semillas; en los de 2, uno llega herido a 14 PV):
+#  uno solo sin espada gana ~6%; uno solo con la espada de la tienda
+#  ~66% (~82% con poción); dos sin pociones ~74%, con una poción ~90%;
+#  tres, siempre. La espada (stock 1) es lo que salva al solitario.
+[[monsters]]
+id = "tizon"
+name = "El Tizón"
+hp = 26
+damage = 5
+hit_chance = 70
+loot_gold = 15
+perception = 55
+initiative = 10
+on_noticing = "attack"
+description = "Quemador de graneros. Lleva una tea encendida y huele a brea."
+
+# --- salas propias (ids = nombres de sala; cortos y en minúscula) ---
+[locations.acequia]
+name = "La acequia"
+description = "El canal del molino. Una compuerta trabada retiene el agua."
+
+[locations.molienda]
+name = "La molienda"
+description = "Vigas negras y ceniza. La muela caída tapa algo en el suelo."
+
+[locations.escalera]
+name = "La escalera del sótano"
+description = "Peldaños tiznados que bajan hacia una puerta de hierro."
+
+[locations.granero]
+name = "El granero"
+description = "Sacos de grano del pueblo apilados hasta el techo."
+
+[locations.horno]
+name = "El horno"
+description = "El viejo horno del molino, tibio todavía. Huele a brea."
+
+# --- prólogo: dos entradas, una con premio ---
+[prologue]
+start = "orilla"
+
+[prologue.steps.orilla]
+prompt = "Del molino del río quedan vigas negras y humo. Se entra bajando por la acequia o por la puerta chamuscada."
+
+  [[prologue.steps.orilla.options]]
+  text = "Bajar por la acequia."
+  lore = "Bajas por la orilla del canal, entre el humo y el olor a brea."
+  enter = "el_molino_quemado"
+  at = "acequia"
+
+  #  La poción del umbral, una vez por personaje (pocion_del_umbral): sin
+  #  esto, cada entrada por la puerta regalaba una. La gemela sin premio es
+  #  la misma puerta para quien ya la encontró.
+  [[prologue.steps.orilla.options]]
+  text = "Entrar por la puerta chamuscada."
+  conditions = ["not.flag.pocion_del_umbral"]
+  lore = "Entre la ceniza del umbral asoma una poción intacta. Te la guardas."
+  give_items = ["pocion"]
+  set_flags = ["pocion_del_umbral"]
+  enter = "el_molino_quemado"
+  at = "molienda"
+
+  [[prologue.steps.orilla.options]]
+  text = "Entrar por la puerta chamuscada."
+  conditions = ["flag.pocion_del_umbral"]
+  lore = "Ceniza y vigas caídas."
+  enter = "el_molino_quemado"
+  at = "molienda"
+
+# --- capítulo 1: la muela (rompecabezas de coordinación) ---
+[chapters.la_muela]
+title = "La muela caída"
+description = "La muela tapa la trampilla. Hay que abrir la compuerta (acequia) y soltar el freno (molienda)."
+locations = ["acequia", "molienda"]
+
+  [[chapters.la_muela.npcs]]
+  npc = "molino_ruperta"
+  location = "acequia"
+
+  [[chapters.la_muela.npcs]]
+  npc = "molino_nando"
+  location = "molienda"
+
+  #  Las dos mitades, en cualquier orden. Nadie pelea aquí.
+  [[chapters.la_muela.paths]]
+  to = "el_sotano"
+  conditions = ["flag.compuerta_abierta", "flag.freno_suelto"]
+
+# --- capítulo 2: el sótano (parlamento + decisión pública) ---
+[chapters.el_sotano]
+title = "El sótano"
+description = "Un vigía guarda la puerta del horno. En el granero, una quemadora encerrada."
+announce = "La muela se alza. Bajo ella, una escalera: un vigía guarda la puerta del horno, y al lado está el granero."
+locations = ["escalera", "granero"]
+
+  [[chapters.el_sotano.encounters]]
+  monster = "vigia"
+  location = "escalera"
+  on_death = "vigia_caido"
+
+  [[chapters.el_sotano.npcs]]
+  npc = "molino_jacinta"
+  location = "granero"
+
+  [[chapters.el_sotano.paths]]
+  to = "el_horno"
+  conditions = ["flag.vigia_caido"]
+
+  # ...o sin pelear: sobornado, amenazado o engañado (parlamento).
+  [[chapters.el_sotano.paths]]
+  to = "el_horno"
+  conditions = ["flag.vigia_se_fue"]
+
+  [[chapters.el_sotano.paths]]
+  to = "derrota"
+  conditions = ["flag.grupo_caido"]
+
+# --- capítulo 3: el horno (el jefe) ---
+[chapters.el_horno]
+title = "El horno"
+description = "El Tizón se levanta junto al horno con la tea encendida."
+announce = "La puerta del horno queda libre. Adentro, el Tizón se levanta con la tea encendida: «¿Quién dejó pasar a estos?»"
+#  Una sola sala: aquí se pelea todos juntos. (Jacinta se queda en el
+#  granero del capítulo anterior: su `move_to` a la escalera solo tiene
+#  sentido mientras la escalera existe.)
+locations = ["horno"]
+
+  [[chapters.el_horno.encounters]]
+  monster = "tizon"
+  location = "horno"
+  on_death = "tizon_caido"
+
+  [[chapters.el_horno.paths]]
+  to = "victoria"
+  conditions = ["flag.tizon_caido"]
+
+  [[chapters.el_horno.paths]]
+  to = "derrota"
+  conditions = ["flag.grupo_caido"]
+
+# --- finales ---
+[chapters.victoria]
+title = "El molino liberado"
+description = "El Tizón cae entre las cenizas. El grano vuelve al pueblo en carretas, Ruperta abraza a Nando y Jacinta se va sin mirar atrás. El molino volverá a moler."
+terminal = true
+locations = []
+return_to = "plaza"
+set_world_flags = ["molino_liberado"]
+
+[chapters.derrota]
+title = "El molino se pierde"
+description = "Despiertas en la taberna, tiznado y magullado. Dicen que el Tizón vende el grano al doble. Aurelia, en la plaza, todavía espera."
+terminal = true
+locations = []
+return_to = "taberna"
+
+# --- abandonar: la molinera se acuerda ---
+[abandon]
+lore = "Dejas atrás el humo y a Ruperta sola junto a la acequia."
+set_flags = ["rep.dejo_el_molino"]
+announce = "Alguien sale corriendo del molino quemado."
+
+
+# =====================================================================
+#  Parlamento con el vigía. Cada salida buena lo saca de la escalera con
+#  `vigia_se_fue`, que abre el horno igual que su muerte (sin
+#  `vencio.vigia`: nadie lo venció). Jacinta avisa que se vende.
+#    - soborno: 8 monedas
+#    - amenazar: tu ATQ contra su daño; si fallas, ataca primero
+#    - mentir: tu SIG contra su PCP; si fallas, también ataca (antes
+#      desconfiaba con fail_next, pero irse y volver a hablarle reiniciaba
+#      el parlamento: tiradas gratis hasta acertar)
+# =====================================================================
+[parley.vigia]
+start = "puerta"
+
+[parley.vigia.steps.puerta]
+prompt = "«Nadie baja al horno. El Tizón duerme y yo cobro por que siga durmiendo.»"
+
+  [[parley.vigia.steps.puerta.options]]
+  text = "Ofrecerle 8 monedas"
+  effects = { gold = "-8" }
+  lore = "Muerde una moneda, se encoge de hombros y sube la escalera silbando."
+  creature = "retreats"
+  set_adventure_flags = ["vigia_se_fue"]
+
+  [[parley.vigia.steps.puerta.options]]
+  text = "Amenazarlo"
+  check = { you = "attack", vs = "damage" }
+  lore = "Das un paso al frente y le sostienes la mirada. El vigía decide que no le pagan tanto."
+  creature = "retreats"
+  set_adventure_flags = ["vigia_se_fue"]
+  fail_lore = "Se ríe y levanta el garrote. «Mala idea.»"
+  fail_creature = "attacks"
+
+  [[parley.vigia.steps.puerta.options]]
+  text = "Avisar que el molino se derrumba"
+  check = { you = "stealth", vs = "perception" }
+  lore = "Mira las vigas, oye un crujido y sale corriendo escalera arriba."
+  creature = "retreats"
+  set_adventure_flags = ["vigia_se_fue"]
+  fail_lore = "Mira las vigas. Ni se mueven. «¿Me tomas por tonto?» Levanta el garrote."
+  fail_creature = "attacks"
+
+  [[parley.vigia.steps.puerta.options]]
+  text = "¿Cuánto te paga el Tizón?"
+  lore = "«Poco y tarde. Pero me paga.»"
+  next = "puerta"

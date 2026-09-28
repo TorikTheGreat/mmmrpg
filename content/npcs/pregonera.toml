@@ -35,6 +35,14 @@ prompt = "Mira baja el pergamino. «¿Qué se te ofrece?»"
   give_quest = "primeros_pasos"
   next = "moverse"
 
+  #  Retomar (playtest 2026-09-25): quien cortó el tutorial a la mitad no
+  #  tenía cómo volver a la lección — «Soy nuevo» ya no aparece y «Ya compré
+  #  la poción» todavía no.
+  [[steps.saludo.options]]
+  text = "¿Qué me tocaba?"
+  conditions = ["flag.tutorial_iniciado", "not.has.pocion", "not.flag.tutorial_completo"]
+  next = "moverse"
+
   [[steps.saludo.options]]
   text = "Ya compré la poción"
   conditions = ["flag.tutorial_iniciado", "has.pocion", "not.flag.tutorial_completo"]
@@ -49,7 +57,8 @@ prompt = "Mira baja el pergamino. «¿Qué se te ofrece?»"
 
   [[steps.saludo.options]]
   text = "¿Alguna novedad?"
-  lore = "«Rumores sobran. Certezas, en la taberna: pregúntale a Roque.»"
+  lore = "«Aurelia, la panadera, aquí en la plaza, busca valientes para el molino quemado. Lo demás, pregúntale a Roque en la taberna.»"
+  next = "saludo"          # informativa: vuelve al menú
 
   #  El lector de rep.vecino: la marca del tutorial COMPRA algo (una pista),
   #  para que ningún flag quede huérfano — la higiene del loader lo vigila.
@@ -57,6 +66,7 @@ prompt = "Mira baja el pergamino. «¿Qué se te ofrece?»"
   text = "¿Algo para un vecino?"
   conditions = ["flag.rep.vecino"]
   lore = "«Para un vecino, siempre.» Baja la voz: «El encapuchado de la taberna paga bien a quien no pregunta. Tú decides qué clase de vecino ser.»"
+  next = "saludo"          # informativa: vuelve al menú
 
 [steps.moverse]
 prompt = "«Primera lección: moverse.»"
@@ -68,7 +78,7 @@ prompt = "«Primera lección: moverse.»"
 #  Las lecciones que faltaban (playtest 2026-09-24: el jugador llegó a la
 #  primera pelea sin saber cómo se ataca ni cómo colarse).
 [steps.peligros]
-prompt = "«Última lección: afuera no todo se compra.»"
+prompt = "«Última lección: allá afuera hay peligros. ¿Qué quieres saber?»"
 
   [[steps.peligros.options]]
   text = "¿Cómo se pelea?"
@@ -78,6 +88,13 @@ prompt = "«Última lección: afuera no todo se compra.»"
   [[steps.peligros.options]]
   text = "¿Y si no quiero que me vean?"
   lore = "«colarse <lugar>, por mensaje directo: entras sin anunciarte. Si nadie te nota, tu primer golpe es por sorpresa.»"
+  next = "peligros"
+
+  #  El parlamento (playtest 2026-09-25): sin esta lección nadie sabría que
+  #  a una criatura también se le habla.
+  [[steps.peligros.options]]
+  text = "¿Y si no quiero pelear?"
+  lore = "«A veces se puede hablar: hablar <criatura>. Con oro, con miedo o con mentiras. Si la mentira falla, pega primero.»"
   next = "peligros"
 
   [[steps.peligros.options]]

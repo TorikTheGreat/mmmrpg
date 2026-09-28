@@ -1,0 +1,33 @@
+# =====================================================================
+#  NPC de aventura (el_molino_quemado, capítulo 1, sala acequia).
+#  Mitad A del rompecabezas de coordinación: girar la compuerta pone el
+#  flag de instancia `compuerta_abierta`. Su texto dice en voz alta que
+#  falta la otra mitad (el freno, en la molienda), para que el grupo se
+#  reparta o el jugador solo sepa adónde ir.
+# =====================================================================
+
+[npc]
+id = "molino_ruperta"
+name = "Ruperta, la molinera"
+description = "Manos vendadas, delantal quemado."
+farewell = "Ruperta vuelve a mirar el agua quieta."
+start = "compuerta"
+
+[steps.compuerta]
+prompt = "«No puedo con esta manivela. Abre la compuerta y el agua moverá la rueda; pero adentro alguien debe soltar el freno.»"
+
+  [[steps.compuerta.options]]
+  text = "Girar la manivela de la compuerta"
+  lore = "La compuerta cruje y cede. El agua empuja la rueda contra el freno. Si nadie lo suelta en la molienda, la muela no se alza."
+  set_adventure_flags = ["compuerta_abierta"]
+  announce = "La compuerta se abre: el agua corre hacia la rueda del molino."
+
+  [[steps.compuerta.options]]
+  text = "¿Qué pasó en el molino?"
+  lore = "«Anoche vino el Tizón con sus quemadores. Prendieron fuego y bajaron al sótano con el grano del pueblo.»"
+  next = "compuerta"
+
+  [[steps.compuerta.options]]
+  text = "¿Quién suelta el freno?"
+  lore = "«Mi Nando está en la molienda, junto a la palanca. Solo no puede: ayúdalo tú o alguien de los tuyos.»"
+  next = "compuerta"

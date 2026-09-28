@@ -209,6 +209,17 @@ def _restore(data: dict, campaign: Campaign, origins: dict[str, Origin],
     for node, raw in data.get("characters", {}).items():
         world.characters[node] = _restore_character(node, raw, world)
     for node, raw in data.get("pending", {}).items():
+        if raw.get("kind") in ("npc", "prologue", "parley"):
+            # A conversation half-way is the one thing a restore may let go
+            # (Marco, 2026-09-25): content edited mid-talk — an option added,
+            # a step renamed — must not keep the whole game from booting,
+            # and redoing it costs one `hablar`. Everything that has value
+            # (items, quests, gold, places) stays strictly validated.
+            try:
+                world.pending[node] = _restore_pending(node, raw, world)
+            except SaveError as e:
+                world.restore_notes.append(f"closed a stale conversation: {e}")
+            continue
         world.pending[node] = _restore_pending(node, raw, world)
     for loc, raw in data.get("combats", {}).items():
         world.combats[loc] = _restore_combat(loc, raw, world)
@@ -355,7 +366,7 @@ def _restore_character(node: str, raw: dict, world: WorldState) -> Character:
 def _restore_pending(node: str, raw: dict,
                      world: WorldState) -> PendingCreation | PendingDialogue:
     kind = raw.get("kind")
-    if kind in ("npc", "prologue"):
+    if kind in ("npc", "prologue", "parley"):
         return _restore_dialogue(node, kind, raw, world)
     if kind != "creation":
         raise SaveError(f"pending '{node}': unknown kind {kind!r}")
@@ -433,6 +444,11 @@ def _restore_dialogue(node: str, kind: str, raw: dict, world: WorldState) -> Pen
         if npc is None:
             raise SaveError(f"{ctx}: npc '{p.source}' is not in the loaded content")
         graph = npc.dialogue
+    elif kind == "parley":
+        graph = next((inst.adventure.parleys[p.source] for inst in world.running.values()
+                      if p.source in inst.adventure.parleys), None)
+        if graph is None:
+            raise SaveError(f"{ctx}: no running adventure has a parley with '{p.source}'")
     else:
         adventure = world.adventures.get(p.source)
         if adventure is None or adventure.prologue is None:

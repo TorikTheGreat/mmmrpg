@@ -1,0 +1,26 @@
+# =====================================================================
+#  Tensión de facciones entre DOS jugadores rivales. Fermín la da a
+#  milicianos y cuervos. Cada bando da su palabra ante los suyos:
+#    - milicia: la sargento Ulla (tienda) -> world.palabra_de_la_milicia
+#    - cuervos: el encapuchado (taberna) -> world.palabra_de_los_cuervos
+#  Quien habla segundo decide: sellar (tregua_sellada) o traicionar al
+#  que se expuso (tregua_rota + rep.rompio_la_tregua + botín). Los dos
+#  finales giran `tregua_resuelta`, que es lo que lee el objetivo: el DSL
+#  es AND, y así la quest nunca queda colgada. La recompensa de la
+#  palabra cumplida la paga Fermín (lee world.tregua_sellada): 12 de oro,
+#  contra 5 de la traición. Sellada, la patrulla cuerva deja en paz a la
+#  Milicia (raids.stances en campaign.toml).
+# =====================================================================
+
+[quest]
+id = "la_tregua_del_camino"
+name = "La tregua del camino"
+description = "Paz en el camino sur."
+
+[[objectives]]
+id = "las_palabras"
+description = "Da tu palabra: milicianos a Ulla (tienda), cuervos al encapuchado (taberna). Hace falta uno de cada bando."
+done_when = ["world.tregua_resuelta"]
+
+[complete]
+lore = "La tregua ya está decidida, para bien o para mal. Fermín, en la taberna, sabe cómo quedó."

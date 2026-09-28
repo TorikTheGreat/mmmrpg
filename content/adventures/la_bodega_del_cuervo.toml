@@ -72,6 +72,11 @@ locations = ["patio", "bodega"]
   to = "la_guarida"
   conditions = ["flag.guardia_caido"]
 
+  # ...o sin pelear: sobornado, intimidado, engañado o comprado (parley).
+  [[chapters.el_patio.paths]]
+  to = "la_guarida"
+  conditions = ["flag.guardia_se_fue"]
+
   [[chapters.el_patio.paths]]
   to = "derrota"
   conditions = ["flag.grupo_caido"]
@@ -82,7 +87,7 @@ title = "La guarida"
 description = "Bajo la bodega, el Cuervo cuenta lo que no es suyo."
 # Lo que se oye al LLEGAR aquí (playtest 2026-09-24: vencer al bandido movía
 # a todos a la guarida casi en silencio). El motor le suma dónde se juega.
-announce = "El bandido cae y el patio calla. Bajo la bodega alguien cuenta monedas: el Cuervo los espera en su guarida."
+announce = "El patio queda libre. Bajo la bodega alguien cuenta monedas: el Cuervo los espera en su guarida."
 locations = ["guarida"]
 set_world_flags = ["la_banda_sabe_de_ti"]   # llegar hasta aquí ya deja huella
 
@@ -125,3 +130,70 @@ terminal = true
 locations = []
 return_to = "taberna"
 set_world_flags = ["la_banda_se_envalentona"]
+
+
+# =====================================================================
+#  Parlamento con el bandido (playtest 2026-09-25, idea de Marco: hablar
+#  con él en vez de pelear). Cada salida deja el patio libre con el flag
+#  de instancia `guardia_se_fue`, que abre la guarida igual que su muerte
+#  (pero sin `vencio.bandido`: nadie lo venció). Las tiradas enfrentan una
+#  stat tuya contra una suya: intimidar = tu ATQ contra su daño; engañar =
+#  tu SIG contra su PCP. Si fallas, te ataca primero.
+# =====================================================================
+[parley.bandido]
+start = "cruce"
+
+[parley.bandido.steps.cruce]
+prompt = "«¿Y tú qué miras? Esto es propiedad del Cuervo.»"
+
+  [[parley.bandido.steps.cruce.options]]
+  text = "Ofrecerle 10 de oro"
+  effects = { gold = "-10" }
+  lore = "«Diez monedas son diez monedas.» Se guarda el oro y mira para otro lado."
+  creature = "retreats"
+  set_adventure_flags = ["guardia_se_fue"]
+
+  [[parley.bandido.steps.cruce.options]]
+  text = "Intimidarlo"
+  check = { you = "attack", vs = "damage" }
+  lore = "Das un paso al frente. El bandido traga saliva y recuerda algo urgente en otra parte."
+  creature = "retreats"
+  set_adventure_flags = ["guardia_se_fue"]
+  fail_lore = "«¿Me amenazas a mí?»"
+  fail_creature = "attacks"
+
+  [[parley.bandido.steps.cruce.options]]
+  text = "Decirle que el Cuervo te manda"
+  check = { you = "stealth", vs = "perception" }
+  lore = "«¿El jefe? Haberlo dicho.» Te deja pasar y se va a buscar vino."
+  creature = "retreats"
+  set_adventure_flags = ["guardia_se_fue"]
+  fail_lore = "«El jefe no manda a nadie con esa cara.»"
+  fail_creature = "attacks"
+
+  [[parley.bandido.steps.cruce.options]]
+  text = "Mostrarle la marca del Cuervo"
+  conditions = ["faction.cuervos"]
+  lore = "Mira tu antebrazo y se aparta. «Pasa, hermano.»"
+  creature = "retreats"
+  set_adventure_flags = ["guardia_se_fue"]
+
+  [[parley.bandido.steps.cruce.options]]
+  text = "«El Cuervo te paga poco, ¿no?»"
+  lore = "Se rasca la barba. «Poco y tarde.»"
+  next = "traicion"
+
+[parley.bandido.steps.traicion]
+prompt = "«¿Qué me ofreces?»"
+
+  [[parley.bandido.steps.traicion.options]]
+  text = "15 de oro para que cambie de bando"
+  effects = { gold = "-15" }
+  lore = "«Por ese precio, que el Cuervo se las arregle.» Guarda el cuchillo y se va por el portón."
+  creature = "retreats"
+  set_adventure_flags = ["guardia_se_fue"]
+  set_flags = ["bandido_comprado"]
+
+  [[parley.bandido.steps.traicion.options]]
+  text = "Nada, olvídalo"
+  next = "cruce"

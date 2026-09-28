@@ -132,11 +132,16 @@ def _enter_chapter(world: WorldState, inst: AdventureInstance, target: str) -> l
     news = f"{banner}\n{vocab.CHAPTER_WHERE.format(where=where)}"
     by_frequency = dict(enumerate(leaving))
     by_frequency.update(enumerate(chapter.locations))
-    replies = [Reply("channel", room, news) for room in by_frequency.values()]
-    for node in inst.roster:
-        char = world.characters.get(node)
-        if char is not None and char.alive:
-            # By DM too: some players never look at the channels.
-            replies.append(Reply("dm", node, banner))
-            replies.append(Reply("dm", node, render.look_text(world, node, char)))
+    # Where the group now stands also hears the room itself — once, for all
+    # (Marco, 2026-09-25: it came by DM to each, and belongs on the channel).
+    living = [world.characters[n] for n in inst.roster
+              if n in world.characters and world.characters[n].alive]
+    staged = f"{news}\n{render.room_text(world, living[0])}" if living else news
+    replies = [Reply("channel", room, staged if room == dest else news)
+               for room in by_frequency.values()]
+    # By DM only a pointer: DM-only readers must not miss that the story
+    # moved (playtest 2026-09-24), without the whole text twice on the air.
+    pointer = vocab.CHAPTER_POINTER.format(channel=world.channel_label(dest) or dest)
+    replies += [Reply("dm", node, pointer) for node in inst.roster
+                if node in world.characters and world.characters[node].alive]
     return replies

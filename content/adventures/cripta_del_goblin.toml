@@ -24,11 +24,11 @@ on_all_down = "grupo_caido"
 # --- salas propias de la aventura ---
 [locations.cripta]
 name = "La cripta del goblin"
-description = "Húmeda, oscura, con olor a naipes marcados."
+description = "Húmeda, con olor a naipes marcados. El goblin baraja sobre una lápida: parece más de charla que de pelea. Al fondo, una grieta."
 
 [locations.tunel]
 name = "El túnel angosto"
-description = "Una grieta que huele a tierra mojada. Se oye al goblin al otro lado."
+description = "Una grieta que huele a tierra mojada. Se oye al goblin al otro lado. Alguien respira en la oscuridad."
 
 # --- prólogo de entrada ---
 # La entrada ES una microaventura: el gancho (flag por contenido) abre el
@@ -71,16 +71,31 @@ locations = ["cripta", "tunel"]
   to = "victoria"
   conditions = ["flag.goblin_muerto"]
 
+  # ...o sin pelear (parlamento): pillado haciendo trampa, o sobornado, el
+  # goblin huye por una grieta. Misma victoria que su muerte, sin vencio.goblin.
+  [[chapters.descenso.paths]]
+  to = "victoria"
+  conditions = ["flag.goblin_se_fue"]
+
   [[chapters.descenso.paths]]
   to = "derrota"
   conditions = ["flag.grupo_caido"]
 
+  # Dos salas, una trampa (patrón de grupo): en el túnel, Pascual enseña por
+  # una grieta cómo hace trampa el goblin; quien lo vio puede desenmascararlo
+  # en la cripta sin tirada. Un grupo se reparte: uno espía, otro juega.
+  [[chapters.descenso.npcs]]
+  npc = "cripta_pascual"
+  location = "tunel"
+
 [chapters.victoria]
 title = "Victoria"
-description = "El goblin cae. El pueblo respira. (Su mazo de cartas queda huérfano.)"
+description = "El goblin ya no está. El pueblo respira. (Su mazo de cartas queda huérfano.)"
+#  Sirve a los dos finales (muerte o huida por el parlamento).
+announce = "La cripta queda sin goblin. El pueblo respira. Sobre una lápida queda su mazo de cartas, huérfano."
 terminal = true
 locations = []
-return_to = "plaza"        # salís por la puerta grande: la aventura decide el epílogo
+return_to = "plaza"        # salen por la puerta grande: la aventura decide el epílogo
 set_world_flags = ["cripta_limpiada"]   # la victoria marca el mundo persistente
 
 [chapters.derrota]
@@ -88,4 +103,105 @@ title = "Derrota"
 description = "Los héroes fracasan. El goblin sigue haciendo trampas."
 terminal = true
 locations = []
-return_to = "taberna"      # te despertás en la taberna, sin saber muy bien cómo
+return_to = "taberna"      # te despiertas en la taberna, sin saber muy bien cómo
+
+
+# =====================================================================
+#  Parlamento con el goblin: un tahúr tramposo (lo dice su descripción y la
+#  cripta huele a naipes marcados). Una sola trampa: un as detrás de la
+#  oreja. Toda salida buena lo saca de la cripta con `goblin_se_fue`, que
+#  abre la victoria igual que su muerte (sin `vencio.goblin`: nadie lo
+#  venció). Mira enseña el parlamento en su lección «¿Y si no quiero pelear?».
+#    - jugar una mano: apuestas 5; para ganar hay que pillarle la trampa:
+#        · acusarlo (tu PCP contra su PCP); si fallas, barre las cartas y
+#          ataca primero;
+#        · revisarlo: manga, oreja o sombrero, una sola vez. Solo la oreja
+#          acierta, sin tirada; lo demás lo ofende y ataca. Las tres se ven
+#          para todos: quien espió desde el túnel tiene que DECIRLE a la mesa
+#          dónde mirar (el patrón «dos salas, una trampa» premia hablar);
+#        · perder y callar vuelve a la mesa (el oro se va, la tirada no se
+#          regala).
+#    - sobornarlo: 10 monedas.
+#    - desenmascararlo sin tirada: solo quien espió sus manos desde el túnel
+#      (flag de personaje `vio_la_trampa_del_goblin`, lo da Pascual), en la
+#      mesa o en plena mano.
+# =====================================================================
+[parley.goblin]
+start = "mesa"
+
+[parley.goblin.steps.mesa]
+prompt = "Baraja sobre una lápida. «¿Una manita? Si ganas, me voy de la cripta. Si pierdes... te quedas a perder más.»"
+
+  [[parley.goblin.steps.mesa.options]]
+  text = "Jugar una mano (5 oro)"
+  effects = { gold = "-5" }
+  lore = "Reparte rápido. Tus cartas son malas; las suyas, demasiado buenas."
+  next = "mano"
+
+  [[parley.goblin.steps.mesa.options]]
+  text = "Sobornarlo (10 oro)"
+  effects = { gold = "-10" }
+  lore = "Cuenta las monedas dos veces, se encoge de hombros y se escurre por una grieta. Olvida el mazo."
+  creature = "retreats"
+  set_adventure_flags = ["goblin_se_fue"]
+
+  [[parley.goblin.steps.mesa.options]]
+  text = "Señalar el as de su oreja"
+  conditions = ["flag.vio_la_trampa_del_goblin"]
+  lore = "Le sacas el as de detrás de la oreja delante de todos. Chilla de vergüenza y huye por una grieta sin su mazo."
+  creature = "retreats"
+  set_adventure_flags = ["goblin_se_fue"]
+
+  [[parley.goblin.steps.mesa.options]]
+  text = "¿Palabra de goblin?"
+  lore = "«Si ganas, me voy. Palabra de goblin.» Se ríe solo, como quien ya sabe cómo acaba."
+  next = "mesa"
+
+[parley.goblin.steps.mano]
+prompt = "Enseña tres ases. Tú tienes una pareja de sietes. «¿Te rindes o protestas? Protestar sale caro.»"
+
+  [[parley.goblin.steps.mano.options]]
+  text = "Acusarlo de trampa"
+  check = { you = "perception", vs = "perception" }
+  lore = "Le agarras la muñeca: un as asoma de detrás de su oreja. Chilla, suelta el mazo y huye por una grieta."
+  creature = "retreats"
+  set_adventure_flags = ["goblin_se_fue"]
+  fail_lore = "«¿Trampa? ¿YO?» Barre las cartas de la lápida y saca el cuchillo."
+  fail_creature = "attacks"
+
+  [[parley.goblin.steps.mano.options]]
+  text = "Revisarle"
+  next = "revisar"
+
+  #  El mismo desenmascaramiento que en la mesa, para quien ya apostó.
+  [[parley.goblin.steps.mano.options]]
+  text = "Señalar el as de su oreja"
+  conditions = ["flag.vio_la_trampa_del_goblin"]
+  lore = "Le sacas el as de detrás de la oreja delante de todos. Chilla de vergüenza y huye por una grieta sin su mazo."
+  creature = "retreats"
+  set_adventure_flags = ["goblin_se_fue"]
+
+  [[parley.goblin.steps.mano.options]]
+  text = "Perder y callar"
+  lore = "Se embolsa tus monedas. «¿Otra?»"
+  next = "mesa"
+
+#  Una sola mirada: la mesa decide dónde. Sin tirada, sin segunda vez.
+[parley.goblin.steps.revisar]
+prompt = "Se quita el sombrero y abre los brazos, ofendido. «¿Registrarme a MÍ? Mira donde quieras. Pero una vez.»"
+
+  [[parley.goblin.steps.revisar.options]]
+  text = "Mirarle la manga"
+  lore = "Manga vacía. «¿Contento?» Barre las cartas de la lápida y saca el cuchillo."
+  creature = "attacks"
+
+  [[parley.goblin.steps.revisar.options]]
+  text = "Mirarle la oreja"
+  lore = "Detrás de la oreja, un as tibio. Chilla de vergüenza y huye por una grieta sin su mazo."
+  creature = "retreats"
+  set_adventure_flags = ["goblin_se_fue"]
+
+  [[parley.goblin.steps.revisar.options]]
+  text = "Mirarle el sombrero"
+  lore = "Solo piojos. «¡Tramposo lo serás tú!» Barre las cartas de la lápida y saca el cuchillo."
+  creature = "attacks"

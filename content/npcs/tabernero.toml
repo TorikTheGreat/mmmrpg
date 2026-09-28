@@ -17,6 +17,7 @@
 id = "tabernero"
 name = "Roque, el tabernero"
 description = "Seca jarras con un trapo que ya vio mejores décadas."
+farewell = "Roque vuelve a sus jarras."      # al elegir «9) Terminar»
 #  Un tabernero ve todo lo que pasa en su taberna (hito 15): quien se cuele
 #  aquí casi seguro queda marcado con el flag visto_por.tabernero.
 perception = 80
@@ -24,12 +25,6 @@ start = "saludo"
 
 [steps.saludo]
 prompt = "«¿Qué va a ser?»"
-
-  [[steps.saludo.options]]
-  text = "Preguntar por rumores."
-  lore = "«Anoche asaltaron el puesto de Borin. Vieron al ladrón huir ladera arriba, hacia la cripta.»"
-  set_flags = ["vio_el_robo"]
-  next = "rumores"
 
   [[steps.saludo.options]]
   text = "Presumir de tu espada."
@@ -47,6 +42,19 @@ prompt = "«¿Qué va a ser?»"
   conditions = ["flag.rep.heroe_del_pueblo"]
   lore = "«Al héroe no se le cobra.» La jarra llega sola."
 
+  #  El eco del molino en la taberna: lectores de rep.honrado_del_molino
+  #  (dejó la paga del Tizón a Ruperta) y rep.dejo_el_molino (abandonó).
+  [[steps.saludo.options]]
+  text = "Dejarse invitar."
+  conditions = ["flag.rep.honrado_del_molino", "not.flag.rep.heroe_del_pueblo"]
+  lore = "«Ruperta cuenta que dejaste la paga del Tizón en su cofre. Esta la paga la casa.»"
+
+  [[steps.saludo.options]]
+  text = "¿Y esa cara?"
+  conditions = ["flag.rep.dejo_el_molino", "not.flag.rep.honrado_del_molino"]
+  lore = "Roque te sirve sin mirarte. «Ruperta esperó sola en la acequia. Aquí todo se sabe.»"
+  next = "saludo"             # informativa: vuelve al menú
+
   [[steps.saludo.options]]
   text = "Pagar ronda al pueblo."
   conditions = ["flag.rep.abandono_al_aprendiz"]
@@ -58,15 +66,14 @@ prompt = "«¿Qué va a ser?»"
   text = "¿Qué se cuenta?"
   next = "mentidero"
 
-  [[steps.saludo.options]]
-  text = "Solo miraba."
-  lore = "Roque vuelve a sus jarras."
-
 [steps.rumores]
 prompt = "«¿Y vas a hacer algo al respecto?»"
 
+  #  La cripta se juega una vez: limpia, el ladrón ya no está (sin esto,
+  #  la aventura se repetía y regalaba su botín cada vez).
   [[steps.rumores.options]]
   text = "Salir tras el ladrón."
+  conditions = ["not.world.cripta_limpiada"]
   prologue = "cripta_del_goblin"
 
   [[steps.rumores.options]]
@@ -89,20 +96,54 @@ prompt = "«¿Y vas a hacer algo al respecto?»"
 [steps.mentidero]
 prompt = "Roque baja la voz. «Depende de quién pregunte.»"
 
+  #  El gancho de la cripta vive aquí, como un tema más (playtest
+  #  2026-09-25: «Preguntar por rumores» y «¿Qué se cuenta?» parecían la
+  #  misma opción y llevaban a lugares distintos).
+  [[steps.mentidero.options]]
+  text = "Lo del ladrón de la ladera"
+  conditions = ["not.world.cripta_limpiada"]   # después, «De la ladera»
+  lore = "«Asaltaron el puesto de Borin. El ladrón huyó ladera arriba, a la cripta. Dicen que es tahúr: antes que pelear, te juega a las cartas.»"
+  set_flags = ["vio_el_robo"]
+  next = "rumores"
+
   [[steps.mentidero.options]]
   text = "De la banda del Cuervo"
   lore = "«Guardan lo robado en una bodega bajo el camino viejo. Nadie sabe la entrada. Nadie sobrio, al menos.»"
+  next = "mentidero"          # informativa: vuelve al menú
 
   [[steps.mentidero.options]]
   text = "De la ladera"
   conditions = ["world.cripta_limpiada"]
   lore = "«¿La cripta? Ya nadie baja la voz al nombrarla. Ahora los valientes presumen de haber estado ahí.»"
+  next = "mentidero"          # informativa: vuelve al menú
 
   [[steps.mentidero.options]]
   text = "De mí"
   conditions = ["hitos.combate.1"]
   lore = "«¿De ti? Se cuenta más de lo que crees. Y todavía nada malo: cuídalo.»"
+  next = "mentidero"          # informativa: vuelve al menú
 
   [[steps.mentidero.options]]
   text = "Noticias de lejos"
   lore = "«Un arriero jura que en la capital una banda tomó un barrio entero. Yo no lo creo. Pero el arriero no bebe.»"
+  next = "mentidero"          # informativa: vuelve al menú
+
+  #  Rumores del mundo compartido (2026-09-25): el molino liberado, el pan
+  #  de la quest grupal y la tregua rota entre Milicia y Cuervos.
+  [[steps.mentidero.options]]
+  text = "Del molino"
+  conditions = ["world.molino_liberado"]
+  lore = "«Ruperta recuperó el grano, pero la muela no gira hasta primavera. El Tizón cayó entre sus propias cenizas.»"
+  next = "mentidero"          # informativa: vuelve al menú
+
+  [[steps.mentidero.options]]
+  text = "Del pan"
+  conditions = ["world.pan_del_invierno"]
+  lore = "«Harina de fuera, pagada entre varios. Hasta los que no pusieron nada comen. Así es un pueblo.»"
+  next = "mentidero"          # informativa: vuelve al menú
+
+  [[steps.mentidero.options]]
+  text = "De la tregua"
+  conditions = ["world.tregua_rota"]
+  lore = "«Hubo palabra entre la Milicia y los Cuervos, y alguien la vendió. Ahora no beben ni en la misma esquina.»"
+  next = "mentidero"          # informativa: vuelve al menú

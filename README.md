@@ -63,10 +63,13 @@ J1 plaza hola              # chat on the plaza channel (engine ignores it)
 J1 plaza !atacar goblin    # a command on a channel
 ```
 
-With real radios (two serial nodes — a DM and a player):
+With real radios (two serial nodes — a DM and a player). The air settings
+(region, modem preset, frequency slot, and optionally power) are the
+organizer's, in `radio.toml`:
 
 ```bash
-.venv/bin/python scripts/setup_channels.py /dev/ttyUSB0
+.venv/bin/python scripts/setup_channels.py /dev/ttyUSB0      # channels + radio.toml's region/slot
+.venv/bin/python scripts/setup_channels.py --qr join.png   # or: ONE QR a player scans in the app
 .venv/bin/python scripts/calibrate.py probe        # link quality + field calibration
 .venv/bin/python -m engine.mesh_host content/campaign.toml /dev/ttyUSB0   # the DM node
 .venv/bin/python -m transport.client /dev/ttyACM0                        # a player CLI

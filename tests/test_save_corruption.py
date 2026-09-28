@@ -69,10 +69,6 @@ CORRUPTIONS = [
     ("creation unknown origin", lambda d: _birth(d).update(stage="step", origin="marciano",
                                                            step="x"), "origin"),
     ("creation effect malformed", lambda d: _birth(d).update(effects=[{"gold": "mucho"}]), "effect"),
-    ("dialogue unknown mode", lambda d: _talk(d).update(mode="grito"), "mode"),
-    ("dialogue unknown step", lambda d: _talk(d).update(step="nada"), "step"),
-    ("dialogue of a prologue that is gone", lambda d: _talk(d).update(kind="prologue",
-                                                                      source="nada"), "nada"),
     ("unknown chapter", lambda d: _inst(d).update(current_chapter="nada"), "chapter"),
     ("roster entry not an object", lambda d: _inst(d)["roster"].update(J1="plaza"), "roster"),
     ("monster outside the adventure", lambda d: _inst(d)["monsters"]["goblin"].update(
@@ -97,3 +93,22 @@ def test_a_corrupt_save_is_refused(healthy, what, corrupt, match):
     corrupt(data)
     with pytest.raises(SaveError, match=match):
         _restore(data)
+
+
+STALE_TALKS = [
+    ("unknown mode", lambda d: _talk(d).update(mode="grito"), "mode"),
+    ("unknown step", lambda d: _talk(d).update(step="nada"), "step"),
+    ("prologue that is gone", lambda d: _talk(d).update(kind="prologue", source="nada"), "nada"),
+]
+
+
+@pytest.mark.parametrize("what, corrupt, match", STALE_TALKS, ids=[c[0] for c in STALE_TALKS])
+def test_a_stale_conversation_is_closed_and_the_rest_loads(healthy, what, corrupt, match):
+    """Marco, 2026-09-25: a conversation half-way is the one thing a restore
+    lets go — everything with value stays strict (the table above)."""
+    data = copy.deepcopy(healthy)
+    corrupt(data)
+    w = _restore(data)
+    assert "J2" not in w.pending and "J2" in w.characters
+    assert "J3" in w.pending                        # the creation is untouched
+    assert any(match in note for note in w.restore_notes)

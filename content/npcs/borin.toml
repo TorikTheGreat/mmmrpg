@@ -10,6 +10,7 @@
 id = "borin"
 name = "Borin, el tendero"
 description = "Mira su tienda medio vacía como quien mira una muela rota."
+farewell = "Borin gruñe algo sobre la juventud."      # al elegir «9) Terminar»
 start = "mostrador"
 
 [steps.mostrador]
@@ -34,9 +35,10 @@ prompt = "«¿Compras, o miras?»"
   text = "¿Y los Cuervos?"
   conditions = ["world.hierro_recuperado"]
   lore = "«Se deshicieron del jefe, sí. Pero sus mercenarios todavía rondan el camino sur, cada tanto.»"
+  next = "mostrador"          # informativa: vuelve al menú
 
   [[steps.mostrador.options]]
-  text = "«¿Y tu aprendiz?»"
+  text = "¿Y tu aprendiz?"
   conditions = ["world.la_banda_sabe_de_ti", "not.flag.acepte_el_encargo",
                 "not.world.hierro_recuperado"]
   lore = "«¿Tolo? Fue tras el hierro él solo, el muy bruto. No volvió.»"
@@ -54,35 +56,66 @@ prompt = "«¿Compras, o miras?»"
   lore = "Borin baja la voz. «La loma. Muros propios. Un canal nuestro.»"
   next = "faro"
 
-  [[steps.mostrador.options]]
-  text = "Solo miraba."
-  lore = "Borin gruñe algo sobre la juventud."
-
 [steps.faro]
 prompt = "«Fundar no es gratis: materiales, y que el pueblo nos deba una.»"
 
+  #  Queda visible con la empresa tomada (y la de 30 también, aun fundado
+  #  El Faro): tests/test_settlements.py recorre la cadena dos veces con un
+  #  solo jugador para probar que fundar es idempotente.
   [[steps.faro.options]]
   text = "Tomar la empresa."
-  lore = "«Bien. Empieza por los materiales.»"
+  lore = "«Bien. La obra pide madera, que te vendo yo, y guardia, que organiza Ulla. Cada miliciano pone una parte. O alguien paga 30 y pone las dos.»"
   set_flags = ["empresa_del_faro"]
   give_quest = "la_fundacion_del_faro"
 
+  #  La vía de un solo bolsillo: pone las dos partes a la vez.
   [[steps.faro.options]]
   text = "Aportar materiales (30 oro)."
   conditions = ["flag.empresa_del_faro"]
-  lore = "Borin cuenta las monedas dos veces y apila tablones."
+  lore = "Borin cuenta las monedas dos veces y apila tablones. «Con esto pago madera y guardia. Tú solo, ¿eh?»"
   effects = { gold = "-30" }
-  set_flags = ["materiales_aportados"]
+  set_flags = ["materiales_aportados", "aporte_al_faro"]
+  set_world_flags = ["faro_madera", "faro_guardia"]
+  announce = "Borin carga tablones para la loma: alguien pagó de su bolsillo toda la obra de la Milicia."
+
+  #  Una parte cada uno (patrón del pan): la madera.
+  [[steps.faro.options]]
+  text = "Poner la madera (10 oro)."
+  conditions = ["flag.empresa_del_faro", "not.flag.aporte_al_faro", "not.world.faro_madera"]
+  lore = "Borin apila tablones. «La madera está. Si falta la guardia, que la ponga otro miliciano con Ulla.»"
+  effects = { gold = "-10" }
+  set_flags = ["aporte_al_faro"]
+  set_world_flags = ["faro_madera"]
+  announce = "Borin carga tablones hacia la loma: la madera de El Faro está pagada."
+
+  #  Retomar el encargo (regla 5), mientras la obra no esté completa: tres
+  #  respuestas excluyentes, el estado y no una instrucción.
+  [[steps.faro.options]]
+  text = "¿Qué falta?"
+  conditions = ["flag.empresa_del_faro", "not.settlement.el_faro",
+                "world.faro_madera", "not.world.faro_guardia"]
+  lore = "«Madera hay. Falta la guardia: Ulla, aquí mismo.»"
+  next = "faro"
+
+  [[steps.faro.options]]
+  text = "¿Qué falta?"
+  conditions = ["flag.empresa_del_faro", "not.settlement.el_faro",
+                "world.faro_guardia", "not.world.faro_madera"]
+  lore = "«Guardia hay. Falta la madera: diez monedas.»"
+  next = "faro"
+
+  [[steps.faro.options]]
+  text = "¿Qué falta?"
+  conditions = ["flag.empresa_del_faro", "not.settlement.el_faro",
+                "not.world.faro_madera", "not.world.faro_guardia"]
+  lore = "«Faltan madera y guardia: una cada uno.»"
+  next = "faro"
 
   [[steps.faro.options]]
   text = "Cambiar las cerraduras."
   conditions = ["settlement.el_faro", "faction.milicia"]
   lore = "«Hecho. Llave nueva para los de confianza.»"
   rotate_channel = "el_faro"
-
-  [[steps.faro.options]]
-  text = "Todavía no."
-  lore = "«La loma no se va a ir a ningún lado.»"
 
 [steps.milicia]
 prompt = "«¿Te apuntas? Turno de noche los martes y el respeto del pueblo.»"

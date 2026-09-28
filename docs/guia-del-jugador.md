@@ -151,6 +151,9 @@ quien no te notó y los monstruos no pueden elegirte de blanco.
 
 - No transmitas por el canal 0 (LongFast): es el canal público del mesh, no
   es del juego, y el motor lo ignora.
+- La potencia de tu radio es cosa tuya: el QR del juego no la cambia (salvo
+  que quien organiza lo haya decidido). Si juegan todos cerca, por ejemplo
+  en una misma casa, bajarla ahorra batería y aire compartido.
 - Si una respuesta no llega, esperá un poco antes de repetir: el aire es
   compartido y los mensajes tardan pero llegan.
 - La muerte existe: si tu personaje cae, `crear <nombre>` empieza otro. La

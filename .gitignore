@@ -16,7 +16,7 @@ rf_playtest.log
 rf_playtest.stdout
 mesh_host.log
 mesh_host.stdout
-telemetry.csv
+telemetry.csv*
 # calibration runs: per-bench field data (the numbers live in DESIGN.md)
 calibration/
 # player-local free notes from ui/jugador.py
@@ -24,4 +24,4 @@ notas/
 calib.log
 # mutmut sandbox and cache
 mutants/
-rf_party*.log
+rf_*.log

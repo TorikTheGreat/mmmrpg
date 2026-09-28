@@ -237,9 +237,8 @@ def test_a_public_scene_narrates_on_the_channel():
     inst = _party_in_guarida(w)
     inst.chapter().npcs.append(NpcPlacement(npc="borin", location="guarida"))
     _ch(w, "J1", "guarida", "!hablar borin")
-    n = _choice(w, "J1", "Solo miraba")
-    out = _ch(w, "J1", "guarida", f"!{n}")
-    assert any(r.kind == "channel" and "gruñe" in r.text for r in out)
+    out = _ch(w, "J1", "guarida", "!9")              # leaving: Borin's farewell, aloud
+    assert any(r.kind == "channel" and "gruñe" in r.text and "[fin]" in r.text for r in out)
 
 
 # --- loader / store -----------------------------------------------------

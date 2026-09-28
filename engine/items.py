@@ -37,7 +37,7 @@ def use(world: WorldState, node: str, char: Character, query: str,
     item = catalog.get(item_id)
     name = item.name if item else item_id
     if item and item.slot:
-        return [Reply("dm", node, vocab.USE_IS_EQUIPMENT.format(item=name))]
+        return [Reply("dm", node, vocab.USE_IS_EQUIPMENT.format(item=name, id=item_id))]
     heal = int(item.props.get("heal", 0)) if item else 0
     if heal <= 0:
         return [Reply("dm", node, vocab.USE_NO_EFFECT.format(item=name))]

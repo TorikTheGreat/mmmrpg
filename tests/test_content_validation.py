@@ -124,7 +124,9 @@ def test_a_broken_adventure_is_refused(what, mutate, match):
 # --- across bundles --------------------------------------------------------------
 
 def _first_option(npcs):
-    return npcs["borin"].dialogue.steps["mostrador"].options[-1]
+    """A plain ending option (no `next`, no door) to break: Roque's round."""
+    return next(o for o in npcs["tabernero"].dialogue.steps["saludo"].options
+                if o.next is None and not (o.enter or o.prologue))
 
 
 CROSS = [

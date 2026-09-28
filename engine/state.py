@@ -429,6 +429,8 @@ class WorldState:
     #  Wall-clock, so never saved: a restored scene gets a fresh clock.
     scene_lapsed: set[str] = field(default_factory=set)
     #  rooms whose lapse was already announced (said once, not every second).
+    restore_notes: list[str] = field(default_factory=list)
+    #  what the last restore let go instead of refusing the save (for the host log).
 
     @classmethod
     def new(cls, campaign: Campaign, origins: dict[str, Origin] | None = None, *,

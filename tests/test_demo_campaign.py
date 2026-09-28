@@ -201,6 +201,7 @@ def test_the_tutorial_walks_a_newcomer_through_the_core_loop():
     assert char.quests["primeros_pasos"].done
     assert "rep.vecino" in char.flags
     # ...and the mark buys something: the vecino-only option now shows.
+    _dm(w, "J1", "9")                                # still in her lessons: leave first
     _dm(w, "J1", "hablar pregonera")
     replies = _answer(w, "J1", "pregonera", "saludo", "¿Algo para un vecino?")
     assert any("encapuchado" in r.text for r in replies)

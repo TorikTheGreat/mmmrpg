@@ -23,6 +23,8 @@ you are.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from . import combat, names, quests, render, secret_channels, settlements, stealth
 from . import vocab_es as vocab
 from .model import Interaction, InteractionOption, InteractionStep
@@ -45,21 +47,46 @@ def visible_options(world: WorldState, step: InteractionStep,
 
 # --- presenting a step --------------------------------------------------
 
-def options_block(step: InteractionStep, shown: list[int]) -> str:
-    """The visible options, numbered as the player will answer."""
-    return "\n".join(f"{n}) {step.options[i].text}" for n, i in enumerate(shown, start=1))
+LEAVE_CHOICE = 9
+#  Every conversation offers «9) Terminar» as its last option (Marco,
+#  2026-09-25): the player can always walk away — the game's pace is relaxed,
+#  no question traps you. 9, not 0, so it reads last; the loader caps a step
+#  at 8 options so it never collides with a real one.
+MAX_OPTIONS = LEAVE_CHOICE - 1
+
+
+def options_block(step: InteractionStep, shown: list[int], *, leave: bool = True) -> str:
+    """The visible options, numbered as the player will answer — plus the
+    engine's own way out, last (creation passes leave=False: it is not a
+    conversation, and a half-made character has nowhere to walk to)."""
+    lines = [f"{n}) {option_label(step.options[i])}" for n, i in enumerate(shown, start=1)]
+    if leave and shown:
+        lines.append(f"{LEAVE_CHOICE}) {vocab.OPTION_LEAVE}")
+    return "\n".join(lines)
+
+
+def option_label(option: InteractionOption) -> str:
+    """An option as listed: its text, plus the stat a check rolls — the
+    player sees the risk before choosing («Intimidarlo (ATQ)»)."""
+    if option.check_you:
+        return f"{option.text} ({vocab.STAT_LABELS[option.check_you]})"
+    return option.text
 
 
 def step_replies(node: str, step: InteractionStep, shown: list[int],
-                 lead: str = "", *, kind: str = "dm", target: str = "") -> list[Reply]:
+                 lead: str = "", *, kind: str = "dm", target: str = "",
+                 leave: bool = True, again: bool = False) -> list[Reply]:
     """A step as two messages: the narrative (anything leading in + the
     prompt), then the option list as one unsplittable block — delivery keeps
     it whole and sends it last, so a player never decides on half a list.
     Addressed to the player by DM, or (a public scene) to the room."""
     target = target or node
-    prompt = f"{lead}\n{step.prompt}" if lead else step.prompt
-    replies = [Reply(kind, target, prompt)]
-    opts = options_block(step, shown)
+    # `again`: the same question is still open (an option looped back to its
+    # own step) — the answer and the list, not the question once more
+    # (playtest 2026-09-25: Mira repeated «Última lección…» after each one).
+    prompt = lead if again else (f"{lead}\n{step.prompt}" if lead else step.prompt)
+    replies = [Reply(kind, target, prompt)] if prompt else []
+    opts = options_block(step, shown, leave=leave)
     if opts:
         replies.append(Reply(kind, target, opts, block=True))
     return replies
@@ -85,11 +112,15 @@ def start_talk(world: WorldState, node: str, char: Character, query: str, *,
     the same conversation DMed to each. The first to speak holds the voice;
     the others are told they are listening. World channels stay private —
     the world is where the political and the secret live."""
-    present = world.npcs_for(char)
-    npc_id = names.find(query, [(n.id, n.name) for n in present])
-    npc = next((n for n in present if n.id == npc_id), None)
+    npc = _counterpart(world, char, query)
     if npc is None:
         return [Reply("dm", node, vocab.NO_NPC.format(npc=query))]
+    if npc.kind == "parley":
+        if npc.dialogue is None:
+            return [Reply("dm", node, vocab.CREATURE_SILENT.format(name=npc.name))]
+        fight = world.combats.get(char.location)
+        if fight is not None and fight.adventure == char.adventure:
+            return [Reply("dm", node, vocab.PARLEY_IN_COMBAT.format(name=npc.name))]
     mode = ""
     if public:
         inst = world.instance_for(char)
@@ -111,12 +142,56 @@ def start_talk(world: WorldState, node: str, char: Character, query: str, *,
         _hold_voice(world, char.location, now)
     # Speaking up on the room's channel is acting in public: a hidden
     # speaker steps out first, like `!atacar` (and so is counted in the
-    # group's decision, which skips whoever is still hiding).
-    revealed = stealth.reveal(world, node, char) if mode == "scene" else []
+    # group's decision, which skips whoever is still hiding). Addressing a
+    # creature gives you away too, whatever the medium.
+    revealed = (stealth.reveal(world, node, char)
+                if mode == "scene" or npc.kind == "parley" else [])
     intro = npc.name if not npc.description else f"{npc.name}: {npc.description}"
     return revealed + _enter_step(world, node, char, npc.dialogue, PendingDialogue(
-        kind="npc", source=npc.id, step="", location=char.location, mode=mode),
+        kind=npc.kind, source=npc.id, step="", location=char.location, mode=mode),
         header=intro)
+
+
+@dataclass(frozen=True)
+class _Counterpart:
+    """Who you talk to: an NPC, or a creature of your adventure (a parley)."""
+    kind: str                     # "npc" | "parley"
+    id: str
+    name: str
+    description: str
+    dialogue: Interaction | None  # None: a creature with nothing to say
+    private: bool = False
+
+
+def _counterpart(world: WorldState, char: Character, query: str) -> _Counterpart | None:
+    """Resolve `hablar <query>` to someone standing where you are: an NPC
+    first, else a live creature of your adventure (Marco, 2026-09-25)."""
+    present = world.npcs_for(char)
+    npc_id = names.find(query, [(n.id, n.name) for n in present])
+    npc = next((n for n in present if n.id == npc_id), None)
+    if npc is not None:
+        return _Counterpart("npc", npc.id, npc.name, npc.description, npc.dialogue,
+                            npc.private)
+    inst = world.instance_for(char)
+    if inst is None:
+        return None
+    here = {mid: m for mid, m in inst.monsters.items()
+            if m.alive and m.location == char.location}
+    mid = names.find(query, [(m_id, m.name) for m_id, m in here.items()])
+    if mid is None:
+        return None
+    return _Counterpart("parley", mid, here[mid].name, "", inst.adventure.parleys.get(mid))
+
+
+def _present(world: WorldState, char: Character, pending: PendingDialogue) -> bool:
+    """Whether the one you were talking to still stands where you are."""
+    if pending.kind == "npc":
+        return any(n.id == pending.source for n in world.npcs_for(char))
+    if pending.kind == "parley":
+        inst = world.instance_for(char)
+        creature = inst.monsters.get(pending.source) if inst else None
+        return creature is not None and creature.alive and creature.location == char.location
+    return True
 
 
 # --- public scenes ------------------------------------------------------
@@ -134,7 +209,7 @@ def scene_speaker(world: WorldState, room: str) -> str | None:
             continue
         char = world.characters.get(n)
         if (char is not None and char.alive and char.location == room
-                and any(npc.id == p.source for npc in world.npcs_for(char))):
+                and _present(world, char, p)):
             speaker = n
         else:
             stale.append(n)
@@ -276,9 +351,8 @@ def _open_decision(world: WorldState, node: str, char: Character,
         if n != node:
             # Also by DM: a player reading only their messages (the T-Deck's
             # easier view) must know a decision is waiting on them.
-            who = world.npcs[pending.source].name if pending.source in world.npcs \
-                else pending.source
-            replies += [Reply("dm", n, vocab.DECISION_WAITING.format(who=who)),
+            replies += [Reply("dm", n, vocab.DECISION_WAITING.format(
+                            who=_who(world, pending))),
                         Reply("dm", n, options_block(step, theirs), block=True)]
     return replies
 
@@ -327,7 +401,8 @@ def _door_refusal(world: WorldState, node: str, char: Character,
 
 
 def _enter_step(world: WorldState, node: str, char: Character, graph: Interaction,
-                pending: PendingDialogue, *, header: str = "") -> list[Reply]:
+                pending: PendingDialogue, *, header: str = "",
+                again: bool = False) -> list[Reply]:
     """Stand the player on a step (the graph's start, or a `next`): compute what
     they see, remember it, and prompt them — or end if nothing is visible."""
     step = graph.steps[pending.step or graph.start]
@@ -345,14 +420,29 @@ def _enter_step(world: WorldState, node: str, char: Character, graph: Interactio
         return _open_decision(world, node, char, pending, step, header)
     pending.step, pending.shown = step.id, shown
     world.pending[node] = pending
-    return step_replies(node, step, shown, lead=header, kind=kind, target=target)
+    return step_replies(node, step, shown, lead=header, kind=kind, target=target,
+                        again=again)
 
 
 # --- advancing ----------------------------------------------------------
 
 def advance_dialogue(world: WorldState, node: str, text: str, *,
                      now: float = 0.0) -> list[Reply]:
-    """Route a player's answer (a DM, or `!n` in a scene) into their dialogue."""
+    """Route a player's answer (a DM, or `!n` in a scene) into their dialogue.
+
+    Whatever path ends the conversation, its audience gets `[fin]` last: on
+    LoRa a conversation that just stops reads like a lost message (Marco,
+    2026-09-25 — answering «2» to Mira ended it without a word)."""
+    before = world.pending[node]
+    replies = _advance(world, node, text, now)
+    if not isinstance(world.pending.get(node), PendingDialogue) \
+            and not any(r.text.endswith(vocab.END_MARK) for r in replies):
+        kind, target = _audience(before, node)
+        replies.append(Reply(kind, target, vocab.END_MARK))
+    return replies
+
+
+def _advance(world: WorldState, node: str, text: str, now: float) -> list[Reply]:
     pending = world.pending[node]
     char = world.characters.get(node)
     if char is None or not char.alive:
@@ -361,7 +451,7 @@ def advance_dialogue(world: WorldState, node: str, text: str, *,
     if pending.location and char.location != pending.location:
         world.pending.pop(node, None)
         return [Reply("dm", node, vocab.DIALOGUE_LEFT)]
-    if pending.kind == "npc" and all(n.id != pending.source for n in world.npcs_for(char)):
+    if not _present(world, char, pending):
         # The room-id check above is a bare string compare, and chapter
         # transitions / send_home can relocate a character into a room that
         # *shares* the old id without any cancel hook firing. The invariant
@@ -376,6 +466,19 @@ def advance_dialogue(world: WorldState, node: str, text: str, *,
         return [Reply("dm", node, vocab.DIALOGUE_OVER)]   # but belt and braces)
     step = graph.steps[pending.step]
 
+    tokens = text.split()
+    if tokens and tokens[0] == str(LEAVE_CHOICE):
+        # The way out the engine always offers. Walking away is free today;
+        # whether some questions should cost something to leave is open.
+        close(world, node)
+        npc = world.npcs.get(pending.source) if pending.kind == "npc" else None
+        farewell = npc.farewell if npc else ""
+        if pending.mode == "scene":
+            said = vocab.SCENE_ENDED.format(name=char.name)
+            return [Reply("channel", pending.location,
+                          f"{farewell}\n{said}" if farewell else said)]
+        return [Reply("dm", node, f"{farewell} {vocab.END_MARK}" if farewell
+                      else vocab.DIALOGUE_ENDED)]
     idx = parse_choice(text, len(pending.shown))
     if idx is None:
         return [Reply("dm", node, vocab.INVALID_CHOICE)]
@@ -388,6 +491,13 @@ def advance_dialogue(world: WorldState, node: str, text: str, *,
     if char.gold + rolled.get("gold", 0) < 0:
         return [Reply("dm", node, vocab.CANT_AFFORD.format(
             cost=-rolled["gold"], gold=char.gold))]
+
+    checked = ""
+    if option.check_you:
+        stat = vocab.STAT_LABELS[option.check_you]
+        if not _check_passes(world, char, pending.source, option):
+            return _failed_check(world, node, char, pending, graph, option, stat, now)
+        checked = vocab.CHECK_OK.format(stat=stat)
 
     target = option.enter or option.prologue
     gate_lines = None
@@ -421,20 +531,26 @@ def advance_dialogue(world: WorldState, node: str, text: str, *,
         replies.insert(0, Reply("channel", room, vocab.DECISION_CHOICE.format(
             name=char.name, choice=option.text)))
     replies = gate_replies + replies
+    if checked:
+        kind, target = _audience(pending, node)
+        replies.insert(0, Reply(kind, target, checked))
     if not char.alive:                    # a lethal effect ends the talk — and a
         world.pending.pop(node, None)     # corpse is never walked on or admitted
         return replies + [Reply("dm", node, vocab.YOU_ARE_DEAD)]
     if option.next is not None:
+        again = option.next == pending.step
         pending.step = option.next
         if pending.mode == "decision":    # after the group's question, your own
             pending.mode = ""             # path continues in private
         elif pending.mode == "scene":
             _hold_voice(world, room, now)  # the voice answered: its clock restarts
-        return replies + _enter_step(world, node, char, graph, pending)
+        return replies + _enter_step(world, node, char, graph, pending, again=again)
 
     world.pending.pop(node, None)         # the interaction ends here...
     if pending.mode == "scene":
         _end_scene(world, room)
+    if option.creature:                   # ...the creature leaving, or lunging,
+        replies += _creature_acts(world, node, char, pending.source, option.creature, now)
     if option.move_to:                    # ...walking where the choice leads,
         replies += _relocate(world, node, char, option.move_to)
     if option.prologue:                   # ...by handing off to a prologue,
@@ -445,6 +561,51 @@ def advance_dialogue(world: WorldState, node: str, text: str, *,
     # reads as a lost message and the player re-sends into the void.
     kind, target = _audience(pending, node)
     return replies or [Reply(kind, target, vocab.DIALOGUE_OVER)]
+
+
+def _check_passes(world: WorldState, char: Character, creature_id: str,
+                  option: InteractionOption) -> bool:
+    """The opposed roll of a parley option: your stat against the
+    creature's, the stealth formula (d100 <= 50 + yours - theirs), drawn
+    from the seeded dialogue stream."""
+    inst = world.instance_for(char)
+    creature = inst.monsters.get(creature_id) if inst else None
+    theirs = getattr(creature, option.check_vs, 0) if creature else 0
+    yours = getattr(char, option.check_you)
+    return world.dialogue_rng().randint(1, 100) <= 50 + yours - theirs
+
+
+def _failed_check(world: WorldState, node: str, char: Character, pending: PendingDialogue,
+                  graph: Interaction, option: InteractionOption, stat: str,
+                  now: float) -> list[Reply]:
+    """A check that failed: none of the option's consequences — its
+    `fail_lore`, then its `fail_next` step, or the end of the talk (and
+    whatever `fail_creature` the creature does about it)."""
+    kind, target = _audience(pending, node)
+    said = vocab.CHECK_FAIL.format(stat=stat)
+    replies = [Reply(kind, target, f"{option.fail_lore}  {said}" if option.fail_lore else said)]
+    if option.fail_next is not None:
+        pending.step = option.fail_next
+        return replies + _enter_step(world, node, char, graph, pending)
+    close(world, node)
+    if option.fail_creature:
+        replies += _creature_acts(world, node, char, pending.source, option.fail_creature, now)
+    return replies
+
+
+def _creature_acts(world: WorldState, node: str, char: Character, creature_id: str,
+                   what: str, now: float) -> list[Reply]:
+    """The end of a parley, from the creature's side: it leaves the room (no
+    fight, no kill — and no `vencio.*`), or it strikes first."""
+    inst = world.instance_for(char)
+    creature = inst.monsters.get(creature_id) if inst else None
+    if creature is None or not creature.alive:
+        return []
+    if what == "retreats":
+        del inst.monsters[creature_id]
+        return [Reply("channel", char.location, vocab.CREATURE_RETREATS.format(
+            name=creature.name))]
+    return combat.pounce(world, node, char, creature_id, now)
 
 
 def _relocate(world: WorldState, node: str, char: Character, dest: str) -> list[Reply]:
@@ -478,15 +639,34 @@ def reminder(world: WorldState, node: str) -> list[Reply]:
     graph = _graph_of(world, pending) if isinstance(pending, PendingDialogue) else None
     if graph is None or pending.step not in graph.steps:
         return []
+    step = graph.steps[pending.step]
+    return [Reply("dm", node, vocab.STILL_TALKING.format(who=_who(world, pending))),
+            Reply("dm", node, options_block(step, pending.shown), block=True)]
+
+
+def already_talking_to(world: WorldState, node: str, char: Character, query: str) -> bool:
+    """Whether `query` names whoever this player is already talking to, here."""
+    pending = world.pending.get(node)
+    if not (isinstance(pending, PendingDialogue) and pending.kind in ("npc", "parley")
+            and pending.location == char.location):
+        return False
+    other = _counterpart(world, char, query)
+    return other is not None and other.kind == pending.kind and other.id == pending.source
+
+
+def _who(world: WorldState, pending: PendingDialogue) -> str:
+    """The name of whoever (or whatever) a conversation is with."""
     if pending.kind == "npc":
         npc = world.npcs.get(pending.source)
-        who = npc.name if npc else pending.source
-    else:
-        adventure = world.adventures.get(pending.source)
-        who = adventure.title if adventure else pending.source
-    step = graph.steps[pending.step]
-    return [Reply("dm", node, vocab.STILL_TALKING.format(who=who)),
-            Reply("dm", node, options_block(step, pending.shown), block=True)]
+        return npc.name if npc else pending.source
+    if pending.kind == "parley":
+        for inst in world.running.values():
+            creature = inst.monsters.get(pending.source)
+            if creature is not None:
+                return creature.name
+        return pending.source
+    adventure = world.adventures.get(pending.source)
+    return adventure.title if adventure else pending.source
 
 
 def close(world: WorldState, node: str) -> None:
@@ -510,10 +690,17 @@ def cancel_if_left(world: WorldState, node: str, char: Character) -> list[Reply]
 
 
 def _graph_of(world: WorldState, pending: PendingDialogue) -> Interaction | None:
-    """Resolve the graph a pending dialogue is walking (npc vs prologue)."""
+    """Resolve the graph a pending dialogue is walking (npc, parley, prologue)."""
     if pending.kind == "npc":
         npc = world.npcs.get(pending.source)
         return npc.dialogue if npc else None
+    if pending.kind == "parley":
+        # The creature's talk lives in the adventure that placed it; one
+        # adventure runs at a time (max_running), so the running one holding
+        # a parley for this creature is it.
+        return next((inst.adventure.parleys[pending.source]
+                     for inst in world.running.values()
+                     if pending.source in inst.adventure.parleys), None)
     adventure = world.adventures.get(pending.source)
     return adventure.prologue if adventure else None
 
@@ -561,6 +748,10 @@ def _apply_option(world: WorldState, node: str, char: Character,
         faction_lines, joined_replies = _gate_effects(world, node, char, option)
     char.flags.difference_update(option.clear_flags)
     world.flags.update(option.set_world_flags)
+    if option.set_adventure_flags:
+        inst = world.instance_for(char)
+        if inst is not None:                     # outside an adventure there is none
+            inst.flags.update(option.set_adventure_flags)
     char.inventory.extend(option.give_items)
     if rolled is None and option.effects:      # non-dialogue callers roll here
         rolled = roll_effects(option.effects, world.dialogue_rng())
@@ -573,7 +764,8 @@ def _apply_option(world: WorldState, node: str, char: Character,
     if option.effects:
         parts.append(f"({format_effects(option.effects)})")
     if option.give_items:
-        names = ", ".join(render.item_names(world, option.give_items))
+        catalog = world.campaign.shop.by_id() if world.campaign.shop else {}
+        names = ", ".join(render.item_refs(catalog, option.give_items))
         parts.append(vocab.RECEIVED.format(items=names))
     parts += faction_lines
     # In a public scene the narration is the room's; keys and membership
