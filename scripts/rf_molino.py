@@ -35,12 +35,12 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from engine import interaction                                         # noqa: E402
-from engine.mesh_host import HostSession                               # noqa: E402
+from host.session import HostSession                                   # noqa: E402
 from engine.state import PendingCreation, PendingDialogue              # noqa: E402
 from transport.channels import (                                       # noqa: E402
     ADVENTURE_CHANNELS, DM_CHANNEL, SEND_GAP, WORLD_CHANNELS, allocate,
 )
-from transport.base import Message                                      # noqa: E402
+from engine.message import Message                                      # noqa: E402
 from transport.meshtastic_transport import MeshtasticTransport         # noqa: E402
 
 DM_PORT = os.environ.get("MESH_DM_PORT", "/dev/ttyACM0")

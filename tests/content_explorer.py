@@ -39,7 +39,7 @@ from engine.interaction import LEAVE_CHOICE, _graph_of
 from engine.state import PendingCreation, PendingDialogue, QuestProgress
 from engine.vocab_es import END_MARK
 from helpers import new_world, with_char
-from transport.base import Message
+from engine.message import Message
 
 MAX_DEPTH = 14
 MAX_BRANCHES = 4000          # per conversation; hitting it is itself reported

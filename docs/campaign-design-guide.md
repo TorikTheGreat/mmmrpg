@@ -863,7 +863,7 @@ of the test suite. To see its report on its own:
 5. Load it (`python -m engine content/campaign.toml`) and fix every warning
    before blaming anything else.
 6. Run the content explorer (§12b) and the tests (`python -m pytest`).
-7. Play it in the simulator (`python -m engine.play content/campaign.toml`),
+7. Play it in the simulator (`python -m host.play content/campaign.toml`),
    then on radios: the air finds what the simulator can't.
 
 ## 14. What the engine can't do yet (and the workaround)

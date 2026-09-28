@@ -17,7 +17,7 @@ dev = ["mmmrpg[radio,ui]", "pytest"]    # everything the test suite imports
 # The repo root also holds content, docs and runtime data (saves, notes), so
 # the packages are named: automatic discovery refuses a root with many dirs.
 [tool.setuptools]
-packages = ["engine", "transport", "ui"]
+packages = ["engine", "host", "transport", "ui"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

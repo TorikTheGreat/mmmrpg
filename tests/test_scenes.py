@@ -11,7 +11,7 @@ from engine.dispatch import handle_message
 from engine.model import NpcPlacement
 from engine.store import restore, snapshot
 from helpers import load_all, new_world, with_char
-from transport.base import Message
+from engine.message import Message
 
 
 def _ch(w, node, room, text, now=0.0):

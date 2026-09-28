@@ -9,11 +9,12 @@ doesn't come back is handed to the reconnection instead of killing the game.
 
 import pytest
 
-import engine.mesh_host as host
+import host.live_provisioning as host
 from engine import settlements
-from engine.mesh_host import provision_live_channels
+from host.live_provisioning import provision_live_channels
 from helpers import new_world, with_char
-from transport.base import Message
+from engine.message import Message
+from transport.channels import SETTLEMENT_SLOTS
 from transport.sim import SimTransport
 
 
@@ -72,7 +73,7 @@ def test_a_founding_is_written_and_the_inbox_survives(monkeypatch, founded):
     out = provision_live_channels(founded, radio, "/dev/x", done)
     assert out is fresh and radio.closed
     (plan, ours, kw), = calls["provision"]
-    assert [(slot, name) for slot, name, _ in plan] == [(host.SETTLEMENT_SLOTS[0], "el_faro")]
+    assert [(slot, name) for slot, name, _ in plan] == [(SETTLEMENT_SLOTS[0], "el_faro")]
     assert "el_faro" in ours and kw["attempts"] == host.SETTLEMENT_ATTEMPTS
     assert done["el_faro"] == founded.secrets["el_faro"].psk
     assert [m.text for m in fresh.receive()] == ["estado"]

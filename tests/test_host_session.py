@@ -4,8 +4,8 @@ Runs entirely over SimTransport — the same loop main() drives, no radio.
 """
 
 from engine import gm
-from engine.mesh_host import HostSession
-from transport.base import Message
+from host.session import HostSession
+from engine.message import Message
 from transport.sim import SimTransport
 
 from helpers import CAMPAIGN
@@ -60,7 +60,7 @@ class _Radio(SimTransport):
 def test_a_lost_radio_is_reopened_and_its_inbox_survives(tmp_path, monkeypatch):
     """Playtest 2026-09-24: the T-Beam dropped off USB 8 s after boot and the
     host stayed up but deaf. Now it reopens by itself."""
-    import engine.mesh_host as host
+    import host.session as host
     monkeypatch.setattr(host, "REPLY_DELAY", 0)   # no airtime courtesy in a test
     old = _Radio()
     s = HostSession.boot(CAMPAIGN, transport=old, save_path=tmp_path / "s.json")
@@ -77,7 +77,7 @@ def test_a_lost_radio_is_reopened_and_its_inbox_survives(tmp_path, monkeypatch):
 
 def test_a_failed_reopen_keeps_the_salvaged_inbox(tmp_path, monkeypatch):
     """Review: the drained inbox was a local, lost if the first reopen failed."""
-    import engine.mesh_host as host
+    import host.session as host
     monkeypatch.setattr(host, "REPLY_DELAY", 0)
     old = _Radio()
     s = HostSession.boot(CAMPAIGN, transport=old, save_path=tmp_path / "s.json")
@@ -125,7 +125,7 @@ class _Announcing(SimTransport):
 
 def test_the_host_announces_itself_at_boot_and_periodically(tmp_path):
     """Bench 2026-09-24: radios that never heard the DM's key cannot DM it."""
-    import engine.mesh_host as host
+    import host.session as host
     t = _Announcing()
     s = HostSession.boot(CAMPAIGN, transport=t, save_path=tmp_path / "s.json")
     s.pump_once(now=0.0)
@@ -148,7 +148,7 @@ def test_a_reconnected_radio_announces_again(tmp_path):
 
 
 def test_a_newcomer_radio_gets_an_answer_within_a_minute(tmp_path):
-    import engine.mesh_host as host
+    import host.session as host
     t = _Announcing()
     t.newcomer = False
     s = HostSession.boot(CAMPAIGN, transport=t, save_path=tmp_path / "s.json")
@@ -179,7 +179,7 @@ def test_boot_without_radio_or_transport_is_refused(tmp_path):
 
 
 def test_one_newcomer_one_answer(tmp_path):
-    import engine.mesh_host as host
+    import host.session as host
     t = _Announcing()
     t.newcomer = False
     s = HostSession.boot(CAMPAIGN, transport=t, save_path=tmp_path / "s.json")
@@ -193,7 +193,7 @@ def test_one_newcomer_one_answer(tmp_path):
 
 
 def test_a_failed_announcement_is_retried_soon(tmp_path):
-    import engine.mesh_host as host
+    import host.session as host
     t = _Announcing()
     fails = [True]
 
@@ -213,7 +213,7 @@ def test_the_operator_sees_warnings_in_the_front_end_not_on_stderr(tmp_path, mon
                                                                     capsys):
     """The cockpit is a Textual app: whatever the host printed never reached
     the GM. Warnings go to the session's `on_note` when a front-end gave one."""
-    import engine.mesh_host as host
+    import host.session as host
     bad = tmp_path / "blocklist.json"
     bad.write_text("{not json", encoding="utf-8")
     monkeypatch.setattr(host, "BLOCKLIST_PATH", bad)

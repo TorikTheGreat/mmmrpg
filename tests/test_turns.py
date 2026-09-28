@@ -2,7 +2,7 @@ from engine import combat
 from engine.dispatch import handle_message
 from engine.state import new_character
 from helpers import enter_adventure, new_world, with_char
-from transport.base import Message
+from engine.message import Message
 
 
 def _make_world(players, *, world_seed=0, turn_limit=30, hit_chance=0, attack=1):

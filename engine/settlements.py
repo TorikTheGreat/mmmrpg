@@ -10,7 +10,7 @@ happens whole and at once —
   4. the region hears the news publicly.
 
 The DM host notices the new settlement and provisions its own radio slot at
-runtime (see mesh_host) — nothing here touches a radio, as usual.
+runtime (see host.live_provisioning) — nothing here touches a radio, as usual.
 
 The channel has one identity and three roles: the settlement's playable room
 (routed by the engine), the faction's social hub, and the medium where GM

@@ -31,8 +31,11 @@ from meshtastic.protobuf import config_pb2, mesh_pb2, portnums_pb2
 from meshtastic.serial_interface import SerialInterface
 from pubsub import pub
 
-from .base import Message, Transport
+from engine.message import Message
+
+from .base import Transport
 from .channels import PRIMARY_CHANNEL   # LongFast — NEVER used for game broadcasts
+
 BROADCAST_NUM = 0xFFFFFFFF  # Meshtastic broadcast address (a packet "to" everyone)
 
 MAX_TEXT_BYTES = 180

@@ -24,8 +24,9 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 
-from engine.mesh_host import SAVES_DIR, HostSession
-from transport.base import Message
+from host.session import HostSession
+from host.settings import SAVES_DIR
+from engine.message import Message
 from transport.channels import (
     ADVENTURE_CHANNELS, DM_CHANNEL, SEND_GAP, WORLD_CHANNELS, allocate,
 )

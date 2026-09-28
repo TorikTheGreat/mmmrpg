@@ -1,6 +1,6 @@
 """The transport contract over the simulator, plus payload splitting."""
 
-from transport.base import Message
+from engine.message import Message
 from transport.sim import SimTransport, parse_line
 
 

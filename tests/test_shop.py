@@ -2,7 +2,7 @@
 
 from engine.dispatch import handle_message
 from helpers import new_world, with_char
-from transport.base import Message
+from engine.message import Message
 
 
 def _world_at_shop(node="J1", gold=100):

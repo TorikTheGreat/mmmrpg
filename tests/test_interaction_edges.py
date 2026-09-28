@@ -10,7 +10,7 @@ from engine.dispatch import handle_message
 from engine.model import InteractionOption, NpcPlacement
 from engine.state import PendingDialogue
 from helpers import new_world, with_char
-from transport.base import Message
+from engine.message import Message
 
 
 def _dm(w, node, text, now=0.0):

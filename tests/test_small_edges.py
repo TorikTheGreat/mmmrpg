@@ -4,7 +4,7 @@ from engine import dispatch, stealth, story
 from engine.dispatch import handle_message
 from engine.model import Edge
 from helpers import enter_adventure, new_world, with_char
-from transport.base import Message
+from engine.message import Message
 from transport.sim import SimTransport
 
 

@@ -35,11 +35,13 @@ you want the *where*.
 
 | Path | What lives there |
 |---|---|
-| `engine/` | Pure game logic: state, commands, combat, interactions, quests, factions, persistence. No radio code — runs entirely in a simulator. |
-| `transport/` | The radio boundary: an abstract `Transport`, a simulated one, and the real Meshtastic serial implementation. The engine never imports past this line. |
+| `engine/` | The game: state, commands, combat, interactions, quests, factions, persistence. Knows nothing of radios — a test enforces it. |
+| `host/` | Runs the game on a radio (or the simulator): the session loop, which slot carries which room, live channel provisioning, `python -m host`. |
+| `transport/` | A mesh: the abstract `Transport`, the simulated one, and Meshtastic. Knows nothing of the game — porting to another mesh means a new transport. |
+| `ui/` | Terminal front-ends (Textual): the GM cockpit and the player client, over a radio or simulated. |
 | `content/` | The demo campaign (TOML): world, adventures, NPCs, quests, factions, origins, bestiary. Reference material for campaign authors. |
 | `tools/` | Design-time tools for campaign authors (e.g. `dialogue_graph.py` renders conversation trees as Mermaid diagrams). |
-| `scripts/` | Operations: radio provisioning (`setup_channels.py`), RF test rig (`rf_playtest.py`). |
+| `scripts/` | Operations: radio provisioning (`setup_channels.py`), calibration, scripted RF playtests (`rf_party.py` and the demo's group scenarios). |
 | `tests/` | The suite, including a full two-player playthrough of the demo campaign (`test_demo_campaign.py`). |
 | `design_docs/` | `DESIGN.md` (all decisions + rationale) and `HANDOFF.md` (onboarding for whoever implements next). |
 | `docs/` | The guides: campaign design (EN), player (ES), contributing (EN). |
@@ -50,7 +52,7 @@ you want the *where*.
 python -m venv .venv && .venv/bin/pip install -e . # or: pip install meshtastic
 .venv/bin/python -m pytest                         # the whole suite, no hardware
 .venv/bin/python -m engine content/campaign.toml   # load + validate + summarize content
-.venv/bin/python -m engine.play content/campaign.toml   # play in a terminal simulator
+.venv/bin/python -m host.play content/campaign.toml     # play in a terminal simulator
 .venv/bin/python -m ui.cabina content/campaign.toml --sim   # GM cockpit (TUI), no radio needed
 .venv/bin/python -m ui.jugador --sim J1 --sim J2            # multiplayer client (TUI), simulated
 ```
@@ -71,11 +73,10 @@ organizer's, in `radio.toml`:
 .venv/bin/python scripts/setup_channels.py /dev/ttyUSB0      # channels + radio.toml's region/slot
 .venv/bin/python scripts/setup_channels.py --qr join.png   # or: ONE QR a player scans in the app
 .venv/bin/python scripts/calibrate.py probe        # link quality + field calibration
-.venv/bin/python -m engine.mesh_host content/campaign.toml /dev/ttyUSB0   # the DM node
-.venv/bin/python -m transport.client /dev/ttyACM0                        # a player CLI
+.venv/bin/python -m host content/campaign.toml /dev/ttyUSB0              # the DM node
 .venv/bin/python -m ui.cabina content/campaign.toml /dev/ttyUSB0         # GM cockpit over the radio
 .venv/bin/python -m ui.jugador --radio /dev/ttyACM0                      # player TUI over a radio
-.venv/bin/python scripts/rf_playtest.py    # or: the scripted full-campaign RF run
+.venv/bin/python scripts/rf_party.py      # or: a scripted three-player RF run
 ```
 
 Game traffic **never** touches channel 0 (LongFast, the public Meshtastic

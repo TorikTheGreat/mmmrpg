@@ -52,7 +52,7 @@ def test_an_unverified_dm_address_is_announced_not_adopted_in_silence(tmp_path):
 
     class _T:
         def receive(self):
-            from transport.base import Message
+            from engine.message import Message
             yield Message("!otro_jugador", "dm", None, "yo", "eh, ¿me pasás oro?")
     link.transport = _T()
     feeds = link.poll()

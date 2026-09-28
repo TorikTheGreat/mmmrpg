@@ -18,6 +18,13 @@ from dataclasses import dataclass, field
 STATS = ("max_hp", "gold", "attack", "hit_chance", "stealth", "perception",
          "initiative")
 
+# The channel budget is a game rule, not a radio detail: a scarce few rooms
+# concentrate the players (DESIGN: the world holds 3, an adventure's chapter
+# 2, a faction's settlement 1). The engine knows the COUNTS; which physical
+# slot carries each is the host's and the radio's business.
+WORLD_ROOMS = 3
+ADVENTURE_FREQUENCIES = 2
+
 
 # --- Campaign ----------------------------------------------------------
 
@@ -218,7 +225,7 @@ class Adventure:
     #  learnt (the post-apocalyptic "tune in to this" mechanic) — and key it
     #  with its own `key_phrase` (else the campaign's). Players' radios must
     #  then be provisioned for it (`setup_channels.py --adventure <id>`); the
-    #  DM's radio is retuned at runtime (mesh_host.provision_live_channels).
+    #  DM's radio is retuned at runtime (host.live_provisioning).
     key_phrase: str = ""
     entry: list[str] = field(default_factory=list)   # conditions that open the hook (AND)
     prologue: "Interaction | None" = None

@@ -10,7 +10,7 @@ in something other than a battle.
 from engine import story
 from engine.dispatch import handle_message
 from helpers import enter_adventure, new_world, with_char
-from transport.base import Message
+from engine.message import Message
 
 
 def _in_crypt(node="J1", *, home="plaza", hit_chance=100, attack=5):

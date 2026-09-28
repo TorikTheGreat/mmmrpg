@@ -127,7 +127,7 @@ def test_re_rolling_removes_the_ghost_from_the_turn_order():
     fight announces turns for someone standing in another room and never reaches
     defeat, because `_live_players` keeps seeing the ghost."""
     from engine.dispatch import handle_message
-    from transport.base import Message
+    from engine.message import Message
 
     w = new_world()
     for node in ("J1", "J2"):

@@ -2,7 +2,7 @@
 
 from engine.dispatch import handle_message
 from helpers import new_world
-from transport.base import Message
+from engine.message import Message
 
 
 def _fresh_world(world_seed=0):

@@ -11,7 +11,7 @@ from engine.dispatch import handle_message
 from engine.errors import ContentError
 from engine.store import restore, snapshot
 from helpers import CAMPAIGN, enter_adventure, load_all, new_world, with_char
-from transport.base import Message
+from engine.message import Message
 
 
 def _dm(w, node, text, now=0.0):

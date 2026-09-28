@@ -1,12 +1,13 @@
 """Canonical physical-channel layout for the MMMRPG mesh.
 
-Single source of truth shared by the DM host, the player client, the
-provisioning script and the RF test runner, so the mapping can never drift
-between them. The game rides a small pool of private *secondary* channels;
-index 0 (LongFast / primary) is never used for game traffic.
+Single source of truth for which radio slot serves which role, shared by the
+host, the provisioning script and the front-ends, so the layout can never
+drift between them. The game rides a small pool of private *secondary*
+channels; index 0 (LongFast / primary) is never used for game traffic.
 
-The pool is recycled per chapter: a chapter's active locations are assigned to
-these physical slots in order (see `mesh_host.channel_map`).
+Slots are assigned by role: the world keeps its slots, a settlement has its
+own, and the adventure slots are recycled per chapter (host.channel_plan
+joins these slots to the rooms).
 """
 
 import base64

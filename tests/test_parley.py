@@ -13,7 +13,7 @@ from engine.dispatch import handle_message
 from engine.errors import ContentError
 from engine.store import restore, snapshot
 from helpers import load_all, new_world, pick, with_char
-from transport.base import Message
+from engine.message import Message
 
 BODEGA = "la_bodega_del_cuervo"
 

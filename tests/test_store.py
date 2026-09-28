@@ -13,7 +13,7 @@ from engine.errors import SaveError
 from engine.model import Chapter, Location
 from engine.store import SAVE_FORMAT, JsonStore, restore, snapshot
 from helpers import enter_adventure, new_world, with_char
-from transport.base import Message
+from engine.message import Message
 
 
 def _mid_game_world():

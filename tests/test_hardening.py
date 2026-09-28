@@ -10,13 +10,13 @@ from engine import delivery, interaction, names
 from engine.delivery import PACKET_BUDGET, pack, split_text
 from engine.dispatch import handle_message
 from engine.errors import SaveError
-from engine.mesh_host import HostSession
+from host.session import HostSession
 from engine.model import InteractionOption, InteractionStep, NpcPlacement
 from engine.reply import Reply
 from engine.state import PendingCreation, PendingDialogue
 from engine.store import restore, snapshot
 from helpers import CAMPAIGN, load_all, new_world, with_char
-from transport.base import Message
+from engine.message import Message
 from transport.sim import SimTransport
 
 
@@ -275,7 +275,7 @@ class _Radio(SimTransport):
 
 
 def test_salvaged_messages_are_delivered_once(tmp_path, monkeypatch):
-    import engine.mesh_host as host
+    import host.session as host
     monkeypatch.setattr(host, "REPLY_DELAY", 0)
     first, second, third = _Radio(), _Radio(), _Radio()
     s = HostSession.boot(CAMPAIGN, transport=first, save_path=tmp_path / "s.json")

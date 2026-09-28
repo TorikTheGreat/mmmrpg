@@ -14,7 +14,7 @@ from engine.dispatch import handle_message
 from engine.render import look_text
 from engine.store import restore, snapshot
 from helpers import enter_adventure, load_all, new_world, with_char
-from transport.base import Message
+from engine.message import Message
 
 GHOST = 200        # stealth nobody rolls against successfully
 HAWK = 200         # perception nothing slips past

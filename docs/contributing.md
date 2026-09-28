@@ -7,9 +7,13 @@ load-bearing walls.
 
 ```
 content/    TOML — campaigns, adventures, bestiary, NPCs, quests, factions
-engine/     pure-Python game engine (no radio code, no I/O beyond the seam)
-transport/  everything Meshtastic: serial radios, channels, telemetry
-scripts/    field tools: RF playtest runner, channel provisioning, calibration
+engine/     the game: pure Python, knows nothing of radios
+host/       runs the game on a radio or the simulator: session loop, channel
+            plan, live provisioning (`python -m host`, `python -m host.play`)
+transport/  a mesh: Meshtastic (serial radios, channels, telemetry) and the
+            simulator; knows nothing of the game
+ui/         terminal front-ends (Textual): GM cockpit and player client
+scripts/    field tools: RF playtests, channel provisioning, calibration
 tools/      design tools (dialogue graph renderer)
 tests/      pytest suite — fast, hardware-free
 design_docs/DESIGN.md — the single source of truth for every decision
@@ -22,10 +26,13 @@ Two boundaries carry the project (DESIGN §8):
    meaning. If a story need seems to require engine code, the right move is
    usually a new *event flag* or *option effect* — a vocabulary extension —
    not a special case. See DESIGN §16 for the full catalogue of what exists.
-2. **Engine / transport.** The engine is transport-agnostic: it consumes
-   `Message`s and emits `Reply`s. The simulator and the real radios implement
-   the same contract, which is why the whole game is testable without
-   hardware and portable to another mesh platform.
+2. **Engine / host / transport.** The engine consumes `Message`s and emits
+   `Reply`s (both defined in `engine/`); a transport turns its mesh's traffic
+   into that envelope; the host joins the two. The simulator and the real
+   radios implement the same contract, which is why the whole game is
+   testable without hardware — and portable to another mesh (MeshCore, say)
+   by writing one new transport. `tests/test_architecture.py` fails if the
+   engine imports a transport or a transport imports the game.
 
 Load-bearing rules you should not "fix" without reading DESIGN first:
 
@@ -57,9 +64,8 @@ python -m venv .venv && .venv/bin/pip install -e ".[dev]"   # radio + terminal U
 - Content validation: `tests/content_explorer.py` answers every option of
   every conversation and takes every chapter edge on copies of the world
   (it also runs inside the suite).
-- Real-radio validation: `scripts/rf_playtest.py` drives the full campaign
-  over two serial radios; `scripts/rf_party.py` plays it with the DM and
-  three scripted players, and `scripts/rf_molino.py`, `rf_tregua.py` and
+- Real-radio validation: `scripts/rf_party.py` plays the demo with the DM
+  and three scripted players over real radios, and `scripts/rf_molino.py`, `rf_tregua.py` and
   `rf_cripta.py` do the same for the demo's group content.
   `scripts/calibrate.py` measures a deployment (link quality, minimal send
   gap, concurrent-player ceiling). `scripts/setup_channels.py` provisions

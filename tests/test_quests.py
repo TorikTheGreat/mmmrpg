@@ -11,7 +11,7 @@ from engine.model import Quest, QuestObjective
 from engine.state import QuestProgress
 from engine.store import restore, snapshot
 from helpers import new_world, with_char, ask_roque_about_the_thief, pick
-from transport.base import Message
+from engine.message import Message
 
 
 def _dm(w, node, text, now=0.0):

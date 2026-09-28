@@ -15,7 +15,7 @@ import random
 
 from engine.dispatch import handle_message
 from helpers import new_world, pick, with_char
-from transport.base import Message
+from engine.message import Message
 
 CRIPTA = "cripta_del_goblin"
 

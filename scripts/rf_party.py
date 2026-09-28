@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A scripted PARTY playtest over real RF: one DM radio, three player radios.
 
-Where `rf_playtest.py` walks one player through the demo, this drives a group
+This drives a group
 through the paths the 2026-09-24 playtest reshaped, over the air:
 
   - creation for three players, `estado`, `repetir` (a whole burst resent);
@@ -44,7 +44,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from engine import interaction                                         # noqa: E402
-from engine.mesh_host import HostSession                               # noqa: E402
+from host.session import HostSession                                   # noqa: E402
 from engine.state import PendingCreation, PendingDialogue              # noqa: E402
 from transport.channels import (                                       # noqa: E402
     ADVENTURE_CHANNELS, DM_CHANNEL, SEND_GAP, WORLD_CHANNELS, allocate,

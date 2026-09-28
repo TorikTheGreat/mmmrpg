@@ -52,7 +52,7 @@ def pick(world: WorldState, node: str, prefix: str):
     whenever content adds or gates an option."""
     from engine import interaction
     from engine.dispatch import handle_message
-    from transport.base import Message
+    from engine.message import Message
     p = world.pending[node]
     step = interaction._graph_of(world, p).steps[p.step]
     n = next(k for k, i in enumerate(p.shown, 1) if step.options[i].text.startswith(prefix))
@@ -62,7 +62,7 @@ def pick(world: WorldState, node: str, prefix: str):
 def ask_roque_about_the_thief(world: WorldState, node: str = "J1"):
     """Roque's rumor mill -> the crypt hook (raises `vio_el_robo`)."""
     from engine.dispatch import handle_message
-    from transport.base import Message
+    from engine.message import Message
     handle_message(world, Message(node, "dm", None, "DM", "hablar tabernero"), 0.0)
     pick(world, node, "¿Qué se cuenta?")
     return pick(world, node, "Lo del ladrón")

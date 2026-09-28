@@ -16,6 +16,12 @@ limpieza (preserva comportamiento). Se borra al terminar el paso 2, como
 
 ## A. Decisiones de Marco
 
+**Todas decididas el 2026-09-27 (registradas en DESIGN.md §8 y en la regla
+de solvencia):** A1 paquete `host/` + prueba de frontera; A2 infraestructura en
+inglés (incluidos los flags del motor y `hitos.`), objetos generales a diseñar
+con cuidado después, reglas de la casa se quedan, bloque 3 sí; A3 retirar
+todo; A4 tú; A5 `calibrate` solo aconseja; A6 cortar en 0 + flag `debtor`.
+
 ### A1. Estructura: el motor no es independiente de la radio
 README, contributing y DESIGN dicen que el motor es independiente del
 transporte, pero `engine/` importa `transport/` en 4 módulos, y
@@ -117,6 +123,15 @@ aventura a la vez, que el diseño descarta.
     el extra `dev`.
 
 ---
+
+## Fases del paso 2
+
+- **Fase 1 (hecha, 2026-09-27):** paquete `host/` (settings, channel_plan,
+  radio, live_provisioning, session, play, `__main__`); `Message` y el
+  presupuesto de canales pasan al motor; `tests/test_architecture.py` vigila
+  las capas; retirados `transport/client.py`, el REPL de `python -m
+  transport`, `rf_playtest.py`, `poc_adventure.toml` y `sandbox.ipynb`.
+  Pendiente: `LEGACY_NAMES`, cuando las radios se reaprovisionen.
 
 ## C. Limpieza (preserva comportamiento)
 

@@ -37,11 +37,10 @@ from textual.widgets.option_list import Option                      # noqa: E402
 
 from engine import gm                                               # noqa: E402
 from engine.errors import ContentError, SaveError                   # noqa: E402
-from engine.mesh_host import (                                      # noqa: E402
-    SAVES_DIR, TELEMETRY_ON, TELEMETRY_PATH, HostSession,
-)
-from transport.telemetry import Telemetry                           # noqa: E402
 from engine.state import WorldState                                 # noqa: E402
+from host.session import HostSession                                # noqa: E402
+from host.settings import SAVES_DIR, TELEMETRY_ON, TELEMETRY_PATH   # noqa: E402
+from transport.telemetry import Telemetry                           # noqa: E402
 from transport.sim import SimTransport, parse_line                  # noqa: E402
 
 POLL = 1.0
@@ -287,7 +286,7 @@ def main(argv: list[str] | None = None) -> int:
                                        save_path=SAVES_DIR / "cabina_sim.json")
         else:
             # Field sessions are data: the cockpit must record telemetry
-            # exactly like `python -m engine.mesh_host` does.
+            # exactly like `python -m host` does.
             telemetry = Telemetry(TELEMETRY_PATH) if TELEMETRY_ON else None
             session = HostSession.boot(campaign_path, port=target, telemetry=telemetry)
             if telemetry:

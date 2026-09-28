@@ -8,7 +8,7 @@ These are regression tests for the content: they walk the paths a party walks.
 
 from engine.dispatch import handle_message
 from helpers import new_world, pick, with_char
-from transport.base import Message
+from engine.message import Message
 
 MOLINO = "el_molino_quemado"
 

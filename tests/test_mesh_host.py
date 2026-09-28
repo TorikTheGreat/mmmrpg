@@ -6,7 +6,7 @@ message's replies dropped every reply aimed at a room that no longer had a slot
 vanished the instant the adventure ended and freed its slots.
 """
 
-from engine.mesh_host import transition_aware_send
+from host.session import transition_aware_send
 from engine.reply import Reply
 
 
@@ -105,7 +105,7 @@ def test_starting_an_adventure_delivers_both_sides_of_the_move():
 # --- channel labels & blocklist config (host-side helpers) --------------
 
 def test_refresh_labels_maps_rooms_to_provisioned_slot_names():
-    from engine.mesh_host import channel_map, refresh_labels
+    from host.channel_plan import channel_map, refresh_labels
     from helpers import enter_adventure, new_world, with_char
 
     w = new_world()
@@ -123,7 +123,7 @@ def test_refresh_labels_maps_rooms_to_provisioned_slot_names():
 def test_refresh_labels_recycled_slot_keeps_the_neutral_name():
     """A later chapter's room rides a recycled slot; its radio-side name is the
     adventure's frequency, which never lies about which room it carries."""
-    from engine.mesh_host import refresh_labels
+    from host.channel_plan import refresh_labels
     from helpers import enter_adventure, new_world, with_char
 
     w = new_world()
@@ -134,7 +134,7 @@ def test_refresh_labels_recycled_slot_keeps_the_neutral_name():
 
 
 def test_load_blocklist_reads_missing_and_bad_files_safely(tmp_path):
-    from engine.mesh_host import load_blocklist
+    from host.session import load_blocklist
 
     path = tmp_path / "blocklist.json"
     assert load_blocklist(path, set()) == set()             # no file: nobody blocked

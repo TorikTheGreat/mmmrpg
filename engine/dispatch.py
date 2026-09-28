@@ -18,12 +18,11 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import replace
 
-from transport.base import Message
-
 from . import (abandon, combat, commands, creation, interaction, items, names, quests, raids, render,
                secret_channels, stealth, story)
 from . import vocab_es as vocab
 from .commands import Command
+from .message import Message
 from .reply import Reply
 from .state import Character, PendingCreation, WorldState
 

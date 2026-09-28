@@ -9,7 +9,7 @@ import json
 from engine.dispatch import handle_message
 from engine.store import restore, snapshot
 from helpers import new_world, with_char
-from transport.base import Message
+from engine.message import Message
 
 
 def _dm(w, node, text, now=0.0):
@@ -148,7 +148,7 @@ def test_restore_refuses_an_undeclared_founded_settlement():
 # --- the DM radio's side (pure planning; serial writing is transport) ----
 
 def test_the_host_plans_the_settlement_slot():
-    from engine.mesh_host import channel_map, settlement_channel_plan
+    from host.channel_plan import channel_map, settlement_channel_plan
     from transport.channels import SETTLEMENT_SLOTS
 
     w = _militia_town()
@@ -235,7 +235,7 @@ def test_delivery_and_radio_agree_on_the_channel_name():
     """What the key DM tells the player to type must be EXACTLY what the DM
     radio is provisioned with — Meshtastic matches by hash(name, psk), so a
     mismatch is an unhearable channel (round-2 review regression)."""
-    from engine.mesh_host import settlement_channel_plan
+    from host.channel_plan import settlement_channel_plan
 
     w = _militia_town()
     replies = _found_el_faro(w)

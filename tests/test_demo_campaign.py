@@ -15,7 +15,7 @@ from engine.dispatch import handle_message
 from engine.render import look_text
 from engine.store import restore, snapshot
 from helpers import new_world, with_char
-from transport.base import Message
+from engine.message import Message
 
 
 def _dm(w, node, text, now=0.0):

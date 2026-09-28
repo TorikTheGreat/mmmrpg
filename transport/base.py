@@ -1,30 +1,17 @@
-"""Transport contract: the message envelope and the abstract interface.
+"""Transport contract: what a radio (or the simulator) must offer the game.
 
-This is where the logic/transport boundary is drawn. The engine only knows
-this; nothing about Meshtastic leaks upward.
+A transport turns its mesh's traffic into the engine's `Message` envelope
+(engine/message.py — the one engine module transports import) and carries
+out sends. Nothing about Meshtastic leaks upward: porting the game to another
+mesh means writing another subclass of `Transport`.
 """
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
-from dataclasses import dataclass
 
-
-@dataclass
-class Message:
-    """A message, incoming or outgoing.
-
-    - `kind == "channel"`: broadcast on a channel. `channel` is the location
-      (in this design a location *is* a channel). `to` is None.
-    - `kind == "dm"`: reliable direct message. `to` is the destination node;
-      `channel` is None.
-    """
-    sender: str                 # origin node id
-    kind: str                   # "channel" | "dm"
-    channel: str | None         # location/channel id when kind == "channel"
-    to: str | None              # destination node when kind == "dm"
-    text: str
+from engine.message import Message
 
 
 class Transport(ABC):

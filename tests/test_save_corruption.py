@@ -14,7 +14,7 @@ from engine.dispatch import handle_message
 from engine.errors import SaveError
 from engine.store import restore, snapshot
 from helpers import enter_adventure, load_all, new_world, with_char
-from transport.base import Message
+from engine.message import Message
 
 
 @pytest.fixture(scope="module")

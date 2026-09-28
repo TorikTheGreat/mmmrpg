@@ -1,13 +1,12 @@
-"""Simulated transport + REPL — the engine's test bench.
+"""The simulated transport: the whole game without a radio.
 
-`SimTransport` implements the contract in memory: outgoing messages pile up
-in `outbox`, incoming ones are injected and drained with `receive()`. No game
-logic yet; it exists to watch the routing (who, which channel / by DM).
+`SimTransport` implements the transport contract in memory: outgoing messages
+pile up in `outbox`, incoming ones are injected and drained with `receive()`.
+It is the test suite's radio, and the one behind every `--sim` front-end.
 
-The REPL lets you "speak" as different nodes:
+`parse_line` reads the typed-line syntax the terminal front-ends share:
 
     J1 plaza hola a todos       -> J1 broadcasts on channel `plaza`
-    J2 plaza yo voy al dungeon   -> J2 broadcasts on `plaza`
     J1 dm quiero crear personaje -> J1 sends a DM to the engine
     !say plaza the goblin roars  -> the engine (DM) broadcasts on `plaza`
     !dm J1 you have 15 gold      -> the engine sends a DM to J1
@@ -19,9 +18,11 @@ from __future__ import annotations
 from collections import deque
 from collections.abc import Iterator
 
-from .base import Message, Transport
+from engine.message import Message
 
-DM_TARGET = "dm"  # reserved second token in the REPL meaning "send to the engine"
+from .base import Transport
+
+DM_TARGET = "dm"  # reserved second token of a typed line: "send to the engine"
 
 
 class SimTransport(Transport):
@@ -113,48 +114,3 @@ def format_incoming(m: Message) -> str:
 
 def format_outgoing(m: Message) -> str:
     return _render(m, "→", m.to)
-
-
-# --- REPL --------------------------------------------------------------
-
-_BANNER = (
-    "MMMRPG — simulated transport (no game logic)\n"
-    "  <node> <channel> <text>   broadcast on a channel   (e.g. J1 plaza hola)\n"
-    "  <node> dm <text>          DM to the engine         (e.g. J1 dm crear)\n"
-    "  !say <channel> <text>     the engine broadcasts\n"
-    "  !dm <node> <text>         the engine sends a DM\n"
-    "  !help  !quit\n"
-)
-
-
-def run_repl(transport: SimTransport | None = None) -> None:
-    """Read lines from stdin, route each through a SimTransport, and print
-    how it was routed. See the module docstring for the input syntax."""
-    t = transport or SimTransport()
-    print(_BANNER)
-    while True:
-        try:
-            line = input("› ")
-        except EOFError:
-            print()
-            break
-        res = parse_line(line, dm_node=t.dm_node)
-        tag = res[0]
-        if tag == "noop":
-            continue
-        if tag == "quit":
-            break
-        if tag == "help":
-            print(_BANNER)
-        elif tag == "error":
-            print(f"  ⚠ {res[1]}")
-        elif tag == "player":
-            t.inject(res[1])
-            for got in t.receive():
-                print(format_incoming(got))
-        elif tag == "say":
-            t.broadcast(res[1], res[2])
-            print(format_outgoing(t.outbox[-1]))
-        elif tag == "dm":
-            t.send_dm(res[1], res[2])
-            print(format_outgoing(t.outbox[-1]))

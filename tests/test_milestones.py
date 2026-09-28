@@ -12,7 +12,7 @@ category (Marco's framing: thresholds are stages, not rankings).
 from engine.dispatch import handle_message
 from engine.loader import content_warnings, load_content
 from helpers import CAMPAIGN, enter_adventure, new_world, with_char
-from transport.base import Message
+from engine.message import Message
 
 
 # --- the counting verb --------------------------------------------------

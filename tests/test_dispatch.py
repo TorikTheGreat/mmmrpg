@@ -1,7 +1,7 @@
 from engine.dispatch import handle_message
 from engine.state import new_character
 from helpers import enter_adventure, new_world, with_char
-from transport.base import Message
+from engine.message import Message
 
 
 def _world_with_char(node="J1", location="plaza"):

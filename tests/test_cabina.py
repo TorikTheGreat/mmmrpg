@@ -7,8 +7,8 @@ pin is that the app boots, pumps the simulated session, and shows the world.
 
 import asyncio
 
-from engine.mesh_host import HostSession
-from transport.base import Message
+from host.session import HostSession
+from engine.message import Message
 from transport.sim import SimTransport
 from ui.cabina import Cabina, estado_lines
 

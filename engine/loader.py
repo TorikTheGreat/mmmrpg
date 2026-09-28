@@ -14,7 +14,6 @@ from collections.abc import Callable
 from dataclasses import dataclass, fields, is_dataclass
 from pathlib import Path
 
-from transport.channels import ADVENTURE_CHANNELS
 from .errors import ContentError
 from .delivery import HEADER_RESERVE, PACKET_BUDGET
 from . import vocab_es as vocab
@@ -23,11 +22,11 @@ from .quests import completion_text
 from .render import item_refs
 from .state import roll_effect
 from .model import (
-    EQUIPMENT_SLOTS, STATS, Adventure, Campaign, Chapter, CharacterStart, Edge, Encounter, Faction,
-    FactionStance, Interaction, InteractionOption, InteractionStep, Location, Monster,
-    RaidRule, StanceRule,
-    Npc, NpcPlacement, Origin, Quest, QuestObjective, Raid, RaidStance, SecretChannel,
-    Settlement, Shop, ShopItem, World,
+    ADVENTURE_FREQUENCIES, EQUIPMENT_SLOTS, STATS, Adventure, Campaign, Chapter,
+    CharacterStart, Edge, Encounter, Faction, FactionStance, Interaction, InteractionOption,
+    InteractionStep, Location, Monster, Npc, NpcPlacement, Origin, Quest, QuestObjective,
+    Raid, RaidRule, RaidStance, SecretChannel, Settlement, Shop, ShopItem, StanceRule,
+    World,
 )
 
 # Meshtastic caps a channel name at 11 usable bytes; a longer name would be
@@ -670,9 +669,9 @@ def load_adventure(path, bestiary: dict[str, Monster] | None = None) -> Adventur
     channels = _str_list(ad, "channels", actx)
     key_phrase = str(ad.get("key_phrase", ""))
     if channels:
-        if len(channels) != len(ADVENTURE_CHANNELS):
+        if len(channels) != ADVENTURE_FREQUENCIES:
             raise ContentError(f"{actx}: `channels` names {len(channels)} frequencies; "
-                               f"it must name exactly {len(ADVENTURE_CHANNELS)}")
+                               f"it must name exactly {ADVENTURE_FREQUENCIES}")
         if len(set(channels)) != len(channels):
             raise ContentError(f"{actx}: `channels` repeats a name")
         for name in channels:
@@ -747,13 +746,13 @@ def _validate_adventure(a: Adventure, ctx: str, bestiary: dict[str, Monster]) ->
                     f"{ctx} [chapters.{cid}]: places npc '{p.npc}' in '{p.location}', "
                     f"which is not active in this chapter")
 
-        if len(ch.locations) > len(ADVENTURE_CHANNELS):
+        if len(ch.locations) > ADVENTURE_FREQUENCIES:
             # One frequency per room, and the radios carry exactly this many
             # adventure slots: a third room would be announced on a
             # frequency no one has (`<base>3`).
             raise ContentError(
                 f"{ctx} [chapters.{cid}]: {len(ch.locations)} rooms, but an adventure "
-                f"has only {len(ADVENTURE_CHANNELS)} radio frequencies per chapter")
+                f"has only {ADVENTURE_FREQUENCIES} radio frequencies per chapter")
         if not ch.terminal and not ch.locations:
             raise ContentError(
                 f"{ctx} [chapters.{cid}]: a non-terminal chapter needs at least one room "
@@ -828,7 +827,7 @@ def validate_content(campaign: Campaign, adventures: dict[str, Adventure],
     taken = {loc: "world room" for loc in campaign.world.locations}
     taken.update({st: "settlement" for st in campaign.settlements})
     taken.update({sc.name: "secret channel" for sc in campaign.secret_channels.values()})
-    for i in range(len(ADVENTURE_CHANNELS)):
+    for i in range(ADVENTURE_FREQUENCIES):
         freq = campaign.frequency(i)
         if freq in taken:
             raise ContentError(
