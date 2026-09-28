@@ -44,8 +44,8 @@ def use(world: WorldState, node: str, char: Character, query: str,
     if char.hp >= char.max_hp:
         return [Reply("dm", node, vocab.USE_ALREADY_FULL.format(item=name))]
 
-    fight = world.combats.get(char.location)
-    in_fight = fight is not None and node in fight.order
+    fight = combat.fight_of(world, node, char)
+    in_fight = fight is not None
     if in_fight and fight.order[fight.current] != node:
         return [Reply("dm", node, vocab.NOT_YOUR_TURN)]
 
@@ -79,8 +79,8 @@ def equip(world: WorldState, node: str, char: Character, query: str,
     if char.equipped.get(item.slot) == item_id:
         return [Reply("dm", node, vocab.EQUIP_ALREADY.format(item=name))]
 
-    fight = world.combats.get(char.location)
-    in_fight = fight is not None and node in fight.order
+    fight = combat.fight_of(world, node, char)
+    in_fight = fight is not None
     if in_fight and fight.order[fight.current] != node:
         return [Reply("dm", node, vocab.NOT_YOUR_TURN)]
 

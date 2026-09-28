@@ -5,7 +5,7 @@ transitions. After a command changes the state, each running adventure checks
 its current chapter's edges; the first edge whose conditions all hold fires,
 moving that adventure (and only its members) to the next chapter.
 
-Edge conditions are deliberately minimal — the engine understands two:
+Edge conditions are deliberately minimal — two verbs, and their negation:
 
     flag.<name>     that flag is raised on this adventure's instance
     world.<name>    that flag is raised on the persistent world
@@ -25,8 +25,7 @@ becomes part of the overarching, emergent story (and what quests/NPCs read).
 
 from __future__ import annotations
 
-from . import render
-from . import vocab
+from . import conditions, render, vocab
 from .model import Edge
 from .reply import Reply
 from .state import AdventureInstance, WorldState, monsters_for_chapter
@@ -67,21 +66,21 @@ def _raise_event_flags(world: WorldState, inst: AdventureInstance) -> None:
 
 
 def _edge_ready(world: WorldState, inst: AdventureInstance, edge: Edge) -> bool:
-    return all(_condition_met(world, inst, c) for c in edge.conditions)
+    return all(_edge_condition_met(world, inst, c) for c in edge.conditions)
 
 
-def _condition_met(world: WorldState, inst: AdventureInstance, cond: str) -> bool:
+def _edge_condition_met(world: WorldState, inst: AdventureInstance, cond: str) -> bool:
     """Edge conditions: `flag.*` reads THIS instance (not a character — a story
     transition is about the adventure, not any one member); `world.*` reads the
-    shared world, same as everywhere else."""
-    verb, _, arg = cond.partition(".")
-    if verb == "not":
-        return not _condition_met(world, inst, arg)
+    shared world, same as everywhere else. Any other verb is false here."""
+    negated, verb, arg = conditions.split(cond)
     if verb == "flag":
-        return arg in inst.flags
-    if verb == "world":
-        return arg in world.flags
-    return False
+        holds = arg in inst.flags
+    elif verb == "world":
+        holds = arg in world.flags
+    else:
+        holds = False
+    return holds != negated
 
 
 def _enter_chapter(world: WorldState, inst: AdventureInstance, target: str) -> list[Reply]:

@@ -11,7 +11,7 @@ import pytest
 
 import host.live_provisioning as host
 from engine import settlements
-from host.live_provisioning import provision_live_channels
+from host.live_provisioning import ProvisionState, provision_live_channels
 from engine.state import QuestProgress
 from helpers import new_world, with_char
 from engine.message import Message
@@ -42,14 +42,12 @@ def founded():
 
 def _fake(monkeypatch, *, writes=True, reopen=True, raises=False):
     calls = {"provision": [], "open": 0}
-    import transport.provision as prov
-
     def provision(port, plan, ours, **kw):
         calls["provision"].append((plan, ours, kw))
         if raises:
             raise OSError("serial gone")
         return writes
-    monkeypatch.setattr(prov, "provision", provision)
+    monkeypatch.setattr(host, "provision", provision)
     fresh = _Radio()
 
     def open_radio(port, world, telemetry=None, **kw):
@@ -63,7 +61,7 @@ def test_nothing_to_write_touches_nothing(monkeypatch):
     w = new_world()
     calls, _ = _fake(monkeypatch)
     radio = _Radio()
-    assert provision_live_channels(w, radio, "/dev/x", {}) is radio
+    assert provision_live_channels(w, radio, "/dev/x", ProvisionState()) is radio
     assert calls["provision"] == [] and not radio.closed
 
 
@@ -71,13 +69,13 @@ def test_a_founding_is_written_and_the_inbox_survives(monkeypatch, founded):
     calls, fresh = _fake(monkeypatch)
     radio = _Radio()
     radio.inject(Message("J2", "dm", None, "DM", "estado"))
-    done = {}
+    done = ProvisionState()
     out = provision_live_channels(founded, radio, "/dev/x", done)
     assert out is fresh and radio.closed
     (plan, ours, kw), = calls["provision"]
     assert [(slot, name) for slot, name, _ in plan] == [(SETTLEMENT_SLOTS[0], "el_faro")]
-    assert "el_faro" in ours and kw["attempts"] == host.SETTLEMENT_ATTEMPTS
-    assert done["el_faro"] == founded.secrets["el_faro"].psk
+    assert "el_faro" in ours and kw["attempts"] == host.LIVE_PROVISION_ATTEMPTS
+    assert done.settlement_keys["el_faro"] == founded.secrets["el_faro"].psk
     assert [m.text for m in fresh.receive()] == ["estado"]
     # ...and once written, nothing more to do.
     assert provision_live_channels(founded, fresh, "/dev/x", done) is fresh
@@ -87,11 +85,11 @@ def test_a_founding_is_written_and_the_inbox_survives(monkeypatch, founded):
 @pytest.mark.parametrize("writes, raises", [(False, False), (True, True)])
 def test_a_failed_write_backs_off(monkeypatch, founded, writes, raises):
     calls, fresh = _fake(monkeypatch, writes=writes, raises=raises)
-    done = {}
+    done = ProvisionState()
     out = provision_live_channels(founded, _Radio(), "/dev/x", done)
     assert out is fresh                                # the radio is reopened anyway
-    assert "el_faro" not in done
-    assert done["__failures__"] == 1 and done["__next_try__"] > 0
+    assert "el_faro" not in done.settlement_keys
+    assert done.backoff.failures == 1 and done.backoff.next_try > 0
     provision_live_channels(founded, out, "/dev/x", done)
     assert len(calls["provision"]) == 1                # not before the backoff expires
 
@@ -100,7 +98,7 @@ def test_a_radio_that_does_not_come_back_goes_to_reconnection(monkeypatch, found
     _fake(monkeypatch, reopen=False)
     radio = _Radio()
     radio.inject(Message("J2", "dm", None, "DM", "estado"))
-    out = provision_live_channels(founded, radio, "/dev/x", {})
+    out = provision_live_channels(founded, radio, "/dev/x", ProvisionState())
     assert out is radio and radio.lost                 # the host's reconnect takes over
     assert [m.text for m in radio.receive()] == ["estado"]
 
@@ -114,7 +112,7 @@ def test_an_adventure_with_its_own_frequencies_retunes_the_dm_radio(monkeypatch)
     adventure = w.adventures["cripta_del_goblin"]
     adventure.channels, adventure.key_phrase = ["eco7", "bunker"], "radioMuerta"
     calls, fresh = _fake(monkeypatch)
-    done = {}
+    done = ProvisionState()
     assert provision_live_channels(w, _Radio(), "/dev/x", done) is not None
     assert calls["provision"] == []                  # generic, as setup_channels left it
     enter_adventure(w, "J1")
@@ -136,5 +134,5 @@ def test_a_generic_adventure_needs_no_retuning(monkeypatch):
     with_char(w, "J1", location="plaza")
     enter_adventure(w, "J1")
     calls, _ = _fake(monkeypatch)
-    provision_live_channels(w, _Radio(), "/dev/x", {})
+    provision_live_channels(w, _Radio(), "/dev/x", ProvisionState())
     assert calls["provision"] == []

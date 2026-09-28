@@ -345,11 +345,8 @@ def test_the_chapter_change_is_announced_with_where_to_play():
 
 
 def test_the_radio_plan_names_frequencies_not_rooms():
-    import sys
-    from pathlib import Path
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from scripts.setup_channels import planned_channels
-    names = [name for _, name, _ in planned_channels()]
+    from host.channel_plan import player_layout
+    names = [name for _, name, _ in player_layout(load_content(CAMPAIGN).campaign)]
     assert names == ["plaza", "tienda", "taberna", "aventura1", "aventura2"]
 
 
@@ -404,19 +401,13 @@ def test_own_frequencies_cannot_clash_with_other_radio_names():
         validate_content(campaign, adventures, npcs, quests=quests, factions=factions)
 
 
-def test_the_radio_plan_takes_an_adventures_own_frequencies(monkeypatch):
-    import sys
-    from pathlib import Path
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    import scripts.setup_channels as setup
-    real = setup.load_adventures
-    def with_own(*a, **k):
-        adventures = real(*a, **k)
-        adventures["la_bodega_del_cuervo"].channels = ["eco7", "bunker"]
-        adventures["la_bodega_del_cuervo"].key_phrase = "radioMuerta"
-        return adventures
-    monkeypatch.setattr(setup, "load_adventures", with_own)
-    plan = setup.planned_channels("la_bodega_del_cuervo")
+def test_the_radio_plan_takes_an_adventures_own_frequencies():
+    from host.channel_plan import player_layout
+    c = load_content(CAMPAIGN)
+    adventure = c.adventures["la_bodega_del_cuervo"]
+    adventure.channels = ["eco7", "bunker"]
+    adventure.key_phrase = "radioMuerta"
+    plan = player_layout(c.campaign, adventure)
     assert [n for _, n, _ in plan][-2:] == ["eco7", "bunker"]
     assert plan[-1][2] != plan[0][2]                        # its own key
 

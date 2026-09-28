@@ -366,5 +366,5 @@ def test_the_completion_warning_measures_the_real_message():
         return [x for x in w if "completion message" in x]
     assert warned() == []
     quest = c.quests["el_hierro_de_borin"]
-    quest.complete_give_items = ["espada_corta"] * 12      # no effects, many items
+    quest.complete.give_items = ["espada_corta"] * 12      # no effects, many items
     assert warned()

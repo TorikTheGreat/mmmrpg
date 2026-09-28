@@ -84,6 +84,13 @@ def player_attack(world: WorldState, node: str, char: Character, cmd, now: float
     return replies
 
 
+def fight_of(world: WorldState, node: str, char: Character) -> CombatState | None:
+    """The fight this character is IN (in its turn order, in its room), or
+    None — being in a fighting room while hidden is not being in the fight."""
+    fight = world.combats.get(char.location)
+    return fight if fight is not None and node in fight.order else None
+
+
 def join_if_fighting(world: WorldState, node: str, char: Character) -> list[Reply]:
     """A character who walks into a room where a fight is under way joins it.
 

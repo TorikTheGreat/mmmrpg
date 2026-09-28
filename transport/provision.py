@@ -1,5 +1,6 @@
-"""Writing channel slots on a radio — shared by the provisioning script and
-the DM host's runtime settlement provisioning.
+"""Writing a radio's configuration over serial: its channel slots, and its
+air settings (region, preset, frequency slot, power — see radio_config).
+Shared by the provisioning script and the DM host's live provisioning.
 
 Writing channel settings over serial is flaky (the node may reboot slots,
 acks lag), so the contract is write -> verify -> retry, trusting only what a
@@ -16,14 +17,41 @@ from __future__ import annotations
 
 import time
 
+from meshtastic.protobuf import channel_pb2
 from meshtastic.serial_interface import SerialInterface
 
 from .channels import PRIMARY_CHANNEL
+from .radio_config import apply_lora, lora_differences
 
-SECONDARY = 2                    # meshtastic Channel.Role.SECONDARY
+SECONDARY = channel_pb2.Channel.Role.SECONDARY
 
 Plan = list[tuple[int, str, bytes]]      # (slot, channel name, raw PSK)
 REBOOT_WAIT = 15                         # s for a rebooting ESP32 radio to re-enumerate
+
+
+def retry_through_reboot(action, *, attempts: int, label: str, log=print,
+                         wait: float = REBOOT_WAIT, wait_on_miss: bool = True):
+    """Call `action(attempt)` until it returns something truthy; that value,
+    or None once `attempts` run out.
+
+    ESP32 boards (T-Deck, T-Beam, Heltec) may REBOOT on a config write: the
+    USB port vanishes mid-session and the reconnect times out. That is not a
+    failure of the job — so an exception is logged, the radio is given
+    `wait` seconds to come back, and the (idempotent) action runs again. A
+    plain miss (falsy result) waits too, unless `wait_on_miss` is False
+    (nothing was written that could have rebooted it)."""
+    for attempt in range(1, attempts + 1):
+        dropped = False
+        try:
+            result = action(attempt)
+        except Exception as e:                  # noqa: BLE001 — a rebooting radio throws
+            log(f"{label} attempt {attempt}: radio dropped ({type(e).__name__})")
+            result, dropped = None, True
+        if result:
+            return result
+        if attempt < attempts and (dropped or wait_on_miss):   # no wait after the last
+            time.sleep(wait)
+    return None
 
 
 def provision(port: str, plan: Plan, ours: set[str], log=print,
@@ -34,24 +62,16 @@ def provision(port: str, plan: Plan, ours: set[str], log=print,
     are allowed to overwrite — anything else in a wanted slot aborts that slot
     loudly instead of destroying a stranger's channel."""
     wanted = {name for _, name, _ in plan}
-    for attempt in range(1, attempts + 1):
-        try:
-            _write_missing(port, plan, ours, log)
-            present = verify(port, plan)
-        except Exception as e:
-            # ESP32 boards (T-Deck, T-Beam, Heltec) may REBOOT on a channel
-            # write: the USB port vanishes mid-session and the reconnect
-            # times out. That is not a failure of the plan — wait for the
-            # radio to come back and let the idempotent loop finish the job.
-            log(f"provision attempt {attempt}: radio dropped ({type(e).__name__})")
-            if attempt < attempts:                     # no wait after the last
-                time.sleep(REBOOT_WAIT)
-            continue
-        if wanted <= present:
-            return True
-        log(f"provision attempt {attempt}: still missing/wrong "
-            f"{sorted(wanted - present)} — retrying")
-    return False
+
+    def attempt(n: int) -> bool:
+        _write_missing(port, plan, ours, log)
+        missing = wanted - verify(port, plan)
+        if missing:
+            log(f"provision attempt {n}: still missing/wrong {sorted(missing)} — retrying")
+        return not missing
+
+    return bool(retry_through_reboot(attempt, attempts=attempts, label="provision", log=log,
+                                     wait_on_miss=False))
 
 
 def verify(port: str, plan: Plan) -> set[str]:
@@ -117,22 +137,16 @@ def tune(port: str, cfg, log=print, attempts: int = 4) -> bool:
     True once a fresh connection reads them back right.
 
     A LoRa write reboots the radio, so each pass opens its own connection,
-    and a dropped link is waited out like in `provision`."""
-    from .radio_config import apply_lora, lora_differences
-
-    for attempt in range(1, attempts + 1):
+    and waits for it to come back before checking again."""
+    def attempt(n: int) -> bool:
+        iface = SerialInterface(devPath=port)
         try:
-            iface = SerialInterface(devPath=port)
-            try:
-                if not lora_differences(iface.localNode.localConfig.lora, cfg):
-                    return True
-                changes = apply_lora(iface.localNode, cfg)
-                for name, (old, new) in changes.items():
-                    log(f"  lora.{name}: {old} -> {new}")
-            finally:
-                iface.close()
-        except Exception as e:
-            log(f"tune attempt {attempt}: radio dropped ({type(e).__name__})")
-        if attempt < attempts:
-            time.sleep(REBOOT_WAIT)          # the write reboots it: let it come back
-    return False
+            if not lora_differences(iface.localNode.localConfig.lora, cfg):
+                return True
+            for name, (old, new) in apply_lora(iface.localNode, cfg).items():
+                log(f"  lora.{name}: {old} -> {new}")
+            return False                        # written: verify after the reboot
+        finally:
+            iface.close()
+
+    return bool(retry_through_reboot(attempt, attempts=attempts, label="tune", log=log))

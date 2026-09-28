@@ -15,7 +15,7 @@ import re
 import secrets as _secrets
 from dataclasses import dataclass, field
 
-from . import reserved_flags
+from . import conditions, reserved_flags
 from .model import (
     STATS, Adventure, Campaign, Chapter, CharacterStart, Faction, Location, Monster,
     Npc, NpcPlacement, Origin, Quest, Settlement,
@@ -493,16 +493,16 @@ class WorldState:
         braided-progression design: content declares milestones freely, and
         the world reacts to accumulated WEIGHT per category, so thresholds
         tier content by stage: 3 reads "novice", 20 reads "veteran"). An
-        unknown verb is false, so content may carry aspirational conditions
-        (`settlement.*` before settlements exist) that simply never fire.
+        unknown verb is false (engine/conditions.py holds the grammar).
 
         `not.<condition>` negates any of them (`not.flag.acepte_el_encargo`):
         the playtest needed "offer the job only to who hasn't taken it" and
         "play the main adventure once". Note the asymmetry: an unknown verb is
         false, so `not.<unknown>` is TRUE — the loader warns on both."""
-        verb, _, arg = cond.partition(".")
-        if verb == "not":
-            return not self.condition_met(char, arg)
+        negated, verb, arg = conditions.split(cond)
+        return self._verb_holds(char, verb, arg) != negated
+
+    def _verb_holds(self, char: Character | None, verb: str, arg: str) -> bool:
         if verb == "world":
             return arg in self.flags
         if char is None:
@@ -515,20 +515,18 @@ class WorldState:
             progress = char.quests.get(arg)
             return progress is not None and progress.done
         if verb == "faction":
-            # `faction.none` reads "belongs to no faction" — the DSL has no
-            # negation, and recruitment options need a way to show themselves
-            # only to the unaffiliated.
-            return char.faction == ("" if arg == "none" else arg)
+            # `faction.none` reads "belongs to no faction": recruitment
+            # options show themselves only to the unaffiliated.
+            return char.faction == ("" if arg == conditions.NO_FACTION else arg)
         if verb == "settlement":
             return arg in self.founded
         if verb == reserved_flags.MILESTONES:
-            category, _, count = arg.rpartition(".")
-            if not category or not count.isdecimal():
-                # isdecimal, not isdigit: '²'.isdigit() is True but int('²')
-                # raises — a pasted superscript must read false, not crash.
+            threshold = conditions.milestone_threshold(arg)
+            if threshold is None:
                 return False               # malformed reads as unknown: false
+            category, count = threshold
             prefix = f"{reserved_flags.MILESTONE}{category}."
-            return sum(1 for f in char.flags if f.startswith(prefix)) >= int(count)
+            return sum(1 for f in char.flags if f.startswith(prefix)) >= count
         return False
 
     def may_enter(self, node: str, adventure_id: str) -> bool:

@@ -24,8 +24,8 @@ def test_dialogue_graph_renders_an_npc():
 def test_dialogue_graph_renders_everything_in_a_content_dir():
     out = _run("content")
     assert out.returncode == 0, out.stderr
-    # every interaction kind appears: NPCs, origins, prologues
-    for header in ("NPC — ", "Origen — ", "Prólogo — "):
+    # every interaction kind appears: NPCs, origins, prologues, creature parleys
+    for header in ("NPC — ", "Origen — ", "Prólogo — ", "Parlamento — "):
         assert header in out.stdout
 
 

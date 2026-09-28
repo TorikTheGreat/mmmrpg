@@ -230,3 +230,13 @@ def test_every_front_end_gets_the_same_startup_warnings(tmp_path):
     warnings = s.startup_warnings()
     assert "dropped a stale conversation" in warnings
     assert warnings[:len(s.content.warnings())] == s.content.warnings()
+
+
+def test_a_backoff_doubles_up_to_its_cap_and_resets():
+    from host.radio import Backoff
+    b = Backoff(first=5, cap=12)
+    assert b.ready(0)
+    assert [b.failed(0), b.failed(0), b.failed(0)] == [5, 10, 12]
+    assert not b.ready(11) and b.ready(12)
+    b.reset()
+    assert b.ready(0) and b.failed(0) == 5

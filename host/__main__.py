@@ -15,6 +15,7 @@ from transport.telemetry import Telemetry
 from .session import HostSession
 from .settings import DEBUG, POLL_SECONDS, TELEMETRY_ON, TELEMETRY_PATH
 
+
 def main(argv: list[str] | None = None) -> int:
     """Run the DM node. The boot sequence is ordered on purpose: load and
     validate content, restore (or start) the world, read the blocklist

@@ -42,14 +42,14 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from engine.errors import ContentError                                    # noqa: E402
-from engine.loader import load_adventures, load_bestiary, load_campaign    # noqa: E402
-from transport.provision import provision, tune                           # noqa: E402
+from engine.loader import Content, load_content                          # noqa: E402
+from engine.model import ADVENTURE_FREQUENCIES                           # noqa: E402
+from host.channel_plan import player_layout                              # noqa: E402
+from transport.channels import readable_psk                              # noqa: E402
+from transport.provision import provision, tune                          # noqa: E402
 from transport.radio_config import join_url, load_radio_config           # noqa: E402
-from transport.channels import (                                          # noqa: E402
-    ADVENTURE_CHANNELS, WORLD_CHANNELS, allocate, readable_psk, warn_unallocated,
-)
 
-CONTENT = ROOT / "content"
+CAMPAIGN = ROOT / "content" / "campaign.toml"
 SECONDARY = channel_pb2.Channel.Role.SECONDARY
 
 
@@ -60,58 +60,42 @@ SECONDARY = channel_pb2.Channel.Role.SECONDARY
 LEGACY_NAMES = {"test_comms", "mmm-a", "mmm-b", "mmm-c", "mmm-d"}
 
 
-def our_room_names() -> set[str]:
+def our_room_names(content: Content) -> set[str]:
     """Every channel name this project could legitimately have put in a slot.
 
-    Slots 4-5 held per-adventure names before (room names, then `cuervo1`-style
-    frequencies), so those are ours to overwrite — only a name we do not
-    recognise at all is someone else's channel worth refusing.
+    The adventure slots held per-adventure names before (room names, then
+    `cuervo1`-style frequencies), so those are ours to overwrite — only a
+    name we do not recognise at all is someone else's channel worth refusing.
     """
-    campaign = load_campaign(CONTENT / "campaign.toml")
-    names = set(campaign.world.locations) | set(LEGACY_NAMES)
-    names |= {campaign.frequency(i) for i in range(len(ADVENTURE_CHANNELS))}
-    bestiary = load_bestiary(CONTENT / "bestiary")
-    for adventure in load_adventures(CONTENT / "adventures", bestiary).values():
+    campaign = content.campaign
+    names = {name for _, name, _ in player_layout(campaign)} | set(LEGACY_NAMES)
+    for adventure in content.adventures.values():
         names |= set(adventure.channels)
         names |= set(adventure.locations)     # the pre-2026-09 room-named slots
         stem = adventure.id.rsplit("_", 1)[-1][:10]
-        names |= {f"{stem}{i + 1}" for i in range(len(ADVENTURE_CHANNELS))}  # cuervo1…
+        names |= {f"{stem}{i + 1}" for i in range(ADVENTURE_FREQUENCIES)}  # cuervo1…
     return names
 
 
-def planned_channels(adventure_id: str | None = None) -> list[tuple[int, str, bytes]]:
-    """The (slot, name, psk) the radio should hold, straight from the content."""
-    campaign = load_campaign(CONTENT / "campaign.toml")
-    world_key = base64.b64decode(readable_psk(campaign.key_phrase))
-    warn_unallocated("the world", campaign.world.locations, WORLD_CHANNELS)
-    plan = [(slot, room, world_key)
-            for room, slot in allocate(campaign.world.locations, WORLD_CHANNELS).items()]
-
-    # Neutral frequencies, never room or adventure names: the slots are
-    # recycled per chapter and per adventure, and a named channel would lie.
+def planned_channels(content: Content, adventure_id: str | None = None
+                     ) -> list[tuple[int, str, bytes]]:
+    """The (slot, name, key) the radio should hold (host.channel_plan's
+    `player_layout`), for the generic frequencies or an adventure's own."""
     adventure = None
     if adventure_id:
-        bestiary = load_bestiary(CONTENT / "bestiary")
-        adventures = load_adventures(CONTENT / "adventures", bestiary)
-        if adventure_id not in adventures:
+        if adventure_id not in content.adventures:
             raise ContentError(f"unknown adventure '{adventure_id}' "
-                               f"(available: {sorted(adventures)})")
-        adventure = adventures[adventure_id]
-    key = base64.b64decode(readable_psk(campaign.adventure_key(adventure)))
-    plan += [(slot, campaign.frequency(i, adventure), key)
-             for i, slot in enumerate(ADVENTURE_CHANNELS)]
-    return plan
+                               f"(available: {sorted(content.adventures)})")
+        adventure = content.adventures[adventure_id]
+    return player_layout(content.campaign, adventure)
 
 
-def main(port: str, adventure_id: str | None = None) -> int:
-    """Provision one radio: plan from content, write what differs, verify;
-    then tune its air settings from `radio.toml`.
-
-    Writing channel settings over serial is flaky (the node reboots slots,
-    acks lag), so the loop is write -> verify -> retry up to three times and
-    only trusts what `_verify` reads back — never what we think we wrote."""
+def provision_player_radio(port: str, adventure_id: str | None = None) -> int:
+    """Provision one radio: plan from content, write what differs, verify
+    (transport.provision); then tune its air settings from `radio.toml`."""
     try:
-        plan = planned_channels(adventure_id)
+        content = load_content(CAMPAIGN)
+        plan = planned_channels(content, adventure_id)
         radio = load_radio_config()
     except (ContentError, ValueError) as e:
         print(f"config error: {e}")
@@ -121,7 +105,7 @@ def main(port: str, adventure_id: str | None = None) -> int:
     for slot, name, psk in plan:
         print(f"  slot {slot}: {name!r}  psk={base64.b64encode(psk).decode()}")
 
-    ours = our_room_names()
+    ours = our_room_names(content)
     if not provision(port, plan, ours):
         print(f"FAILED on {port}: see the attempts above")
         return 1
@@ -146,7 +130,7 @@ def make_join_qr(out: str | None, adventure_id: str | None = None) -> int:
         radio = load_radio_config()
         if radio is None:
             raise ValueError("radio.toml is missing: the link needs region and slot")
-        url = join_url(planned_channels(adventure_id), radio)
+        url = join_url(planned_channels(load_content(CAMPAIGN), adventure_id), radio)
     except (ContentError, ValueError) as e:
         print(f"config error: {e}")
         return 1
@@ -182,4 +166,4 @@ if __name__ == "__main__":
         raise SystemExit(make_join_qr(args.qr or None, args.adventure))
     if not args.port:
         ap.error("a serial port is needed (or --qr / --psk)")
-    raise SystemExit(main(args.port, args.adventure))
+    raise SystemExit(provision_player_radio(args.port, args.adventure))

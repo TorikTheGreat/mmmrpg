@@ -25,14 +25,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from . import combat, names, quests, render, secret_channels, settlements, stealth
-from . import vocab
+from . import (combat, grants, movement, names, quests, render, secret_channels,
+               settlements, stealth, vocab)
 from .model import Interaction, InteractionOption, InteractionStep
 from .render import format_effects
 from .reply import Reply
-from .state import (
-    Character, PendingDialogue, WorldState, apply_rolled, roll_effects, settle_debt,
-)
+from .state import Character, PendingDialogue, WorldState, roll_effects
 
 # --- conditions ---------------------------------------------------------
 
@@ -383,14 +381,12 @@ def _door_refusal(world: WorldState, node: str, char: Character,
     Mirrors `admit`'s own refusals so a player is told *before* anything is
     granted or walked, and mid-adventure members can't be led into another
     adventure (membership is exclusive)."""
-    if stealth.is_trapped(char):
-        return [Reply("dm", node, vocab.CANT_MOVE_TRAPPED)]   # a door is movement too
-    fight = world.combats.get(char.location)
-    if fight is not None and node in fight.order:
-        # Same rule (and fiction) as `ir`: no slipping out a side door
-        # mid-melee. Without this, a re-door admission would leave the member
-        # in the old room's turn order — an unendable cross-room fight.
-        return [Reply("dm", node, vocab.CANT_MOVE_IN_COMBAT)]
+    # A door is movement too: the cage holds, and no slipping out a side door
+    # mid-melee (a re-door admission would leave the member in the old
+    # room's turn order — an unendable cross-room fight).
+    refusal = movement.blocked(world, node, char)
+    if refusal:
+        return refusal
     if char.adventure and char.adventure != adventure_id:
         return [Reply("dm", node, vocab.ALREADY_INSIDE)]
     if not world.may_enter(node, adventure_id):
@@ -552,7 +548,7 @@ def _advance(world: WorldState, node: str, text: str, now: float) -> list[Reply]
     if option.creature:                   # ...the creature leaving, or lunging,
         replies += _creature_acts(world, node, char, pending.source, option.creature, now)
     if option.move_to:                    # ...walking where the choice leads,
-        replies += _relocate(world, node, char, option.move_to)
+        replies += movement.relocate(world, node, char, option.move_to)
     if option.prologue:                   # ...by handing off to a prologue,
         return replies + start_prologue(world, node, char, option.prologue)
     if option.enter:                      # ...by walking through the hook,
@@ -606,29 +602,6 @@ def _creature_acts(world: WorldState, node: str, char: Character, creature_id: s
         return [Reply("channel", char.location, vocab.CREATURE_RETREATS.format(
             name=creature.name))]
     return combat.pounce(world, node, char, creature_id, now)
-
-
-def _relocate(world: WorldState, node: str, char: Character, dest: str) -> list[Reply]:
-    """A choice's `move_to`: walk the chooser there, openly — announced like
-    `ir`, the destination's fight joined, the new room shown. Only to a room
-    that is live for them now (an adventure's current chapter, or the world)."""
-    if dest not in world.locations_for(char) or dest == char.location:
-        return []
-    if stealth.is_trapped(char):
-        return [Reply("dm", node, vocab.CANT_MOVE_TRAPPED)]
-    fight = world.combats.get(char.location)
-    if fight is not None and node in fight.order:
-        # Same rule as `ir` and dialogue doors: leaving mid-melee would keep
-        # the chooser in this room's turn order from another room.
-        return [Reply("dm", node, vocab.CANT_MOVE_IN_COMBAT)]
-    origin = char.location
-    char.location = dest
-    char.drop_stealth()
-    replies = [Reply("channel", origin, vocab.LEAVES.format(name=char.name)),
-               Reply("channel", dest, vocab.ARRIVES.format(name=char.name))]
-    replies += combat.join_if_fighting(world, node, char)
-    replies.append(Reply("dm", node, render.look_text(world, node, char)))
-    return replies
 
 
 def reminder(world: WorldState, node: str) -> list[Reply]:
@@ -746,20 +719,8 @@ def _apply_option(world: WorldState, node: str, char: Character,
         # (a placing ending already ran the gate: keys traveled with it)
     else:
         faction_lines, joined_replies = _gate_effects(world, node, char, option)
-    char.flags.difference_update(option.clear_flags)
-    world.flags.update(option.set_world_flags)
-    if option.set_adventure_flags:
-        inst = world.instance_for(char)
-        if inst is not None:                     # outside an adventure there is none
-            inst.flags.update(option.set_adventure_flags)
-    char.inventory.extend(option.give_items)
-    if rolled is None and option.effects:      # non-dialogue callers roll here
-        rolled = roll_effects(option.effects, world.dialogue_rng())
-    owed = 0
-    if rolled:
-        apply_rolled(char, rolled)
-        char.hp = min(char.hp, char.max_hp)   # a max_hp *drop* must not leave hp above it
-        owed = settle_debt(char)              # only a non-dialogue block ([abandon]) can owe
+    # Only a non-dialogue block ([abandon]) can owe: a dialogue checked the purse.
+    owed = grants.apply(world, char, option, rolled=rolled)
     parts = []
     if option.lore:
         parts.append(option.lore)

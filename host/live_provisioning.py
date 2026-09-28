@@ -6,41 +6,49 @@ reboot the radio, so this closes the live transport, writes, and hands back a
 fresh one — keeping every message that arrived meanwhile.
 """
 
+import base64
 import time
+from dataclasses import dataclass, field
 
 from engine.state import WorldState
-from transport.channels import ADVENTURE_CHANNELS, readable_psk
+from transport.provision import provision
 
 from .channel_plan import adventure_channel_plan, settlement_channel_plan
-from .radio import warn_stderr, open_radio
-from .settings import SETTLEMENT_ATTEMPTS
+from .radio import Backoff, open_radio, warn_stderr
+from .settings import LIVE_PROVISION_ATTEMPTS
+
+
+@dataclass
+
+
+class ProvisionState:
+    """What the DM radio was last written with, so only what play changed is
+    rewritten: each settlement's key, and the adventure slots' plan."""
+    settlement_keys: dict[str, str] = field(default_factory=dict)   # settlement id -> psk
+    adventure_plan: list | None = None          # None: the generic frequencies, as at boot
+    # A failing write (a stranger's channel in the slot, say) is retried
+    # later — 1 min, then doubling up to 10 — never every loop pass.
+    backoff: Backoff = field(default_factory=lambda: Backoff(first=60.0, cap=600.0))
+
 
 def provision_live_channels(world: WorldState, transport, port: str,
-                            provisioned: dict, warn=warn_stderr) -> object:
+                            state: ProvisionState, warn=warn_stderr) -> object:
     """Bring the DM radio up to date with what play changed: founded
     settlements, and the adventure slots when an adventure with its OWN
     frequencies starts (or ends, back to the generic ones).
 
-    `provisioned` maps settlement id -> the psk we last wrote (mutated here);
-    a founding or a rotation makes it stale. Channel writes can reboot the
-    radio, so the live transport is closed, the slots are written on a fresh
-    connection, and a new transport is returned (the caller swaps it in). The
-    game pauses a few seconds exactly at the founding — narratable, and rare.
-    """
-    import base64
-
-    from transport.provision import provision
-
-    plan = settlement_channel_plan(world)
-    stale = [(slot, name, psk) for slot, name, psk in plan
-             if provisioned.get(name) != psk]
-    generic = [(slot, world.campaign.frequency(i), readable_psk(world.campaign.key_phrase))
-               for i, slot in enumerate(ADVENTURE_CHANNELS)]
+    Channel writes can reboot the radio, so the live transport is closed, the
+    slots are written on a fresh connection, and a new transport is returned
+    (the caller swaps it in). The game pauses a few seconds exactly at the
+    founding — narratable, and rare."""
+    stale = [(slot, name, psk) for slot, name, psk in settlement_channel_plan(world)
+             if state.settlement_keys.get(name) != psk]
+    generic = adventure_channel_plan(world, None, running=False)
     adventure_plan = adventure_channel_plan(world)
-    if adventure_plan != provisioned.get("__adventure__", generic):
+    if adventure_plan != (state.adventure_plan or generic):
         stale += adventure_plan
     now = time.monotonic()
-    if not stale or now < provisioned.get("__next_try__", 0.0):
+    if not stale or not state.backoff.ready(now):
         return transport
     warn(f"provisioning live channels: {[name for _, name, _ in stale]}")
     # Undrained messages must survive the swap: the reader thread kept
@@ -51,25 +59,25 @@ def provision_live_channels(world: WorldState, transport, port: str,
     try:
         raw_plan = [(slot, name, base64.b64decode(psk)) for slot, name, psk in stale]
         # Ours to overwrite: settlements, and every adventure frequency this
-        # content can put in slots 4-5 (the generic and each adventure's own).
+        # content can put in the adventure slots (the generic and each
+        # adventure's own).
         ours = (set(world.campaign.settlements) | {name for _, name, _ in raw_plan}
                 | {name for _, name, _ in generic}
                 | {f for a in world.adventures.values() for f in a.channels})
         # Few attempts: this runs inside the game loop (nothing else is
         # served meanwhile), and a failure is retried later with backoff.
-        if provision(port, raw_plan, ours, attempts=SETTLEMENT_ATTEMPTS):
+        if provision(port, raw_plan, ours, attempts=LIVE_PROVISION_ATTEMPTS):
             for _, name, psk in stale:
-                provisioned[name] = psk
+                state.settlement_keys[name] = psk
             if adventure_plan[0] in stale:
-                provisioned["__adventure__"] = adventure_plan
-            provisioned.pop("__failures__", None)
-            provisioned.pop("__next_try__", None)
+                state.adventure_plan = adventure_plan
+            state.backoff.reset()
         else:
-            _provision_backoff(provisioned, now, warn)
+            _back_off(state, now, warn)
     except Exception as e:                      # noqa: BLE001 — a radio mid-reboot
         # throws serial errors; the game must outlive its own provisioning.
-        warn(f"settlement provisioning error: {e}")
-        _provision_backoff(provisioned, now, warn)
+        warn(f"live channel provisioning error: {e}")
+        _back_off(state, now, warn)
     # The reopen sits in the same danger window (the radio may still be
     # rebooting from the writes) — retry briefly rather than die holding
     # everyone's undelivered messages.
@@ -88,12 +96,9 @@ def provision_live_channels(world: WorldState, transport, port: str,
         fresh.inject(msg)
     return fresh
 
-def _provision_backoff(provisioned: dict, now: float, warn=warn_stderr) -> None:
-    """Exponential backoff for a failing provision — a foreign channel in the
-    slot (which `provision` rightly refuses to clobber) would otherwise turn
-    the main loop into a serial close/reopen storm."""
-    failures = int(provisioned.get("__failures__", 0)) + 1
-    provisioned["__failures__"] = failures
-    provisioned["__next_try__"] = now + min(600.0, 30.0 * (2 ** failures))  # float, not a psk
-    warn(f"settlement provisioning failed ({failures}x); next try in "
-         f"{min(600, 30 * 2 ** failures)}s")
+
+def _back_off(state: ProvisionState, now: float, warn) -> None:
+    wait = state.backoff.failed(now)
+    warn(f"live channel provisioning failed ({state.backoff.failures}x); "
+         f"next try in {int(wait)}s")
+

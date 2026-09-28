@@ -19,12 +19,13 @@ from transport.channels import DM_CHANNEL, SEND_GAP
 from transport.meshtastic_transport import MeshtasticTransport
 
 from .channel_plan import channel_map, refresh_labels
-from .live_provisioning import provision_live_channels
-from .radio import warn_stderr, air_warnings, open_radio
+from .live_provisioning import ProvisionState, provision_live_channels
+from .radio import Backoff, air_warnings, open_radio, warn_stderr
 from .settings import (
     ANNOUNCE_EVERY, ANNOUNCE_MIN_GAP, BLOCKLIST_PATH, DEBUG, RECONNECT_FIRST_WAIT,
     RECONNECT_MAX_WAIT, REPLY_DELAY, SAVES_DIR,
 )
+
 
 def load_blocklist(path: Path, previous: set[str], warn=warn_stderr) -> set[str]:
     """Read the blocklist (a JSON array of node ids), tolerating a missing file.
@@ -43,6 +44,7 @@ def load_blocklist(path: Path, previous: set[str], warn=warn_stderr) -> set[str]
         warn(f"{path.name} must be a JSON array of node ids; keeping previous blocklist")
         return previous
     return set(data)
+
 
 def transition_aware_send(transport, replies, world, prev_map, on_send=None,
                           note=print):
@@ -70,17 +72,20 @@ def transition_aware_send(transport, replies, world, prev_map, on_send=None,
         _emit(transport, replies, on_send)
     return new_map
 
+
 def _emit(transport, replies, on_send) -> None:
     dispatch.send(transport, replies)
     if on_send:
         for r in replies:
             on_send(r)
 
+
 def _mtime(path: Path) -> float | None:
     try:
         return path.stat().st_mtime
     except OSError:
         return None
+
 
 class HostSession:
     """One live DM-node session: world + store + transport + channel map,
@@ -103,12 +108,11 @@ class HostSession:
         self.on_note = on_note      # session events: remaps, blocklist reloads
         self.channels = channel_map(world)
         refresh_labels(world, self.channels)
-        self.provisioned: dict = {}
+        self.provisioned = ProvisionState()
         # Reconnection: how to reopen the radio, and when to try next.
         self.opener = ((lambda: open_radio(port, world, telemetry, warn=self._note))
                        if port else None)
-        self._reopen_at = 0.0
-        self._reopen_wait = RECONNECT_FIRST_WAIT
+        self._reopen = Backoff(first=RECONNECT_FIRST_WAIT, cap=RECONNECT_MAX_WAIT)
         self._salvaged: list = []            # inbox rescued from a lost link
         self._announce_at = 0.0              # first pump announces who the DM is
         self._announced = float("-inf")      # when it last did
@@ -190,7 +194,7 @@ class HostSession:
         refuses for a few seconds, one unplugged refuses until it's back —
         either way the node keeps its world and its unsent inbox, and the
         game resumes by itself instead of staying up but deaf."""
-        if now < self._reopen_at:
+        if not self._reopen.ready(now):
             return False
         try:
             # Kept on the session, not in a local: a failed reopen must not
@@ -201,9 +205,8 @@ class HostSession:
             pass
         fresh = self.opener() if self.opener else None
         if fresh is None:
-            self._reopen_at = now + self._reopen_wait
-            self._reopen_wait = min(self._reopen_wait * 2, RECONNECT_MAX_WAIT)
-            self._note(f"radio lost; retrying in {int(self._reopen_at - now)}s")
+            wait = self._reopen.failed(now)
+            self._note(f"radio lost; retrying in {int(wait)}s")
             return False
         for msg in self._salvaged:
             fresh.inject(msg)
@@ -211,7 +214,7 @@ class HostSession:
         self.transport = fresh
         self.channels = channel_map(self.world)
         refresh_labels(self.world, self.channels)
-        self._reopen_wait = RECONNECT_FIRST_WAIT
+        self._reopen.reset()
         self._announce_at = 0.0                   # tell the mesh again who we are
         self._note("radio reconnected")
         if self.telemetry:

@@ -149,6 +149,15 @@ aventura a la vez, que el diseño descarta.
   rechazaba); `settle_debt`: oro cortado en 0 + flag `debtor` + «quedas
   debiendo N» en misiones, `[abandon]` y creación; `calibrate.py` solo
   aconseja (`--apply` retirado).
+- **Fase 4 (hecha, 2026-09-27):** plan de canales único
+  (`host/channel_plan.player_layout`/`player_rooms`); el loader rechaza más de
+  3 salas de mundo; `retry_through_reboot` + `Backoff` + `ProvisionState`;
+  `engine/conditions.py`; `engine/grants.py` (y `Quest.complete` es un bloque
+  del vocabulario de opciones); `engine/movement.py` + `combat.fight_of`;
+  `engine/loader/` como paquete (fields, interactions, stances, campaign,
+  adventures, people, quests, validate, hygiene); `scripts/rf_bench.py` con
+  modo `--sim` (los cuatro escenarios pasan sin radios, y hay prueba);
+  `tools/dialogue_graph.py` usa los loaders públicos y muestra los parlamentos.
 
 ## C. Limpieza (preserva comportamiento)
 

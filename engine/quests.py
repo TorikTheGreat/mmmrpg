@@ -12,14 +12,14 @@ quest whose `start_when` holds, walks each active quest past every objective
 whose `done_when` holds, and completes it — granting the `[complete]` block
 and telling the player by DM. Reputation announcements follow the same rule
 as dialogue: private by default, public only where content says so
-(`complete_announce`).
+(the block's `announce`).
 """
 
 from __future__ import annotations
 
-from . import render, reserved_flags, settlements, vocab
+from . import grants, render, reserved_flags, settlements, vocab
 from .reply import Reply
-from .state import Character, QuestProgress, WorldState, apply_effects, settle_debt
+from .state import Character, QuestProgress, WorldState
 
 
 def grant(world: WorldState, node: str, char: Character, quest_id: str) -> list[Reply]:
@@ -90,25 +90,19 @@ def _advance_one(world: WorldState, node: str, char: Character,
 
 
 def _complete(world: WorldState, node: str, char: Character, quest) -> list[Reply]:
-    """Grant the `[complete]` block — the option-effect vocabulary again."""
-    char.flags.update(quest.complete_set_flags)
-    char.flags.difference_update(quest.complete_clear_flags)
-    world.flags.update(quest.complete_set_world_flags)
-    char.inventory.extend(quest.complete_give_items)
-    owed = 0
-    if quest.complete_effects:
-        apply_effects(char, quest.complete_effects, world.dialogue_rng())
-        char.hp = min(char.hp, char.max_hp)
-        owed = settle_debt(char)
+    """Grant the `[complete]` block — the option vocabulary (engine/grants.py),
+    narrated as a quest finishing."""
+    reward = quest.complete
+    owed = grants.apply(world, char, reward)
     catalog = world.campaign.shop.by_id() if world.campaign.shop else {}
-    item_names = render.item_refs(catalog, quest.complete_give_items)
+    item_names = render.item_refs(catalog, reward.give_items)
     replies = [Reply("dm", node, completion_text(quest, item_names))]
     if owed:
         replies.append(Reply("dm", node, vocab.IN_DEBT.format(amount=owed)))
-    if quest.complete_announce and char.location:
-        replies.append(Reply("channel", char.location, quest.complete_announce))
-    if quest.complete_found_settlement:
-        replies += settlements.found(world, node, char, quest.complete_found_settlement)
+    if reward.announce and char.location:
+        replies.append(Reply("channel", char.location, reward.announce))
+    if reward.found_settlement:
+        replies += settlements.found(world, node, char, reward.found_settlement)
     return replies
 
 
@@ -116,10 +110,10 @@ def completion_text(quest, item_names: list[str]) -> str:
     """The quest-completed DM — shared with the loader's length check, so the
     estimate can never drift from what is actually sent."""
     parts = [vocab.QUEST_DONE.format(name=quest.name)]
-    if quest.complete_lore:
-        parts.append(quest.complete_lore)
-    if quest.complete_effects:
-        parts.append(f"({render.format_effects(quest.complete_effects)})")
+    if quest.complete.lore:
+        parts.append(quest.complete.lore)
+    if quest.complete.effects:
+        parts.append(f"({render.format_effects(quest.complete.effects)})")
     if item_names:
         parts.append(vocab.RECEIVED.format(items=", ".join(item_names)))
     return "  ".join(parts)

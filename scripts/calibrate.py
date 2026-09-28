@@ -22,9 +22,9 @@ Usage:
     python scripts/calibrate.py ceiling [--start 2] [--step 2] [--period 90]
                                         [--per-rung 8] [--max 40] [--send-gap 3.0]
 
-Ports: MESH_DM_PORT (default /dev/ttyUSB0) and MESH_PLAYER_PORT (default
-/dev/ttyACM0); repeat --player-port to spread the synthetic load over more
-radios. All traffic is PKC DMs — no channel is written, channel 0 is never
+Ports: MESH_DM_PORT and MESH_PLAYER_PORT (defaults: the RF bench's, in
+rf_bench.py — the DM port and the first player port); repeat --player-port
+to spread the synthetic load over more radios. All traffic is PKC DMs — no channel is written, channel 0 is never
 touched. Verdict logic lives in transport/calibration.py (pure, tested);
 this file only moves bytes and prints the report. Every run also appends to
 calibration/calibrate.log — runs are field data.
@@ -44,6 +44,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from rf_bench import DM_PORT, PLAYER_PORTS, close_all, make_log   # noqa: E402
 from engine import dispatch                                       # noqa: E402
 from engine.loader import load_content                            # noqa: E402
 from engine.state import WorldState, new_character                # noqa: E402
@@ -55,19 +56,12 @@ from transport.channels import DM_CHANNEL, SEND_GAP               # noqa: E402
 from transport.meshtastic_transport import MeshtasticTransport    # noqa: E402
 from transport.telemetry import Telemetry                         # noqa: E402
 
-DM_PORT = os.environ.get("MESH_DM_PORT", "/dev/ttyUSB0")
-PLAYER_PORT = os.environ.get("MESH_PLAYER_PORT", "/dev/ttyACM0")
+PLAYER_PORT = os.environ.get("MESH_PLAYER_PORT", PLAYER_PORTS[0] if PLAYER_PORTS else "")
 RUN_DIR = ROOT / "calibration"        # telemetry CSVs + the run log: field data, kept
 ACK_GRACE = 45                        # s to wait for straggler ACKs (seen up to ~30 s)
 PROBE_PREFIX = "sonda"
 
-
-def log(msg: str) -> None:
-    line = f"{datetime.now().strftime('%H:%M:%S')}  {msg}"
-    print(line, flush=True)
-    RUN_DIR.mkdir(exist_ok=True)
-    with (RUN_DIR / "calibrate.log").open("a") as f:
-        f.write(line + "\n")
+log = make_log(RUN_DIR / "calibrate.log")
 
 
 def _telemetry(tag: str) -> tuple[Telemetry, Path]:
@@ -79,15 +73,6 @@ def _telemetry(tag: str) -> tuple[Telemetry, Path]:
 def _rows(path: Path, event: str) -> list[dict]:
     with path.open(newline="", encoding="utf-8") as f:
         return [r for r in csv.DictReader(f) if r["event"] == event]
-
-
-def _close_all(*closables) -> None:
-    for c in closables:
-        if c is not None:
-            try:
-                c.close()
-            except Exception:
-                pass
 
 
 def _dm_world(pnodes: list[str]) -> WorldState:
@@ -135,7 +120,7 @@ def run_probe(args) -> int:
             time.sleep(1)
         got = probes()
     finally:
-        _close_all(dm, player, tele)
+        close_all(dm, player, tele)
 
     rssi = [float(r["rssi"]) for r in got.values() if r["rssi"]]
     snr = [float(r["snr"]) for r in got.values() if r["snr"]]
@@ -179,7 +164,7 @@ def run_gap(args) -> int:
                     break
                 time.sleep(1)
         finally:
-            _close_all(dm, player, tele)
+            close_all(dm, player, tele)
         acks = _rows(path, "ack")
         ok = [a for a in acks if a["routing"] == "NONE"]
         trial = GapTrial(gap=gap, sent=args.per_gap, delivered=len(ok),
@@ -302,7 +287,7 @@ def run_ceiling(args) -> int:
             log("interrupted — reporting the rungs measured so far")
     finally:
         stop.set()
-        _close_all(dm, *(r.transport for r in rigs))
+        close_all(dm, *(r.transport for r in rigs))
 
     if not rungs:
         log("no complete rung — nothing to report")

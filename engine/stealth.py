@@ -128,15 +128,6 @@ def reveal(world: WorldState, node: str, char: Character) -> list[Reply]:
     return [Reply("channel", char.location, vocab.SNEAK_REVEALED.format(name=char.name))]
 
 
-def is_trapped(char: Character) -> bool:
-    """Whether a content shackle (any `trapped.*` flag) pins this character.
-
-    The single owner of the namespace check: every movement gate — `ir`,
-    `colarse`, dialogue doors — asks here, so a third kind of movement can't
-    forget the cage."""
-    return any(f.startswith(reserved_flags.TRAPPED) for f in char.flags)
-
-
 def visible_to(viewer_node: str, other: Character, other_node: str) -> bool:
     """Whether the viewer knows `other` is in the room (for `mirar`)."""
     return (not other.sneaking) or viewer_node in other.noticed_by \

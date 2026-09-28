@@ -198,3 +198,28 @@ def test_a_closed_transport_stops_listening():
     assert not pub.isSubscribed(t._on_receive, "meshtastic.receive")
     assert not pub.isSubscribed(t._on_lost, "meshtastic.connection.lost")
     assert t._iface.closed
+
+
+# --- retrying through a radio's reboot ------------------------------------
+
+def test_a_reboot_is_waited_out_and_the_job_retried(monkeypatch):
+    import transport.provision as prov
+    monkeypatch.setattr(prov.time, "sleep", lambda s: None)
+    calls, logs = [], []
+
+    def flaky(n):
+        calls.append(n)
+        if n == 1:
+            raise OSError("usb gone")               # the write rebooted it
+        return "done"
+    assert prov.retry_through_reboot(flaky, attempts=3, label="x", log=logs.append) == "done"
+    assert calls == [1, 2] and "radio dropped" in logs[0]
+
+
+def test_retrying_gives_up_after_the_last_attempt(monkeypatch):
+    import transport.provision as prov
+    slept = []
+    monkeypatch.setattr(prov.time, "sleep", slept.append)
+    assert prov.retry_through_reboot(lambda n: None, attempts=3, label="x",
+                                     log=lambda _: None, wait=7) is None
+    assert slept == [7, 7]                           # no wait after the last attempt

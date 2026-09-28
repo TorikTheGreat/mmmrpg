@@ -156,9 +156,9 @@ CROSS = [
     ("ending to unknown adventure", lambda c, a, n, q, f: setattr(_first_option(n), "enter",
                                                                   "nada"), "unknown adventure"),
     ("quest rewards unknown item", lambda c, a, n, q, f: next(iter(q.values()))
-     .complete_give_items.append("nada"), "unknown item"),
+     .complete.give_items.append("nada"), "unknown item"),
     ("quest founds unknown settlement", lambda c, a, n, q, f: setattr(
-        next(iter(q.values())), "complete_found_settlement", "nada"), "unknown settlement"),
+        next(iter(q.values())).complete, "found_settlement", "nada"), "unknown settlement"),
     ("settlement of unknown faction", lambda c, a, n, q, f: setattr(
         next(iter(c.settlements.values())), "faction", "nada"), "unknown faction"),
     ("settlement named like an adventure room", lambda c, a, n, q, f: c.settlements.update(
@@ -202,3 +202,19 @@ def test_a_quest_and_an_adventure_cannot_share_an_id():
     quests["cripta_del_goblin"] = next(iter(quests.values()))
     with pytest.raises(ContentError, match="share an id"):
         loader.validate_content(campaign, adventures, npcs, quests=quests, factions=factions)
+
+
+def test_a_world_with_more_rooms_than_channels_is_refused(tmp_path):
+    """The host used to drop the fourth room silently; now the loader says so."""
+    import shutil
+    from pathlib import Path
+    root = tmp_path / "c"
+    shutil.copytree(Path(__file__).resolve().parent.parent / "content", root)
+    path = root / "campaign.toml"
+    text = path.read_text(encoding="utf-8")
+    old = 'locations = ["plaza", "tienda", "taberna"]'
+    assert old in text
+    path.write_text(text.replace(old, 'locations = ["plaza", "tienda", "taberna", "muelle"]'),
+                    encoding="utf-8")
+    with pytest.raises(ContentError, match="channels"):
+        loader.load_campaign(path)

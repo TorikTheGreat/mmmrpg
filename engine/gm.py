@@ -138,8 +138,8 @@ def teleport(world: WorldState, node: str, dest: str, now: float = 0.0) -> list[
         # own fight (and could dissolve it) for nothing.
         raise GmError(f"{char.name} is already in '{dest}'")
     replies: list[Reply] = []
-    fight = world.combats.get(char.location)
-    if fight is not None and node in fight.order:
+    fight = combat.fight_of(world, node, char)
+    if fight is not None:
         was_current = fight.order[fight.current] == node
         combat.remove_combatant(fight, node)
         ended = combat.player_left(world, fight)

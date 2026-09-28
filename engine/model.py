@@ -343,17 +343,11 @@ class Quest:
     description: str = ""
     start_when: list[str] = field(default_factory=list)
     objectives: list[QuestObjective] = field(default_factory=list)
-    # [complete] — what finishing grants, in the option-effect vocabulary:
-    complete_lore: str = ""
-    complete_effects: dict[str, str] = field(default_factory=dict)
-    complete_set_flags: list[str] = field(default_factory=list)
-    complete_clear_flags: list[str] = field(default_factory=list)
-    #  How a redemption quest actually redeems: finishing it can erase the
-    #  rep.* mark it existed to clean.
-    complete_set_world_flags: list[str] = field(default_factory=list)
-    complete_give_items: list[str] = field(default_factory=list)
-    complete_found_settlement: str = ""   # a chain's natural culmination
-    complete_announce: str = ""    # optional public line on the character's channel
+    # [complete] — what finishing grants, in the option vocabulary (lore,
+    # effects, set/clear flags — clearing is how a redemption quest erases
+    # the rep.* mark it existed to clean —, world flags, items, a founding as
+    # a chain's natural culmination, an announce on the character's channel).
+    complete: "InteractionOption" = field(default_factory=lambda: InteractionOption(text=""))
 
 
 @dataclass

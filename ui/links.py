@@ -28,9 +28,8 @@ from engine import vocab
 from engine.message import Message
 from host.session import HostSession
 from host.settings import SAVES_DIR
-from transport.channels import (
-    ADVENTURE_CHANNELS, DM_CHANNEL, SEND_GAP, WORLD_CHANNELS, allocate,
-)
+from host.channel_plan import player_rooms
+from transport.channels import DM_CHANNEL, SEND_GAP
 from transport.sim import SimTransport
 
 DM_FEED = "✉ DM"        # the engine's private line, shown as one more "channel"
@@ -162,14 +161,8 @@ class SimLink:
 
 def radio_rooms(campaign_path) -> dict[str, int]:
     """The channel->slot map a player radio was provisioned with (world rooms
-    by id, plus the shared adventure frequencies `aventura1`, `aventura2`) —
-    what `SerialLink` listens and shows feeds by."""
+    by id, plus the adventure frequencies — generic or any adventure's own)
+    — what `SerialLink` listens and shows feeds by."""
     from engine.loader import load_content
     c = load_content(campaign_path)
-    rooms = allocate(c.campaign.world.locations, WORLD_CHANNELS)
-    # The generic frequencies, plus any adventure's own (same slots: the
-    # radio holds whichever set it was provisioned with).
-    for adventure in [None, *c.adventures.values()]:
-        rooms.update({c.campaign.frequency(i, adventure): slot
-                      for i, slot in enumerate(ADVENTURE_CHANNELS)})
-    return rooms
+    return player_rooms(c.campaign, c.adventures.values())

@@ -30,16 +30,18 @@ def _top(module: str) -> str:
     return module.split(".")[0]
 
 
-@pytest.mark.parametrize("path", sorted((ROOT / "engine").glob("*.py")), ids=lambda p: p.name)
+@pytest.mark.parametrize("path", sorted((ROOT / "engine").rglob("*.py")),
+                         ids=lambda p: str(p.relative_to(ROOT)))
 def test_the_engine_imports_no_radio_and_no_host(path):
     forbidden = {"transport", "host", "ui", "meshtastic", "pubsub", "serial"}
     leaks = {m for m in _imports(path) if _top(m) in forbidden}
-    assert not leaks, f"engine/{path.name} imports {sorted(leaks)}"
+    assert not leaks, f"{path.relative_to(ROOT)} imports {sorted(leaks)}"
 
 
-@pytest.mark.parametrize("path", sorted((ROOT / "transport").glob("*.py")), ids=lambda p: p.name)
+@pytest.mark.parametrize("path", sorted((ROOT / "transport").rglob("*.py")),
+                         ids=lambda p: str(p.relative_to(ROOT)))
 def test_a_transport_knows_only_the_engines_message_envelope(path):
     imported = _imports(path)
     game = {m for m in imported if _top(m) == "engine" and m != "engine.message"}
     above = {m for m in imported if _top(m) in {"host", "ui"}}
-    assert not game | above, f"transport/{path.name} imports {sorted(game | above)}"
+    assert not game | above, f"{path.relative_to(ROOT)} imports {sorted(game | above)}"

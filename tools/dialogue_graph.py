@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Render interaction graphs (NPC dialogues, origins, prologues) as Mermaid.
+"""Render interaction graphs (NPC dialogues, origins, prologues, creature
+parleys) as Mermaid.
 
 A design tool for whoever writes campaign content: see the conversation tree
 you are editing instead of simulating it in your head. Reads the same TOML the
@@ -26,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -33,7 +35,7 @@ sys.path.insert(0, str(ROOT))
 
 from engine.errors import ContentError                       # noqa: E402
 from engine.loader import (                                  # noqa: E402
-    _read_toml, load_adventure, load_bestiary, load_npc, load_origin,
+    load_adventure, load_bestiary, load_npc, load_origin,
 )
 from engine.model import Interaction, InteractionOption      # noqa: E402
 
@@ -102,7 +104,10 @@ def mermaid(inter: Interaction) -> str:
 
 def _sections(path: Path) -> list[tuple[str, Interaction]]:
     """(title, graph) for every interaction a content file holds."""
-    raw = _read_toml(path)
+    try:
+        raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError) as e:
+        raise ContentError(f"{path}: {e}") from e
     if "npc" in raw:
         npc = load_npc(path)
         return [(f"NPC — {npc.name} (`{npc.id}`)", npc.dialogue)]
@@ -114,9 +119,13 @@ def _sections(path: Path) -> list[tuple[str, Interaction]]:
         # lives in the sibling directory of the standard content layout.
         bestiary = load_bestiary(path.parent.parent / "bestiary")
         adventure = load_adventure(path, bestiary)
-        if adventure.prologue is None:
-            return []
-        return [(f"Prólogo — {adventure.title} (`{adventure.id}`)", adventure.prologue)]
+        sections = []
+        if adventure.prologue is not None:
+            sections.append((f"Prólogo — {adventure.title} (`{adventure.id}`)",
+                             adventure.prologue))
+        sections += [(f"Parlamento — {creature} en {adventure.title}", graph)
+                     for creature, graph in sorted(adventure.parleys.items())]
+        return sections
     return []
 
 

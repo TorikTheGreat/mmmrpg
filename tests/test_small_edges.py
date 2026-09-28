@@ -118,7 +118,7 @@ def test_a_quest_reward_can_be_an_item():
     w = new_world()
     char = with_char(w, "J1", location="plaza")
     quest = next(iter(w.quests.values()))
-    quest.complete_give_items = ["pocion"]
+    quest.complete.give_items = ["pocion"]
     from engine import quests
     out = quests._complete(w, "J1", char, quest)
     assert "pocion" in char.inventory
