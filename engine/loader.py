@@ -385,7 +385,7 @@ def load_campaign(path) -> Campaign:
 
     locations = _locations_from(raw)
     wraw = _require(raw, "world", ctx)
-    world = World(locations=list(wraw.get("locations", [])), spawn=wraw.get("spawn", ""))
+    world = World(locations=_str_list(wraw, "locations", "[world]"), spawn=wraw.get("spawn", ""))
 
     cs = _require(raw, "character_start", ctx)
     csctx = f"{ctx} [character_start]"
@@ -626,7 +626,8 @@ def load_adventure(path, bestiary: dict[str, Monster] | None = None) -> Adventur
     for cid, c in _require(raw, "chapters", ctx).items():
         cctx = f"{ctx} [chapters.{cid}]"
         paths = [
-            Edge(to=_require(p, "to", f"{cctx} path"), conditions=list(p.get("conditions", [])))
+            Edge(to=_require(p, "to", f"{cctx} path"),
+                 conditions=_str_list(p, "conditions", f"{cctx} path"))
             for p in c.get("paths", [])
         ]
         encounters = [
@@ -640,7 +641,7 @@ def load_adventure(path, bestiary: dict[str, Monster] | None = None) -> Adventur
         chapters[cid] = Chapter(
             id=cid, title=c.get("title", cid), description=c.get("description", ""),
             announce=str(c.get("announce", "")),
-            locations=list(c.get("locations", [])), paths=paths, encounters=encounters,
+            locations=_str_list(c, "locations", cctx), paths=paths, encounters=encounters,
             npcs=_placements_from(c, cctx),
             set_world_flags=_str_list(c, "set_world_flags", cctx),
             terminal=bool(c.get("terminal", False)), return_to=c.get("return_to", ""),

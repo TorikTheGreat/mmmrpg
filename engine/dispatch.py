@@ -20,7 +20,7 @@ from dataclasses import replace
 
 from transport.base import Message
 
-from . import (abandon, combat, commands, creation, interaction, items, names, quests, render,
+from . import (abandon, combat, commands, creation, interaction, items, names, quests, raids, render,
                secret_channels, stealth, story)
 from . import vocab_es as vocab
 from .commands import Command
@@ -139,6 +139,22 @@ def aftermath(world: WorldState) -> list[Reply]:
     return story.advance_story(world) + quests.advance(world)
 
 
+def tick(world: WorldState, now: float) -> list[Reply]:
+    """Everything that happens with time rather than with a message: combat
+    turns expiring, raids passing, a scene's silent voice lapsing — and what
+    those set in motion. The ONE composition every loop calls (the host, the
+    terminal simulator, the RF scripts); each keeping its own copy is how the
+    simulator once missed the scene clock."""
+    timed = (combat.tick(world, now) + raids.tick(world, now)
+             + interaction.tick_scenes(world, now))
+    if timed:
+        # Only the ticks mutate between messages: on a quiet second the
+        # story/quest sweep has nothing to find, and the host's small
+        # computer skips it.
+        timed += aftermath(world)
+    return timed
+
+
 def _reply_to_sender(msg: Message, text: str) -> Reply:
     """Answer on the same medium the message arrived by."""
     if msg.kind == "dm":
@@ -226,7 +242,7 @@ def _handle_help(world: WorldState, msg: Message, cmd: Command, char) -> list[Re
     if not cmd.args:
         return [_reply_to_sender(msg, render.help_list())]
     keyword = cmd.args[0].lower()
-    verb = vocab.KEYWORDS.get(keyword)
+    verb = commands.verb_for(keyword)
     if verb is None or verb not in vocab.COMMAND_HELP:
         return [_reply_to_sender(msg, vocab.HELP_UNKNOWN.format(name=keyword))]
     usage, desc = vocab.COMMAND_HELP[verb]

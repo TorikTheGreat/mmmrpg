@@ -74,3 +74,11 @@ def test_every_keyword_maps_to_a_known_verb():
 
 def test_every_verb_has_help():
     assert set(vocab_es.COMMAND_HELP) == set(VERBS), "every verb needs a COMMAND_HELP entry"
+
+
+def test_a_keyword_ignores_case_and_accents():
+    """A phone keyboard writes «misión» or «Ayuda»; names already matched
+    that way, keywords did not."""
+    for typed in ("misión", "MISION", "Ayuda"):
+        tag, cmd = parse_command(typed, source="dm")
+        assert tag == "command", typed

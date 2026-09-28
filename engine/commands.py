@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from . import names
 from . import vocab_es as vocab
 
 # Canonical verb ids.
@@ -108,6 +109,16 @@ class Command:
     source: str = DM                         # how it arrived: "channel" or "dm"
 
 
+# The typed keyword is compared the way names are (case and accents don't
+# matter): a phone keyboard happily writes «misión» or «Ayuda».
+_VERB_BY_KEYWORD = {names.normalize(k): verb for k, verb in vocab.KEYWORDS.items()}
+
+
+def verb_for(keyword: str) -> str | None:
+    """The verb a typed keyword means, or None."""
+    return _VERB_BY_KEYWORD.get(names.normalize(keyword))
+
+
 def parse_command(text: str, *, source: str, prefix: str = DEFAULT_PREFIX) -> tuple:
     """Parse an incoming message into a command.
 
@@ -132,7 +143,7 @@ def parse_command(text: str, *, source: str, prefix: str = DEFAULT_PREFIX) -> tu
 
     parts = text.split()
     keyword = parts[0].lower()
-    verb = vocab.KEYWORDS.get(keyword)
+    verb = verb_for(keyword)
     if verb is None:
         return ("error", vocab.UNKNOWN.format(kw=keyword))
 

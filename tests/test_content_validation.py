@@ -172,3 +172,24 @@ def test_a_broken_reference_across_bundles_is_refused(what, mutate, match):
     mutate(campaign, adventures, npcs, quests, factions)
     with pytest.raises(ContentError, match=match):
         loader.validate_content(campaign, adventures, npcs, quests=quests, factions=factions)
+
+
+# --- list fields: a forgotten pair of brackets fails loudly ---------------
+
+@pytest.mark.parametrize("old, new", [
+    ('conditions = ["flag.goblin_muerto"]', 'conditions = "flag.goblin_muerto"'),
+    ('locations = ["cripta", "tunel"]', 'locations = "cripta"'),
+])
+def test_a_bare_string_in_an_adventure_list_field_is_refused(tmp_path, old, new):
+    """`conditions = "flag.x"` on a chapter edge used to become one condition
+    per character — each an unknown verb, the edge silently dead."""
+    import shutil
+    from pathlib import Path
+    root = tmp_path / "c"
+    shutil.copytree(Path(__file__).resolve().parent.parent / "content", root)
+    adventure = root / "adventures" / "cripta_del_goblin.toml"
+    text = adventure.read_text(encoding="utf-8")
+    assert old in text
+    adventure.write_text(text.replace(old, new, 1), encoding="utf-8")
+    with pytest.raises(ContentError, match="must be a list"):
+        loader.load_content(root / "campaign.toml")

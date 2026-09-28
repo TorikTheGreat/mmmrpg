@@ -47,10 +47,10 @@ def allocate(locations, slots: list[int]) -> dict[str, int]:
 
 
 PRIMARY_CHANNEL = 0     # LongFast / default — NEVER carries game traffic
+# The DM's own game channel: where it announces its identity (NodeInfo),
+# so a new radio learns its key without anything going out on slot 0.
+# DMs themselves ride PKC, not this channel's key.
 DM_CHANNEL = WORLD_CHANNELS[0]
-#  Legacy: `send_dm` has ridden PKC since the RF hardening, so no DM is encrypted
-#  with a channel key any more. Kept only because the transport still validates it
-#  is not slot 0.
 SEND_GAP = 3.0          # min seconds between our transmissions (airtime courtesy)
 
 # --- readable pre-shared keys for channels that are public by design ---------

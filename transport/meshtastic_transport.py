@@ -357,4 +357,12 @@ class MeshtasticTransport(Transport):
             self._inbox.append(Message(sender, "channel", location, None, text))
 
     def close(self) -> None:
+        # Stop listening first: the host swaps in a fresh transport on every
+        # reconnect or live provisioning, and a closed one must not keep
+        # receiving the library's broadcasts until the garbage collector
+        # happens to drop it.
+        for listener, topic in ((self._on_receive, "meshtastic.receive"),
+                                (self._on_lost, "meshtastic.connection.lost")):
+            if pub.isSubscribed(listener, topic):
+                pub.unsubscribe(listener, topic)
         self._iface.close()

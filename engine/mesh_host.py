@@ -27,7 +27,7 @@ from transport.meshtastic_transport import MeshtasticTransport
 from transport.radio_config import RADIO_TOML, load_radio_config, lora_differences
 from transport.telemetry import Telemetry
 
-from . import combat, delivery, dispatch, interaction, raids, story
+from . import combat, delivery, dispatch, raids
 from .errors import ContentError, SaveError
 from .loader import (
     load_content,
@@ -146,8 +146,15 @@ def adventure_channel_plan(world: WorldState) -> list[tuple[int, str, str]]:
             for i, slot in enumerate(ADVENTURE_CHANNELS)]
 
 
+def _warn(text: str) -> None:
+    """Where the host's operator warnings go when no front-end collects them:
+    stderr. The cockpit passes its own log instead — a Textual app swallows
+    stdout/stderr, so anything printed there would never reach the GM."""
+    print(f"WARNING: {text}", file=sys.stderr)
+
+
 def provision_live_channels(world: WorldState, transport, port: str,
-                            provisioned: dict) -> object:
+                            provisioned: dict, warn=_warn) -> object:
     """Bring the DM radio up to date with what play changed: founded
     settlements, and the adventure slots when an adventure with its OWN
     frequencies starts (or ends, back to the generic ones).
@@ -173,7 +180,7 @@ def provision_live_channels(world: WorldState, transport, port: str,
     now = time.monotonic()
     if not stale or now < provisioned.get("__next_try__", 0.0):
         return transport
-    print(f"provisioning live channels: {[name for _, name, _ in stale]}")
+    warn(f"provisioning live channels: {[name for _, name, _ in stale]}")
     # Undrained messages must survive the swap: the reader thread kept
     # accepting while we slept and sent, and a founding is exactly when
     # players are typing.
@@ -196,21 +203,21 @@ def provision_live_channels(world: WorldState, transport, port: str,
             provisioned.pop("__failures__", None)
             provisioned.pop("__next_try__", None)
         else:
-            _provision_backoff(provisioned, now)
+            _provision_backoff(provisioned, now, warn)
     except Exception as e:                      # noqa: BLE001 — a radio mid-reboot
         # throws serial errors; the game must outlive its own provisioning.
-        print(f"WARNING: settlement provisioning error: {e}", file=sys.stderr)
-        _provision_backoff(provisioned, now)
+        warn(f"settlement provisioning error: {e}")
+        _provision_backoff(provisioned, now, warn)
     # The reopen sits in the same danger window (the radio may still be
     # rebooting from the writes) — retry briefly rather than die holding
     # everyone's undelivered messages.
-    fresh = open_radio(port, world, getattr(transport, "telemetry", None), attempts=5)
+    fresh = open_radio(port, world, getattr(transport, "telemetry", None), attempts=5,
+                       warn=warn)
     if fresh is None:
         # Still not back: hand it to the host's reconnection (spaced retries)
         # instead of dying — the undelivered messages go back where the
         # reconnect salvages them from.
-        print(f"WARNING: the radio on {port} did not come back after provisioning; "
-              f"reconnecting", file=sys.stderr)
+        warn(f"the radio on {port} did not come back after provisioning; reconnecting")
         for msg in pending_msgs:
             transport.inject(msg)
         transport.lost = True
@@ -221,31 +228,31 @@ def provision_live_channels(world: WorldState, transport, port: str,
 
 
 def open_radio(port: str, world: WorldState, telemetry=None, *, attempts: int = 1,
-               wait: float = 3.0):
+               wait: float = 3.0, warn=_warn):
     """Open the DM radio on the live channel map; None if it won't come up."""
     for attempt in range(attempts):
         try:
             return MeshtasticTransport(port, channel_map(world), dm_channel=DM_CHANNEL,
                                        send_gap=SEND_GAP, debug=DEBUG, telemetry=telemetry)
         except Exception as e:                  # noqa: BLE001 — a rebooting radio throws
-            print(f"WARNING: radio not up yet ({e})", file=sys.stderr)
+            warn(f"radio not up yet ({e})")
             if attempt + 1 < attempts:
                 time.sleep(wait)
     return None
 
 
-def _provision_backoff(provisioned: dict[str, str], now: float) -> None:
+def _provision_backoff(provisioned: dict, now: float, warn=_warn) -> None:
     """Exponential backoff for a failing provision — a foreign channel in the
     slot (which `provision` rightly refuses to clobber) would otherwise turn
     the main loop into a serial close/reopen storm."""
     failures = int(provisioned.get("__failures__", 0)) + 1
     provisioned["__failures__"] = failures
     provisioned["__next_try__"] = now + min(600.0, 30.0 * (2 ** failures))  # float, not a psk
-    print(f"WARNING: settlement provisioning failed ({failures}x); next try in "
-          f"{min(600, 30 * 2 ** failures)}s", file=sys.stderr)
+    warn(f"settlement provisioning failed ({failures}x); next try in "
+         f"{min(600, 30 * 2 ** failures)}s")
 
 
-def load_blocklist(path: Path, previous: set[str]) -> set[str]:
+def load_blocklist(path: Path, previous: set[str], warn=_warn) -> set[str]:
     """Read the blocklist (a JSON array of node ids), tolerating a missing file.
 
     On a malformed file the *previous* list is kept: during a playtest, a
@@ -256,17 +263,16 @@ def load_blocklist(path: Path, previous: set[str]) -> set[str]:
     except FileNotFoundError:
         return set()
     except (OSError, json.JSONDecodeError) as e:
-        print(f"WARNING: cannot read {path.name} ({e}); keeping previous blocklist",
-              file=sys.stderr)
+        warn(f"cannot read {path.name} ({e}); keeping previous blocklist")
         return previous
     if not isinstance(data, list) or not all(isinstance(n, str) for n in data):
-        print(f"WARNING: {path.name} must be a JSON array of node ids; "
-              f"keeping previous blocklist", file=sys.stderr)
+        warn(f"{path.name} must be a JSON array of node ids; keeping previous blocklist")
         return previous
     return set(data)
 
 
-def transition_aware_send(transport, replies, world, prev_map, on_send=None):
+def transition_aware_send(transport, replies, world, prev_map, on_send=None,
+                          note=print):
     """Send `replies`, correctly even when the room map just changed underneath.
 
     By the time we get here the engine may have advanced an adventure or ended
@@ -286,7 +292,7 @@ def transition_aware_send(transport, replies, world, prev_map, on_send=None):
         transport.set_channels({**prev_map, **new_map})  # old feedback + new scene-set both land
         _emit(transport, replies, on_send)
         transport.set_channels(new_map)                  # settle: receive routes to the new rooms
-        print(f"-> channels {new_map}")
+        note(f"-> channels {new_map}")
     else:
         _emit(transport, replies, on_send)
     return new_map
@@ -318,7 +324,6 @@ def main(argv: list[str] | None = None) -> int:
         print("usage: python -m engine.mesh_host <campaign.toml> <serial-port>")
         return 2
     campaign_path, port = Path(argv[0]), argv[1]
-    content = campaign_path.parent
     telemetry = Telemetry(TELEMETRY_PATH) if TELEMETRY_ON else None
     on_rx = ((lambda m: print(f"<- {m.kind} from {m.sender} ch={m.channel} {m.text!r}",
                               flush=True)) if DEBUG else None)
@@ -333,14 +338,10 @@ def main(argv: list[str] | None = None) -> int:
     except SaveError as e:
         print(f"save error: {e}\n(fix or remove the save and relaunch)")
         return 1
-    for warning in session.content.warnings():
-        print(f"WARNING: {warning}", file=sys.stderr)
     world = session.world
     if world.characters or world.running:
         print(f"restored save {session.store.path.name}: {len(world.characters)} "
               f"characters, {len(world.running)} adventures running")
-    for note in world.restore_notes:
-        print(f"WARNING: {note}", file=sys.stderr)
     if telemetry:
         telemetry.log("session_start",
                       detail=f"node={session.transport.node} world={world.world_locations}")
@@ -350,7 +351,7 @@ def main(argv: list[str] | None = None) -> int:
           f"{sorted(session.content.adventures)}  |  save: {session.store.path.name}  "
           f"|  blocked: {len(world.blocked)}")
 
-    for warning in air_warnings(session.transport):
+    for warning in session.startup_warnings():
         print(f"WARNING: {warning}", file=sys.stderr)
 
     # Interrupted turns restart at the full limit, re-announced — a node crash
@@ -421,14 +422,15 @@ class HostSession:
         refresh_labels(world, self.channels)
         self.provisioned: dict = {}
         # Reconnection: how to reopen the radio, and when to try next.
-        self.opener = (lambda: open_radio(port, world, telemetry)) if port else None
+        self.opener = ((lambda: open_radio(port, world, telemetry, warn=self._note))
+                       if port else None)
         self._reopen_at = 0.0
         self._reopen_wait = RECONNECT_FIRST_WAIT
         self._salvaged: list = []            # inbox rescued from a lost link
         self._announce_at = 0.0              # first pump announces who the DM is
         self._announced = float("-inf")      # when it last did
         self._blocklist_mtime = _mtime(BLOCKLIST_PATH)
-        world.blocked = load_blocklist(BLOCKLIST_PATH, set())
+        world.blocked = load_blocklist(BLOCKLIST_PATH, set(), self._note)
 
     @classmethod
     def boot(cls, campaign_path, *, port: str | None = None, transport=None,
@@ -461,13 +463,26 @@ class HostSession:
         return session
 
     def _note(self, text: str) -> None:
+        """A session event or warning for the operator: the front-end's log
+        when it gave one (the cockpit), stderr otherwise."""
         if self.on_note:
             self.on_note(text)
+        else:
+            _warn(text)
+
+    def startup_warnings(self) -> list[str]:
+        """What the operator must see before play starts: content hygiene,
+        what a restore had to drop, and a DM radio tuned differently from
+        `radio.toml`. Every front-end shows the same list."""
+        content = getattr(self, "content", None)     # set by boot()
+        return ((content.warnings() if content else []) + list(self.world.restore_notes)
+                + air_warnings(self.transport))
 
     def send(self, replies) -> None:
         prev = self.channels
         self.channels = transition_aware_send(self.transport, replies, self.world,
-                                              self.channels, on_send=self.on_tx)
+                                              self.channels, on_send=self.on_tx,
+                                              note=lambda _: None)   # noted below
         if self.channels != prev:
             refresh_labels(self.world, self.channels)
             self._note(f"canales: {self.channels}")
@@ -543,7 +558,8 @@ class HostSession:
         mtime = _mtime(BLOCKLIST_PATH)
         if mtime != self._blocklist_mtime:     # hot-reload: blocking mid-playtest
             self._blocklist_mtime = mtime      # must not need a restart
-            self.world.blocked = load_blocklist(BLOCKLIST_PATH, self.world.blocked)
+            self.world.blocked = load_blocklist(BLOCKLIST_PATH, self.world.blocked,
+                                                self._note)
             self._note(f"blocklist: {len(self.world.blocked)} nodos")
         for msg in self.transport.receive():
             if self.on_rx:
@@ -556,12 +572,7 @@ class HostSession:
                 if self.port is not None:
                     time.sleep(REPLY_DELAY)   # let the sender's radio free up
             self.send(replies)
-        timed = (combat.tick(self.world, now) + raids.tick(self.world, now)
-                 + interaction.tick_scenes(self.world, now))
-        if timed:
-            # Only the ticks mutate between messages; on a quiet second the
-            # story/quest sweep has nothing to find and the SBC skips it.
-            timed += dispatch.aftermath(self.world)
+        timed = dispatch.tick(self.world, now)
         if timed:
             self.store.save(snapshot(self.world))
         self.send(timed)
@@ -569,7 +580,8 @@ class HostSession:
             # A founding (or key rotation) makes the radio stale: write the
             # settlement slots and swap in the reopened transport.
             new_transport = provision_live_channels(self.world, self.transport,
-                                                  self.port, self.provisioned)
+                                                  self.port, self.provisioned,
+                                                  warn=self._note)
             if new_transport is not self.transport:
                 self.transport = new_transport
                 self._announce_at = 0.0           # a rebooted radio: say who we are again

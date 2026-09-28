@@ -32,7 +32,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from engine import combat, dispatch, raids                                     # noqa: E402
+from engine import dispatch, raids                                             # noqa: E402
 from engine.loader import load_content                                         # noqa: E402
 from engine.mesh_host import channel_map, refresh_labels, transition_aware_send  # noqa: E402
 from engine.state import WorldState                                            # noqa: E402
@@ -89,8 +89,7 @@ def main() -> int:
             channels = transition_aware_send(
                 dm, replies, world, channels,
                 on_send=lambda r: log(f"  DM->RF  {r.kind}->{r.target} {r.text!r}"))
-        timed = (combat.tick(world, now) + raids.tick(world, now)
-                 + dispatch.aftermath(world))
+        timed = dispatch.tick(world, now)
         channels = transition_aware_send(
             dm, timed, world, channels,
             on_send=lambda r: log(f"  DM->RF* {r.kind}->{r.target} {r.text!r}"))

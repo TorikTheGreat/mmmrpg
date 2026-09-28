@@ -177,3 +177,24 @@ def test_no_announcement_without_a_mac():
     t = _announcer({"id": "!1c5f59f8", "longName": "GM_demo", "macaddr": "AAAAAAAA"})
     t.announce()
     assert t._iface.sent == []
+
+
+def test_a_closed_transport_stops_listening():
+    """Every reconnect swaps transports; the old one must not keep hearing."""
+    from pubsub import pub
+    from transport.meshtastic_transport import MeshtasticTransport
+
+    class _Iface:
+        closed = False
+
+        def close(self):
+            self.closed = True
+
+    t = object.__new__(MeshtasticTransport)
+    t._iface = _Iface()
+    pub.subscribe(t._on_receive, "meshtastic.receive")
+    pub.subscribe(t._on_lost, "meshtastic.connection.lost")
+    t.close()
+    assert not pub.isSubscribed(t._on_receive, "meshtastic.receive")
+    assert not pub.isSubscribed(t._on_lost, "meshtastic.connection.lost")
+    assert t._iface.closed

@@ -78,6 +78,19 @@ def test_a_second_speaker_listens_until_the_voice_lapses():
     assert interaction.scene_speaker(w, "guarida") == "J2"     # the voice is theirs now
 
 
+def test_every_loop_runs_the_scene_clock():
+    """The host, the terminal simulator and the RF scripts all tick through
+    `dispatch.tick`; the simulator once had its own copy without the scene
+    clock, so a silent voice never lapsed there."""
+    from engine.dispatch import tick
+    w = new_world()
+    inst = _party_in(w, "la_guarida")
+    inst.chapter().npcs.append(NpcPlacement(npc="borin", location="guarida"))
+    _ch(w, "J1", "guarida", "!hablar borin", now=0.0)
+    assert any("se queda callado" in r.text
+               for r in tick(w, w.campaign.turn_limit + 1))
+
+
 def test_world_channels_stay_private():
     w = new_world()
     with_char(w, "J1", location="taberna")

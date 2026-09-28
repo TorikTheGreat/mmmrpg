@@ -16,7 +16,7 @@ from pathlib import Path
 
 from transport.sim import SimTransport, format_incoming, format_outgoing, parse_line
 
-from . import combat, dispatch, raids, story
+from . import dispatch
 from .errors import ContentError
 from .loader import load_content
 from .state import WorldState
@@ -62,11 +62,9 @@ def _repl(world: WorldState, transport: SimTransport) -> None:
 
         now = time.monotonic()
         before = len(transport.outbox)
-        # Advance the turn machine for the real time elapsed since the last input
-        # (in a headless deployment a background loop would call this on a timer).
-        dispatch.send(transport, combat.tick(world, now))
-        dispatch.send(transport, raids.tick(world, now))
-        dispatch.send(transport, dispatch.aftermath(world))   # e.g. a defeat on expiry
+        # Time only moves here when you type: catch up on what the elapsed
+        # seconds did (turns expiring, raids, a scene's voice lapsing) first.
+        dispatch.send(transport, dispatch.tick(world, now))
 
         tag, *rest = parse_line(line, dm_node=transport.dm_node)
         if tag == "player":

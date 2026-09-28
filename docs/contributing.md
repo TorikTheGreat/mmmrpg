@@ -46,7 +46,7 @@ Load-bearing rules you should not "fix" without reading DESIGN first:
 ## Working on it
 
 ```bash
-python -m venv .venv && .venv/bin/pip install -e ".[dev]"   # or pip install meshtastic pytest
+python -m venv .venv && .venv/bin/pip install -e ".[dev]"   # radio + terminal UIs + pytest
 .venv/bin/python -m pytest -q          # the whole suite, seconds, no hardware
 ```
 

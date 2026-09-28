@@ -195,6 +195,8 @@ class Cabina(App):
         s.on_note = lambda t: self.call_from_thread(self._log, f"[yellow]{t}[/yellow]")
         self._log(f"[b]cabina lista[/b] — {'SIMULADOR' if self.sim else 'radio'} · "
                   f"save {s.store.path.name} · «i» habla como jugador, «q» sale")
+        for warning in s.startup_warnings():
+            self._log(f"[yellow]AVISO: {warning}[/yellow]")
         self.run_worker(self._pump_forever, thread=True, exclusive=True)
 
     # --- the single owner of the world ---------------------------------

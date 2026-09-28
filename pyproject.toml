@@ -1,19 +1,27 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "mmmrpg"
 version = "0.0.1"
-description = "Massively Multiplayer Meshed RPG — motor determinista de texto sobre malla LoRa"
+description = "Massively Multiplayer Meshed RPG — a deterministic text game engine over a LoRa mesh"
 requires-python = ">=3.11"
-dependencies = []          # el runtime del motor no depende de nada externo (tomllib es stdlib)
+dependencies = []          # the engine itself needs nothing outside the stdlib (tomllib)
 
 [project.optional-dependencies]
-radio = ["meshtastic"]     # transporte real (serial LoRa)
-ui = ["textual"]           # las interfaces de terminal (ui/cabina.py, ui/jugador.py)
+radio = ["meshtastic", "qrcode[pil]"]   # real radios; qrcode for `setup_channels.py --qr`
+ui = ["textual"]                        # the terminal front-ends (ui/cabina.py, ui/jugador.py)
+dev = ["mmmrpg[radio,ui]", "pytest"]    # everything the test suite imports
 
-# Dev: pytest (tests), graphviz (visualizador de sandbox.ipynb). Instalar aparte.
+# The repo root also holds content, docs and runtime data (saves, notes), so
+# the packages are named: automatic discovery refuses a root with many dirs.
+[tool.setuptools]
+packages = ["engine", "transport", "ui"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["."]         # para que `import engine` funcione al correr pytest desde la raíz
+pythonpath = ["."]         # so `import engine` works when pytest runs from the root
 
 # Mutation testing (dev: `pip install mutmut`; run `mutmut run`, then
 # `mutmut results`). Mutates the engine only; the rest is copied so the

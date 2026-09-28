@@ -207,3 +207,26 @@ def test_a_failed_announcement_is_retried_soon(tmp_path):
     assert t.announced == 0
     s.pump_once(now=host.ANNOUNCE_MIN_GAP + 1)     # retried within a minute
     assert t.announced == 1
+
+
+def test_the_operator_sees_warnings_in_the_front_end_not_on_stderr(tmp_path, monkeypatch,
+                                                                    capsys):
+    """The cockpit is a Textual app: whatever the host printed never reached
+    the GM. Warnings go to the session's `on_note` when a front-end gave one."""
+    import engine.mesh_host as host
+    bad = tmp_path / "blocklist.json"
+    bad.write_text("{not json", encoding="utf-8")
+    monkeypatch.setattr(host, "BLOCKLIST_PATH", bad)
+    notes = []
+    HostSession.boot(CAMPAIGN, transport=SimTransport(),
+                     save_path=tmp_path / "save.json", on_note=notes.append)
+    assert any("blocklist" in n for n in notes)
+    assert "blocklist" not in capsys.readouterr().err
+
+
+def test_every_front_end_gets_the_same_startup_warnings(tmp_path):
+    s = _session(tmp_path)
+    s.world.restore_notes.append("dropped a stale conversation")
+    warnings = s.startup_warnings()
+    assert "dropped a stale conversation" in warnings
+    assert warnings[:len(s.content.warnings())] == s.content.warnings()
