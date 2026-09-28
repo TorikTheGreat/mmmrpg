@@ -178,7 +178,7 @@ class Monster:
     #  How this creature reacts when its perception beats a sneaker (Marco's
     #  design: the reaction is content vocabulary, like `on_death`):
     #  "shout" (default: a beast shrieks — public discovery), "quiet" (it saw
-    #  you and keeps it to itself: only the visto_por flag), "attack" (it
+    #  you and keeps it to itself: only the seen_by flag), "attack" (it
     #  pounces: public discovery + combat, with the free surprise strike).
     description: str = ""
 
@@ -242,7 +242,7 @@ class Adventure:
     #  `[abandon]`: what walking out mid-adventure costs — the DESIGNER's call
     #  (Marco, 2026-09-24: it depends on the narrative). Speaks the option
     #  vocabulary (lore, effects, flags, world flags, announce). Absent = free.
-    #  Either way the engine marks the leaver `abandono.<adventure>`, so any
+    #  Either way the engine marks the leaver `abandoned.<adventure>`, so any
     #  NPC or quest can react later.
     start_chapter: str = ""
     chapters: dict[str, Chapter] = field(default_factory=dict)
@@ -274,6 +274,7 @@ class Campaign:
     settlements: dict[str, "Settlement"] = field(default_factory=dict)
     turn_limit: int = 120     # seconds a combat turn lasts before it expires
     welcome: str = ""
+    language: str = "es"      # the player-facing words the engine speaks (engine/vocab.py)
     adventure_channel: str = "aventura"
     #  The adventure slots' radio names are `<adventure_channel>1`, `…2`,
     #  shared by EVERY adventure and keyed with the campaign's own key (Marco,
@@ -552,7 +553,7 @@ class Npc:
     name: str
     description: str = ""
     perception: int = 0     # an NPC who notices a sneaker leaves a mark:
-    #                         the engine raises `visto_por.<npc_id>` on them
+    #                         the engine raises `seen_by.<npc_id>` on them
     on_noticing: str = "quiet"
     #  "quiet" (default: people remember and say nothing — the flag is the
     #  memory) or "shout" (a guard raises the alarm: public discovery).

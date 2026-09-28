@@ -26,6 +26,7 @@ import os
 import random
 from pathlib import Path
 
+from . import reserved_flags
 from .errors import SaveError
 from .model import STATS, Adventure, Campaign, Faction, Monster, Npc, Origin, Quest
 from .state import (
@@ -34,7 +35,7 @@ from .state import (
     roll_effect,
 )
 
-SAVE_FORMAT = 4     # bump on breaking layout changes, so old saves can be migrated
+SAVE_FORMAT = 5     # bump on breaking layout changes, so old saves can be migrated
 # 1 -> 2: pending entries carry a `kind` discriminator, roster entries became
 # {home, door} objects, `dialogue_counter` joined the counters, and the world
 # gained `world_flags` plus per-character `quests` (objective named by id).
@@ -45,6 +46,9 @@ SAVE_FORMAT = 4     # bump on breaking layout changes, so old saves can be migra
 # mid-save monster only picks up its content stats when it respawns.
 # 3 -> 4: monsters carry `on_noticing` (their reaction to catching a sneaker,
 # Marco's design). Migrated to "shout" — the pre-existing behavior.
+# 4 -> 5 (2026-09-27): the flag names the engine reserves became English
+# (`vencio.` -> `defeated.`, `visto_por.` -> `seen_by.`, ... see
+# engine/reserved_flags.py): renamed on characters and in pending creations.
 
 
 # --- snapshot: WorldState -> plain dict --------------------------------
@@ -274,6 +278,18 @@ def _migrate(data: dict) -> object:
             for m in inst.get("monsters", {}).values():
                 m.setdefault("on_noticing", "shout")
         data["save_format"] = 4
+    if data.get("save_format") == 4:                       # 4 -> 5: English flag names
+        def renamed(flag: str) -> str:
+            for old, new in reserved_flags.LEGACY_PREFIXES.items():
+                if flag.startswith(old):
+                    return new + flag[len(old):]
+            return flag
+        holders = list(data.get("characters", {}).values()) + [
+            p for p in data.get("pending", {}).values() if p.get("kind") == "creation"]
+        for holder in holders:
+            if isinstance(holder.get("flags"), list):
+                holder["flags"] = [renamed(f) for f in holder["flags"]]
+        data["save_format"] = 5
     return data.get("save_format")
 
 

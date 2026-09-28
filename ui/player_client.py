@@ -1,4 +1,4 @@
-"""El cliente de jugador — one window, many players (Textual TUI).
+"""The player client — one window, many players (Textual TUI).
 
 A tab per radio (or per simulated player): channel list with unread badges,
 the selected feed's log, your character sheet (the last `estado` line the
@@ -7,9 +7,9 @@ free notes pad that persists per tab. The input line talks to whatever feed
 is selected: a room broadcasts, «✉ DM» writes the engine. `d` sends a
 player-to-player DM — node to node, the engine never sees it.
 
-    python -m ui.jugador --radio /dev/ttyACM0 --radio /dev/ttyUSB1
-    python -m ui.jugador --sim J1 --sim J2
-    python -m ui.jugador --radio /dev/ttyACM0
+    python -m ui.player_client --radio /dev/ttyACM0 --radio /dev/ttyUSB1
+    python -m ui.player_client --sim J1 --sim J2
+    python -m ui.player_client --radio /dev/ttyACM0
 
 Same threading contract as the cockpit: links are touched only by the pump
 worker; the UI enqueues sends and receives feed lines via call_from_thread.
@@ -26,7 +26,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from textual.app import App, ComposeResult                          # noqa: E402
-from textual.binding import Binding                                 # noqa: E402
 from textual.containers import Horizontal, Vertical                 # noqa: E402
 from textual.widgets import (                                       # noqa: E402
     Footer, Header, Input, OptionList, RichLog, Static, TabbedContent, TabPane,
@@ -35,16 +34,18 @@ from textual.widgets import (                                       # noqa: E402
 from textual.widgets.option_list import Option                      # noqa: E402
 from textual.worker import get_current_worker                       # noqa: E402
 
-from ui.cabina import Prompt                                        # noqa: E402
+from engine import vocab                                           # noqa: E402
+from ui.gm_cockpit import Prompt                                        # noqa: E402
 from ui.links import DM_FEED, Feed, SerialLink, SimHub, radio_rooms  # noqa: E402
 
 POLL = 0.5
-NOTES_DIR = Path(__file__).resolve().parent.parent / "notas"
+NOTES_DIR = Path(__file__).resolve().parent.parent / "notes"
 
 
 def _looks_like_status(text: str) -> bool:
-    """The character sheet line, recognized from the traffic itself."""
-    return "PV " in text and "Oro" in text
+    """The character sheet line, recognized from the traffic itself (by words
+    every `estado` sheet carries — the client never peeks at engine state)."""
+    return all(marker in text for marker in vocab.STATUS_MARKERS)
 
 
 class Pane:
@@ -57,7 +58,7 @@ class Pane:
             self.feeds[room] = []
         self.unread: dict[str, int] = {}
         self.selected = DM_FEED
-        self.status_line = "[dim]— sin estado aún: escribe «estado» —[/dim]"
+        self.status_line = f"[dim]{vocab.UI_NO_STATUS_YET}[/dim]"
 
     def deliver(self, feed: Feed) -> None:
         self.feeds.setdefault(feed.channel, []).append(
@@ -68,7 +69,7 @@ class Pane:
             self.unread[feed.channel] = self.unread.get(feed.channel, 0) + 1
 
     def local_echo(self, channel: str, text: str) -> None:
-        self.feeds.setdefault(channel, []).append(f"[cyan]vos[/cyan] {text}")
+        self.feeds.setdefault(channel, []).append(f"[cyan]{vocab.UI_YOU}[/cyan] {text}")
 
     def channel_options(self) -> list[Option]:
         out = []
@@ -80,29 +81,27 @@ class Pane:
         return out
 
 
-class Jugador(App):
-    TITLE = "MMMRPG — Cliente de jugador"
+class PlayerClient(App):
     CSS = """
-    .canales { width: 22%; border: solid $primary; }
+    .channels { width: 22%; border: solid $primary; }
     .log     { width: 52%; border: solid $secondary; }
-    .lateral { width: 26%; }
+    .side    { width: 26%; }
     .stats   { height: 7; border: solid $accent; padding: 0 1; }
-    .notas   { height: 1fr; border: solid $accent; }
-    .entrada { dock: bottom; }
+    .notes   { height: 1fr; border: solid $accent; }
+    .input   { dock: bottom; }
     #prompt-box { width: 60; padding: 1 2; background: $surface;
                   border: thick $primary; align: center middle; }
     Prompt { align: center middle; }
     """
-    BINDINGS = [
-        Binding("q", "quit", "Salir"),
-        Binding("d", "dm_jugador", "DM a otro jugador"),
-    ]
-
     def __init__(self, panes: list[Pane], hub: SimHub | None) -> None:
         super().__init__()
         self.panes = panes
         self.hub = hub
         self._sends: queue.Queue = queue.Queue()
+        # Read now, not at import: the loaded campaign chose the language.
+        self.title = vocab.UI_CLIENT_TITLE
+        self.bind("q", "quit", description=vocab.UI_QUIT)
+        self.bind("d", "dm_player", description=vocab.UI_DM_PLAYER)
 
     # --- layout --------------------------------------------------------
     def compose(self) -> ComposeResult:
@@ -113,16 +112,16 @@ class Jugador(App):
                     with Vertical():
                         with Horizontal():
                             yield OptionList(*pane.channel_options(),
-                                             id=f"canales{i}", classes="canales")
+                                             id=f"channels{i}", classes="channels")
                             yield RichLog(id=f"log{i}", classes="log",
                                           markup=True, wrap=True)
-                            with Vertical(classes="lateral"):
+                            with Vertical(classes="side"):
                                 yield Static(pane.status_line, id=f"stats{i}",
                                              classes="stats")
-                                yield TextArea(self._load_notes(pane), id=f"notas{i}",
-                                               classes="notas")
-                        yield Input(placeholder="escribí y Enter…",
-                                    id=f"entrada{i}", classes="entrada")
+                                yield TextArea(self._load_notes(pane), id=f"notes{i}",
+                                               classes="notes")
+                        yield Input(placeholder=vocab.UI_TYPE_HERE,
+                                    id=f"input{i}", classes="input")
         yield Footer()
 
     def on_mount(self) -> None:
@@ -168,7 +167,7 @@ class Jugador(App):
         self._rebuild_channels(i)
 
     def _rebuild_channels(self, i: int) -> None:
-        lst = self.query_one(f"#canales{i}", OptionList)
+        lst = self.query_one(f"#channels{i}", OptionList)
         lst.clear_options()
         lst.add_options(self.panes[i].channel_options())
 
@@ -188,7 +187,7 @@ class Jugador(App):
         for line in pane.feeds.get(pane.selected, []):
             log.write(line)
         self._rebuild_channels(i)
-        self.query_one(f"#entrada{i}", Input).focus()
+        self.query_one(f"#input{i}", Input).focus()
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         text = event.value.strip()
@@ -198,14 +197,14 @@ class Jugador(App):
         pane = self.panes[i]
         event.input.value = ""
         pane.local_echo(pane.selected, text)
-        self.query_one(f"#log{i}", RichLog).write(f"[cyan]vos[/cyan] {text}")
+        self.query_one(f"#log{i}", RichLog).write(f"[cyan]{vocab.UI_YOU}[/cyan] {text}")
         link, channel = pane.link, pane.selected
         if channel == DM_FEED:
             self._sends.put(lambda: link.dm_engine(text))
         else:
             self._sends.put(lambda: link.say(channel, text))
 
-    def action_dm_jugador(self) -> None:
+    def action_dm_player(self) -> None:
         try:
             active = self.query_one(TabbedContent).active or "tab0"
             i = int(active.removeprefix("tab"))
@@ -214,17 +213,18 @@ class Jugador(App):
         pane = self.panes[i]
 
         def submitted(values: dict | None) -> None:
-            if not values or not values.get("nodo") or not values.get("texto"):
+            if not values or not values.get("node") or not values.get("text"):
                 return
-            node, text = values["nodo"], values["texto"]
-            pane.local_echo(DM_FEED, f"(a {node}) {text}")
+            node, text = values["node"], values["text"]
+            pane.local_echo(DM_FEED, vocab.UI_DM_PLAYER_ECHO.format(node=node, text=text))
             if pane.selected == DM_FEED:
                 self.query_one(f"#log{i}", RichLog).write(
-                    f"[cyan]vos → {node}[/cyan] {text}")
+                    f"[cyan]{vocab.UI_YOU} → {node}[/cyan] {text}")
             self._sends.put(lambda: pane.link.dm_player(node, text))
 
-        self.push_screen(Prompt("DM a otro jugador (el motor no lo ve)",
-                                [("nodo", "J2 / !a1b2c3d4"), ("texto", "…")]),
+        self.push_screen(Prompt(vocab.UI_DM_PLAYER_PROMPT,
+                                [("node", vocab.UI_FIELD_NODE, "J2 / !a1b2c3d4"),
+                                 ("text", vocab.UI_FIELD_TEXT, "…")]),
                          submitted)
 
     def _toast(self, text: str) -> None:
@@ -239,7 +239,7 @@ class Jugador(App):
         NOTES_DIR.mkdir(exist_ok=True)
         for i, pane in enumerate(self.panes):
             try:
-                text = self.query_one(f"#notas{i}", TextArea).text
+                text = self.query_one(f"#notes{i}", TextArea).text
                 (NOTES_DIR / f"{pane.link.label}.md").write_text(text)
             except Exception:
                 pass                       # notes must never block shutdown
@@ -267,7 +267,7 @@ def main(argv: list[str] | None = None) -> int:
         rooms = radio_rooms(args.campaign)
         for port in args.radio:
             panes.append(Pane(SerialLink(port, rooms, dm_node=args.dm)))
-    Jugador(panes, hub).run()
+    PlayerClient(panes, hub).run()
     return 0
 
 

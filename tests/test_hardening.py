@@ -124,7 +124,7 @@ def test_healing_stops_at_max_hp():
 def test_a_caged_player_cannot_abandon_the_adventure():
     w = new_world()
     _party_in_guarida(w, ("J1",))
-    w.characters["J1"].flags.add("atrapado.red")
+    w.characters["J1"].flags.add("trapped.red")
     _dm(w, "J1", "abandonar")
     assert w.characters["J1"].adventure == "la_bodega_del_cuervo"
 

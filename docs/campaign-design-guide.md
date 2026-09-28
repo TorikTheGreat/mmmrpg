@@ -90,7 +90,7 @@ Rules learnt the hard way, mostly on real radios. Each has a reason. A rule mark
 15. **Radio names are unique.** This covers world rooms, settlements, secret
     channels and adventure frequencies. **(checked)**
 16. **Leaving has a price only if you give it one.** Players can always
-    `abandonar`; the engine marks `abandono.<id>`. Say what it costs in
+    `abandonar`; the engine marks `abandoned.<id>`. Say what it costs in
     `[abandon]`, or let an NPC remember it later.
 
 Open question (Marco, 2026-09-25): whether leaving an important question
@@ -132,6 +132,8 @@ id = "mi_campania"          # machine key; saves name it — never rename casual
 name = "Mi campaña"
 description = "Una línea que venda el mundo."
 key_phrase = "miCampania"   # becomes the readable PSK of the public channels
+language = "es"             # the engine's player-facing words (commands, system
+                            # messages); default "es". Your content's text is yours.
 turn_limit = 120            # seconds per combat turn (and per voice in a scene)
 welcome = "Mira, la pregonera, enseña a los recién llegados: «hablar Mira»."
                             # said to every newborn after their sheet: where to start
@@ -205,14 +207,14 @@ mechanics that don't exist yet.
 | `quest.<id>` | they finished that sidequest |
 | `faction.<id>` | they belong to it (`faction.none` = unaffiliated) |
 | `settlement.<id>` | that settlement has been founded |
-| `hitos.<categoría>.<n>` | they hold at least n milestones of that category (§11) |
+| `milestones.<category>.<n>` | they hold at least n milestones of that category (§11) |
 | `not.<any of the above>` | the negation: `not.flag.acepte_el_encargo` |
 
 `not.` is how you offer a job only to who hasn't taken it, or play a main
 adventure once: `not.world.hierro_recuperado`. Careful with typos: an
 unknown verb is false, so `not.<unknown>` is TRUE. The loader warns about
 unknown names after `flag.`, `world.`, `has.`, `faction.`, `settlement.` and
-`hitos.`, negated or not — but **not** after `quest.`, and not about an
+`milestones.`, negated or not — but **not** after `quest.`, and not about an
 unknown verb. Two common slips it will not catch: a reputation mark is read
 as `flag.rep.x` (there is no `rep.` verb), and an item as `has.x` (there is
 no `item.` verb).
@@ -231,15 +233,16 @@ Flags the engine raises for you (wire your content to them):
 | *(instance)* your `on_death` name | that placed creature dies |
 | *(instance)* your `on_all_down` name | every present member is down |
 | *(world)* a chapter's `set_world_flags` | the chapter is entered |
-| *(character)* `visto_por.<id>` | that NPC/creature caught them sneaking |
-| *(character)* `vencio.<creature>` | that creature died with them in the fight |
-| *(character)* `abandono.<id>` | they walked out of that adventure or quest |
+| *(character)* `seen_by.<id>` | that NPC/creature caught them sneaking |
+| *(character)* `defeated.<creature>` | that creature died with them in the fight |
+| *(character)* `abandoned.<id>` | they walked out of that adventure or quest |
 
-Namespaces with engine meaning on characters: `visto_por.*`, `vencio.*` and
-`abandono.*` (engine raises, you read) and `atrapado.*` (**you** raise/clear,
+Namespaces with engine meaning on characters: `seen_by.*`, `defeated.*` and
+`abandoned.*` (engine raises, you read) and `trapped.*` (**you** raise/clear,
 engine reads: any such flag blocks ALL movement — the flag is the cage,
-`clear_flags` is the key). By convention, reputation marks live under
-`rep.*` (yours entirely).
+`clear_flags` is the key). These names are the engine's, in English
+whatever your campaign's language (`engine/reserved_flags.py` lists them).
+By convention, reputation marks live under `rep.*` (yours entirely).
 
 ## 4. The interaction graph
 
@@ -463,9 +466,9 @@ so that groups converge rather than compete for the slot.
 
 **Abandoning.** A player can always `abandonar` an adventure (not mid-fight)
 and go back to where they entered. What that costs is yours to decide: the
-engine marks them `abandono.<adventure>` for any NPC or quest to read, and
+engine marks them `abandoned.<adventure>` for any NPC or quest to read, and
 runs your optional `[abandon]` block (lore, effects, flags, world flags,
-announce). Quests can be abandoned too (`abandono.<quest>`); an abandoned
+announce). Quests can be abandoned too (`abandoned.<quest>`); an abandoned
 quest won't restart by its own `start_when`.
 
 **Repeatable adventures** (periodic, with different endings each time) come
@@ -491,7 +494,7 @@ perception = 40        # optional (default 0): rolls against sneakers
 initiative = 8         # optional: d20 + this orders combat rounds
 on_noticing = "shout"  # what catching a sneaker means:
                        #   "shout"  – public discovery (monster default)
-                       #   "quiet"  – says nothing; only visto_por.<id> marks
+                       #   "quiet"  – says nothing; only seen_by.<id> marks
                        #   "attack" – pounces: discovery + a free surprise strike
 description = "Una pequeña y fea criatura."
 ```
@@ -547,7 +550,7 @@ prompt = "«¿Y tú qué miras? Esto es propiedad del Cuervo.»"
   `attack` is the character's base ATQ, **without** the equipped weapon
   (their `estado` shows it with the weapon; see §14).
 - `creature` goes on an ending. `retreats` removes the creature from the
-  room and grants no `vencio.*` (nobody beat it); `attacks` starts a fight
+  room and grants no `defeated.*` (nobody beat it); `attacks` starts a fight
   with its free strike.
 - Give the edge that the creature's death opens a twin that reads your
   `set_adventure_flags`, so talking gets the players through as well as
@@ -672,9 +675,9 @@ both equipment and usable, a radio name used twice, options over the cap.
 **Warnings** point at what will probably go wrong in play:
 
 - flags read but never raised, and flags cleared but never set;
-- unknown names after `has.`, `faction.`, `settlement.`, `hitos.` (and a
+- unknown names after `has.`, `faction.`, `settlement.`, `milestones.` (and a
   malformed or zero `hitos` count, or a category nothing grants);
-- typos after the engine's namespaces `vencio.`, `abandono.`, `visto_por.`;
+- typos after the engine's namespaces `defeated.`, `abandoned.`, `seen_by.`;
 - verbs a chapter edge doesn't understand (§3);
 - a settlement nothing founds, a secret channel nothing gives;
 - text over budget: option lists, narration that will be split, lore,
@@ -705,20 +708,20 @@ which use real entropy on purpose.
 ## 11. Milestones: the braided progression
 
 There are no levels. Progression is **milestones**: flags you declare under
-the convention `hito.<categoría>.<id>`, granted through the ordinary
+the convention `milestone.<category>.<id>`, granted through the ordinary
 vocabulary (`set_flags` from any option, quest or origin), and read in bulk
-by the counting condition `hitos.<categoría>.<n>` — "at least n milestones
+by the counting condition `milestones.<category>.<n>` — "at least n milestones
 in that category". The world reacts to accumulated *weight*, not to a
 resume: new content deposits milestones into a category and every existing
 reader honors them without being edited.
 
 ```toml
 # Granting one (anywhere set_flags works):
-set_flags = ["hito.combate.la_espada_de_la_piedra"]
+set_flags = ["milestone.combate.la_espada_de_la_piedra"]
 
 # Reading weight (anywhere conditions work):
-conditions = ["hitos.combate.3"]      # novice-tier combat content
-conditions = ["hitos.politica.15"]    # veteran-tier political content
+conditions = ["milestones.combate.3"]      # novice-tier combat content
+conditions = ["milestones.politica.15"]    # veteran-tier political content
 ```
 
 **Thresholds are stages, not rankings.** 3-of-20 means "novice" and gates
@@ -728,7 +731,7 @@ rooms. (It IS tuning: adding many *easy* milestones to a category speeds up
 the early thresholds.)
 
 **The engine's first-times feed it.** When a creature dies, every combatant
-earns `vencio.<criatura>` (silent, participation-credited, unrepeatable).
+earns `defeated.<criatura>` (silent, participation-credited, unrepeatable).
 Convert firsts into milestones with a *recognition quest* — the quest
 system IS the threshold machine, so train-by-use costs no new mechanics:
 
@@ -736,17 +739,17 @@ system IS the threshold machine, so train-by-use costs no new mechanics:
 [quest]
 id = "fama_de_cazador"
 name = "Fama de cazador"
-start_when = ["flag.vencio.goblin"]        # begins with your first kill
+start_when = ["flag.defeated.goblin"]        # begins with your first kill
 
 [[objectives]]
 id = "tres_bestias"
 description = "Véncelas todas: goblin, bandido, y el Cuervo."
-done_when = ["flag.vencio.goblin", "flag.vencio.bandido", "flag.vencio.cuervo"]
+done_when = ["flag.defeated.goblin", "flag.defeated.bandido", "flag.defeated.cuervo"]
 
 [complete]
 lore = "Ya no te miran como a un aldeano con espada."
 effects = { attack = "+1", max_hp = "+1d4" }         # the "training"
-set_flags = ["hito.combate.fama_de_cazador"]          # the weight
+set_flags = ["milestone.combate.fama_de_cazador"]          # the weight
 announce = "Se corre la voz: hay un cazador de verdad en el pueblo."
 ```
 
@@ -759,19 +762,19 @@ table (first matching rule wins):
 monster = "bandido"
 location = "camino"
   [[chapters.x.encounters.stances]]
-  when = ["hitos.politica.5"]
+  when = ["milestones.politica.5"]
   targeting = "avoid"        # a common bandit won't touch someone important
 
 [[raids]]
 # ...
   [[raids.stances]]
-  when = ["hitos.combate.10"]
+  when = ["milestones.combate.10"]
   chance_mod = -60           # robbing a famous hunter is bad business
 ```
 
 Milestones are unrepeatable by construction (flags are sets), so the system
 is grind-proof: design them as *firsts and feats*, and the pace of play
-stays honest. The loader warns when a `hitos.*` read names a category
+stays honest. The loader warns when a `milestones.*` read names a category
 nothing grants.
 
 ### Designer rumors
@@ -781,7 +784,7 @@ Rumors don't wait for other campaigns to exist — they are content you author
 dialogue step whose options are threads to pull. See the tabernero's
 `mentidero` step: each rumor's `conditions` make the board **evolve** — what
 is told changes with the world (`world.*` gates), with who is asking
-(`hitos.*` gates for personalized gossip), or never (flavor, like news from
+(`milestones.*` gates for personalized gossip), or never (flavor, like news from
 far away). In a game with no graphics, rumors are the cheapest imagination
 fuel you can print: they suggest without showing.
 

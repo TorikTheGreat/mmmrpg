@@ -32,14 +32,13 @@ import random
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 
-from engine import settlements, story
+from engine import reserved_flags, settlements, story, vocab
 from engine.delivery import PACKET_BUDGET, pack
 from engine.dispatch import handle_message
 from engine.interaction import LEAVE_CHOICE, _graph_of
-from engine.state import PendingCreation, PendingDialogue, QuestProgress
-from engine.vocab_es import END_MARK
-from helpers import new_world, with_char
 from engine.message import Message
+from engine.state import PendingCreation, PendingDialogue, QuestProgress
+from helpers import new_world, with_char
 
 MAX_DEPTH = 14
 MAX_BRANCHES = 4000          # per conversation; hitting it is itself reported
@@ -124,10 +123,10 @@ def _apply_profile(world, node, char, profile) -> bool:
             char.faction = "" if arg == "none" else arg
         elif verb == "quest":
             char.quests[arg] = QuestProgress(objective=0, done=True)
-        elif verb == "hitos":
+        elif verb == reserved_flags.MILESTONES:
             cat, _, n = arg.partition(".")
             for i in range(int(n or 1)):
-                char.flags.add(f"hito.{cat}.explorer{i}")
+                char.flags.add(f"{reserved_flags.MILESTONE}{cat}.explorer{i}")
         elif verb == "settlement":
             settlements.found(world, node, char, arg)
         else:
@@ -235,7 +234,7 @@ def _walk(report, label, world, node, *, channel=None, depth=0, seen=None):
             after = w2.pending.get(node)
             if not isinstance(after, (PendingDialogue, PendingCreation)) \
                     and isinstance(pending, PendingDialogue) \
-                    and not any(END_MARK in r.text for r in packets):
+                    and not any(vocab.END_MARK in r.text for r in packets):
                 report.issue(where, "the conversation ended without «[fin]»")
             _walk(report, label, w2, node, channel=channel, depth=depth + 1, seen=seen)
         if option is not None and _costs_gold(option):

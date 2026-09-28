@@ -17,8 +17,7 @@ as dialogue: private by default, public only where content says so
 
 from __future__ import annotations
 
-from . import render, settlements
-from . import vocab_es as vocab
+from . import render, reserved_flags, settlements, vocab
 from .reply import Reply
 from .state import Character, QuestProgress, WorldState, apply_effects
 
@@ -63,7 +62,7 @@ def _auto_start(world: WorldState, node: str, char: Character) -> list[Reply]:
     replies: list[Reply] = []
     for quest_id, quest in world.quests.items():
         if (quest.start_when and quest_id not in char.quests
-                and f"abandono.{quest_id}" not in char.flags     # they said no
+                and reserved_flags.ABANDONED + quest_id not in char.flags     # they said no
                 and all(world.condition_met(char, c) for c in quest.start_when)):
             replies += grant(world, node, char, quest_id)
     return replies

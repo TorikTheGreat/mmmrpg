@@ -132,6 +132,15 @@ aventura a la vez, que el diseño descarta.
   las capas; retirados `transport/client.py`, el REPL de `python -m
   transport`, `rf_playtest.py`, `poc_adventure.toml` y `sandbox.ipynb`.
   Pendiente: `LEGACY_NAMES`, cuando las radios se reaprovisionen.
+- **Fase 2 (hecha, 2026-09-27):** `engine/vocab.py` elige el idioma
+  (`[campaign] language`, "es" por defecto) en vez de importar `vocab_es` en
+  15 módulos; `ui/cabina.py` -> `ui/gm_cockpit.py` y `ui/jugador.py` ->
+  `ui/player_client.py`, con identificadores en inglés y TODO su texto visible
+  (también la cabina del GM, decisión de Marco) en la capa de idioma; los
+  ejemplos de los formularios salen de la campaña; mensajes del host en
+  inglés; flags del motor en inglés (`engine/reserved_flags.py`: defeated.,
+  seen_by., abandoned., trapped., milestone., y el verbo milestones.), con
+  migración de saves 4 -> 5 y el contenido demo actualizado.
 
 ## C. Limpieza (preserva comportamiento)
 

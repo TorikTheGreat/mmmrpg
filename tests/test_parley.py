@@ -57,7 +57,7 @@ def test_a_bribe_clears_the_way_without_a_kill():
     out = pick(w, "J1", "Ofrecerle 10 de oro")
     assert char.gold == 20
     assert w.running[BODEGA].current_chapter == "la_guarida"   # the story moved on
-    assert "vencio.bandido" not in char.flags                  # nobody beat it
+    assert "defeated.bandido" not in char.flags                  # nobody beat it
     assert any(r.kind == "channel" and "se retira" in r.text for r in out)
 
 

@@ -25,8 +25,7 @@ from __future__ import annotations
 
 from math import ceil
 
-from . import names, stealth
-from . import vocab_es as vocab
+from . import names, reserved_flags, stealth, vocab
 from .reply import Reply
 from .state import Character, CombatState, MonsterInstance, WorldState
 
@@ -315,9 +314,9 @@ def _player_hits_monster(world: WorldState, char: Character, monster: MonsterIns
 def _grant_first_defeat(world: WorldState, loc: str, monster_id: str,
                         adventure: str) -> None:
     """The engine's first-time event for a kill: every combatant in the fight
-    earns `vencio.<creature>` — INCLUDING the downed (Marco's recorded rule:
+    earns `defeated.<creature>` — INCLUDING the downed (Marco's recorded rule:
     participation is the credit; falling in the fight is participating).
-    Silent, like `visto_por.*`: the flag is the fact; what defeating your
+    Silent, like `seen_by.*`: the flag is the fact; what defeating your
     first goblin MEANS (a milestone, a recognition quest, nothing) is the
     content's decision. A set can't be earned twice, so this is grind-proof
     by construction. The adventure check guards the room-id collision: a
@@ -329,7 +328,7 @@ def _grant_first_defeat(world: WorldState, loc: str, monster_id: str,
     for cid in combat.order:
         char = world.characters.get(cid)
         if char is not None:
-            char.flags.add(f"vencio.{monster_id}")
+            char.flags.add(reserved_flags.DEFEATED + monster_id)
 
 
 def _stance_of(world: WorldState, combat: CombatState, monster_id: str,

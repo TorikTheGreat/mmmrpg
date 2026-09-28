@@ -5,7 +5,7 @@ can always leave it — and what leaving COSTS is the designer's call, because
 it depends on the narrative. So the engine does the mechanics and reports the
 fact; content decides the meaning:
 
-- it always marks the leaver `abandono.<id>` (an engine-raised flag any NPC,
+- it always marks the leaver `abandoned.<id>` (an engine-raised flag any NPC,
   quest or hook can read: "you ran from the Cuervo's cellar");
 - an adventure may declare an `[abandon]` block for immediate consequences
   (lore, effects, flags, world flags, a line the room hears);
@@ -15,8 +15,7 @@ fact; content decides the meaning:
 
 from __future__ import annotations
 
-from . import interaction, names, render, stealth
-from . import vocab_es as vocab
+from . import interaction, names, render, reserved_flags, stealth, vocab
 from .reply import Reply
 from .state import Character, WorldState
 
@@ -41,7 +40,7 @@ def abandon(world: WorldState, node: str, char: Character, query: str) -> list[R
 def _abandon_quest(world: WorldState, node: str, char: Character,
                    quest_id: str) -> list[Reply]:
     char.quests.pop(quest_id, None)
-    char.flags.add(f"abandono.{quest_id}")
+    char.flags.add(reserved_flags.ABANDONED + quest_id)
     return [Reply("dm", node, vocab.ABANDONED_QUEST.format(
         name=world.quests[quest_id].name))]
 
@@ -57,7 +56,7 @@ def _abandon_adventure(world: WorldState, node: str, char: Character) -> list[Re
         return [Reply("dm", node, vocab.CANT_MOVE_TRAPPED)]   # the cage holds
 
     # Consequences land while still in the room: the room hears the announce.
-    char.flags.add(f"abandono.{inst.id}")
+    char.flags.add(reserved_flags.ABANDONED + inst.id)
     replies = [Reply("dm", node, vocab.ABANDONED_ADVENTURE.format(title=inst.adventure.title))]
     if inst.adventure.on_abandon:
         replies += interaction.apply_block(world, node, char, inst.adventure.on_abandon)

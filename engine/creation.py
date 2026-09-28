@@ -16,7 +16,7 @@ the pending draft and applied at finalize, instead of immediately.
 from __future__ import annotations
 
 from . import quests, render, secret_channels
-from . import vocab_es as vocab
+from . import vocab
 from .interaction import parse_choice, step_replies, visible_options
 from .render import format_effects
 from .model import Origin

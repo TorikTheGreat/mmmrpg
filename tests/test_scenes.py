@@ -230,6 +230,6 @@ def test_a_choice_cannot_walk_its_chooser_out_of_a_fight():
 def test_a_choice_cannot_walk_its_chooser_out_of_a_cage():
     w = new_world()
     _split_at_patio(w)
-    w.characters["J2"].flags.add("atrapado.red")
+    w.characters["J2"].flags.add("trapped.red")
     _ch(w, "J2", "patio", "!2")
     assert w.characters["J2"].location == "patio"

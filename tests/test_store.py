@@ -377,6 +377,21 @@ def test_a_format_2_save_is_migrated_not_rejected():
     assert all(m.on_noticing == "shout" for m in monsters.values())   # 3->4 default
 
 
+def test_a_format_4_save_gets_the_english_flag_names():
+    """2026-09-27: the flag names the engine reserves became English; an
+    existing world keeps every mark under its new name."""
+    w = _mid_game_world()
+    data = snapshot(w)
+    data["save_format"] = 4
+    node, raw = next(iter(data["characters"].items()))
+    raw["flags"] = ["vencio.goblin", "visto_por.tabernero", "abandono.x",
+                    "hito.combate.primero", "rep.vecino"]
+    w2 = _restore(w, data)
+    assert w2.characters[node].flags == {"defeated.goblin", "seen_by.tabernero",
+                                         "abandoned.x", "milestone.combate.primero",
+                                         "rep.vecino"}          # content's own: untouched
+
+
 def test_restore_rejects_a_sneaking_combatant():
     """Hidden <=> out of every turn order; a save that disagrees would make
     the next turn announcement name the hidden character publicly."""

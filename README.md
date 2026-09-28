@@ -53,8 +53,8 @@ python -m venv .venv && .venv/bin/pip install -e . # or: pip install meshtastic
 .venv/bin/python -m pytest                         # the whole suite, no hardware
 .venv/bin/python -m engine content/campaign.toml   # load + validate + summarize content
 .venv/bin/python -m host.play content/campaign.toml     # play in a terminal simulator
-.venv/bin/python -m ui.cabina content/campaign.toml --sim   # GM cockpit (TUI), no radio needed
-.venv/bin/python -m ui.jugador --sim J1 --sim J2            # multiplayer client (TUI), simulated
+.venv/bin/python -m ui.gm_cockpit content/campaign.toml --sim   # GM cockpit (TUI), no radio needed
+.venv/bin/python -m ui.player_client --sim J1 --sim J2            # multiplayer client (TUI), simulated
 ```
 
 The simulator REPL lets you act as several players at once:
@@ -74,8 +74,8 @@ organizer's, in `radio.toml`:
 .venv/bin/python scripts/setup_channels.py --qr join.png   # or: ONE QR a player scans in the app
 .venv/bin/python scripts/calibrate.py probe        # link quality + field calibration
 .venv/bin/python -m host content/campaign.toml /dev/ttyUSB0              # the DM node
-.venv/bin/python -m ui.cabina content/campaign.toml /dev/ttyUSB0         # GM cockpit over the radio
-.venv/bin/python -m ui.jugador --radio /dev/ttyACM0                      # player TUI over a radio
+.venv/bin/python -m ui.gm_cockpit content/campaign.toml /dev/ttyUSB0         # GM cockpit over the radio
+.venv/bin/python -m ui.player_client --radio /dev/ttyACM0                      # player TUI over a radio
 .venv/bin/python scripts/rf_party.py      # or: a scripted three-player RF run
 ```
 

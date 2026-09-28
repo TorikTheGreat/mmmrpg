@@ -136,7 +136,7 @@ set_world_flags = ["la_banda_se_envalentona"]
 #  Parlamento con el bandido (playtest 2026-09-25, idea de Marco: hablar
 #  con él en vez de pelear). Cada salida deja el patio libre con el flag
 #  de instancia `guardia_se_fue`, que abre la guarida igual que su muerte
-#  (pero sin `vencio.bandido`: nadie lo venció). Las tiradas enfrentan una
+#  (pero sin `defeated.bandido`: nadie lo venció). Las tiradas enfrentan una
 #  stat tuya contra una suya: intimidar = tu ATQ contra su daño; engañar =
 #  tu SIG contra su PCP. Si fallas, te ataca primero.
 # =====================================================================

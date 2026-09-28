@@ -25,7 +25,7 @@ its adventure).
 from __future__ import annotations
 
 
-from . import vocab_es as vocab
+from . import vocab
 from .model import Raid
 from .reply import Reply
 from .state import WorldState, roll_effect

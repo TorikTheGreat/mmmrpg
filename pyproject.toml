@@ -11,7 +11,7 @@ dependencies = []          # the engine itself needs nothing outside the stdlib 
 
 [project.optional-dependencies]
 radio = ["meshtastic", "qrcode[pil]"]   # real radios; qrcode for `setup_channels.py --qr`
-ui = ["textual"]                        # the terminal front-ends (ui/cabina.py, ui/jugador.py)
+ui = ["textual"]                        # the terminal front-ends (ui/gm_cockpit.py, ui/player_client.py)
 dev = ["mmmrpg[radio,ui]", "pytest"]    # everything the test suite imports
 
 # The repo root also holds content, docs and runtime data (saves, notes), so

@@ -10,7 +10,7 @@ Routing / prefix rule:
     otherwise it's human chatter the engine ignores.
 
 Canonical verb ids are English; the keywords players type are localized in
-`vocab_es` (Spanish). When a guided flow is in progress (e.g. character
+the vocabulary in force (`engine.vocab`). When a guided flow is in progress (e.g. character
 creation), the dispatcher routes the player's text to that flow instead of
 calling this parser.
 """
@@ -20,7 +20,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from . import names
-from . import vocab_es as vocab
+from . import vocab
 
 # Canonical verb ids.
 CREATE = "create"
@@ -109,14 +109,13 @@ class Command:
     source: str = DM                         # how it arrived: "channel" or "dm"
 
 
-# The typed keyword is compared the way names are (case and accents don't
-# matter): a phone keyboard happily writes «misión» or «Ayuda».
-_VERB_BY_KEYWORD = {names.normalize(k): verb for k, verb in vocab.KEYWORDS.items()}
-
-
 def verb_for(keyword: str) -> str | None:
-    """The verb a typed keyword means, or None."""
-    return _VERB_BY_KEYWORD.get(names.normalize(keyword))
+    """The verb a typed keyword means, or None. Compared the way names are
+    (case and accents don't matter): a phone keyboard happily writes
+    «misión» or «Ayuda»."""
+    wanted = names.normalize(keyword)
+    return next((verb for typed, verb in vocab.KEYWORDS.items()
+                 if names.normalize(typed) == wanted), None)
 
 
 def parse_command(text: str, *, source: str, prefix: str = DEFAULT_PREFIX) -> tuple:

@@ -15,6 +15,7 @@ import re
 import secrets as _secrets
 from dataclasses import dataclass, field
 
+from . import reserved_flags
 from .model import (
     STATS, Adventure, Campaign, Chapter, CharacterStart, Faction, Location, Monster,
     Npc, NpcPlacement, Origin, Quest, Settlement,
@@ -472,8 +473,8 @@ class WorldState:
         The DSL: `flag.<name>` reads the character's flags, `has.<item>` their
         inventory, `world.<name>` the world's shared flags, `quest.<id>` whether
         they finished that sidequest, `faction.<id>` their affiliation
-        (`faction.none` = unaffiliated), and `hitos.<category>.<n>` whether
-        they hold at least n milestone flags (`hito.<category>.*` — Marco's
+        (`faction.none` = unaffiliated), and `milestones.<category>.<n>` whether
+        they hold at least n milestone flags (`milestone.<category>.*` — Marco's
         braided-progression design: content declares milestones freely, and
         the world reacts to accumulated WEIGHT per category, so thresholds
         tier content by stage: 3 reads "novice", 20 reads "veteran"). An
@@ -505,13 +506,13 @@ class WorldState:
             return char.faction == ("" if arg == "none" else arg)
         if verb == "settlement":
             return arg in self.founded
-        if verb == "hitos":
+        if verb == reserved_flags.MILESTONES:
             category, _, count = arg.rpartition(".")
             if not category or not count.isdecimal():
                 # isdecimal, not isdigit: '²'.isdigit() is True but int('²')
                 # raises — a pasted superscript must read false, not crash.
                 return False               # malformed reads as unknown: false
-            prefix = f"hito.{category}."
+            prefix = f"{reserved_flags.MILESTONE}{category}."
             return sum(1 for f in char.flags if f.startswith(prefix)) >= int(count)
         return False
 

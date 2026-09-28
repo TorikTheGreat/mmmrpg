@@ -2,7 +2,7 @@
 
 import asyncio
 
-from ui.jugador import Jugador, Pane
+from ui.player_client import PlayerClient, Pane
 from ui.links import DM_FEED, SimHub
 
 from helpers import CAMPAIGN
@@ -11,7 +11,7 @@ from helpers import CAMPAIGN
 def test_two_sim_players_talk_through_the_app(tmp_path):
     hub = SimHub(CAMPAIGN, save_path=tmp_path / "s.json")
     panes = [Pane(hub.link("J1")), Pane(hub.link("J2"))]
-    app = Jugador(panes, hub)
+    app = PlayerClient(panes, hub)
 
     async def drive():
         async with app.run_test(size=(120, 40)) as pilot:

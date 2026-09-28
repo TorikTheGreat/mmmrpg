@@ -48,7 +48,7 @@ prompt = "«¿Qué te trae por mi puesto?»"
   [[steps.puesto.options]]
   text = "Vuelvo del molino"
   conditions = ["world.molino_liberado", "flag.oyo_el_molino", "not.flag.gracias_del_molino",
-                "not.flag.abandono.el_molino_quemado"]
+                "not.flag.abandoned.el_molino_quemado"]
   lore = "«¡Ruperta y su chico, a salvo!» Te llena las manos: la poción que guardaba y unas monedas."
   effects = { gold = "+5" }
   give_items = ["pocion"]

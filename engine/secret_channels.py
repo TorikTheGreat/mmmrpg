@@ -14,7 +14,7 @@ The engine treats the PSK as an opaque string throughout.
 
 from __future__ import annotations
 
-from . import vocab_es as vocab
+from . import vocab
 from .reply import Reply
 from .state import Character, SecretChannelState, WorldState, mint_psk
 

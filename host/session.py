@@ -168,7 +168,7 @@ class HostSession:
                                               note=lambda _: None)   # noted below
         if self.channels != prev:
             refresh_labels(self.world, self.channels)
-            self._note(f"canales: {self.channels}")
+            self._note(f"channels: {self.channels}")
             if self.telemetry:
                 self.telemetry.log("channels", detail=str(self.channels))
 
@@ -203,7 +203,7 @@ class HostSession:
         if fresh is None:
             self._reopen_at = now + self._reopen_wait
             self._reopen_wait = min(self._reopen_wait * 2, RECONNECT_MAX_WAIT)
-            self._note(f"radio perdida; reintento en {int(self._reopen_at - now)}s")
+            self._note(f"radio lost; retrying in {int(self._reopen_at - now)}s")
             return False
         for msg in self._salvaged:
             fresh.inject(msg)
@@ -213,7 +213,7 @@ class HostSession:
         refresh_labels(self.world, self.channels)
         self._reopen_wait = RECONNECT_FIRST_WAIT
         self._announce_at = 0.0                   # tell the mesh again who we are
-        self._note("radio reconectada")
+        self._note("radio reconnected")
         if self.telemetry:
             self.telemetry.log("reconnected", detail=f"port={self.port}")
         return True
@@ -237,13 +237,13 @@ class HostSession:
             except Exception as e:                # noqa: BLE001 — never fatal
                 # ...but retried soon: this is what lets new players talk.
                 self._announce_at = now + ANNOUNCE_MIN_GAP
-                self._note(f"anuncio de nodo falló: {e}")
+                self._note(f"node announcement failed: {e}")
         mtime = _mtime(BLOCKLIST_PATH)
         if mtime != self._blocklist_mtime:     # hot-reload: blocking mid-playtest
             self._blocklist_mtime = mtime      # must not need a restart
             self.world.blocked = load_blocklist(BLOCKLIST_PATH, self.world.blocked,
                                                 self._note)
-            self._note(f"blocklist: {len(self.world.blocked)} nodos")
+            self._note(f"blocklist: {len(self.world.blocked)} nodes")
         for msg in self.transport.receive():
             if self.on_rx:
                 self.on_rx(msg)

@@ -101,5 +101,5 @@ def test_the_adventure_can_be_abandoned_by_its_name():
     enter_adventure(w, "J1")
     out = _dm(w, "J1", "abandonar cripta")
     assert w.characters["J1"].adventure == ""
-    assert "abandono.cripta_del_goblin" in w.characters["J1"].flags
+    assert "abandoned.cripta_del_goblin" in w.characters["J1"].flags
     assert any("Abandonas" in r.text for r in out)

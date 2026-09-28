@@ -24,9 +24,10 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 
+from engine import vocab
+from engine.message import Message
 from host.session import HostSession
 from host.settings import SAVES_DIR
-from engine.message import Message
 from transport.channels import (
     ADVENTURE_CHANNELS, DM_CHANNEL, SEND_GAP, WORLD_CHANNELS, allocate,
 )
@@ -67,9 +68,8 @@ class SerialLink:
                     # say so, loudly, instead of misrouting in silence.
                     self.dm_node = m.sender
                     self.learned_dm = True
-                    out.append(Feed(DM_FEED, "cliente",
-                                    f"[!] adopto {m.sender} como el nodo del DM "
-                                    f"(usá --dm para fijarlo si no es)"))
+                    out.append(Feed(DM_FEED, vocab.UI_CLIENT,
+                                    vocab.UI_DM_ADOPTED.format(node=m.sender)))
                 who = "DM" if m.sender == self.dm_node else m.sender
                 out.append(Feed(DM_FEED, who, m.text))
             else:
@@ -81,8 +81,7 @@ class SerialLink:
 
     def dm_engine(self, text: str) -> str | None:
         if not self.dm_node:
-            return ("aún no sé el nodo del DM — decláralo con --dm o espera "
-                    "su primer mensaje")
+            return vocab.UI_DM_UNKNOWN
         self.transport.send_dm(self.dm_node, text)
         return None
 
@@ -99,7 +98,7 @@ class SimHub:
     def __init__(self, campaign_path, save_path=None) -> None:
         self.session = HostSession.boot(
             campaign_path, transport=SimTransport(),
-            save_path=save_path or SAVES_DIR / "jugador_sim.json")
+            save_path=save_path or SAVES_DIR / "player_client_sim.json")
         self.session.rearm(time.monotonic())   # the same clock pump() uses
         self._cursor = 0                  # outbox position already routed
         self.links: list[SimLink] = []

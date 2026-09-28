@@ -72,7 +72,7 @@ locations = ["cripta", "tunel"]
   conditions = ["flag.goblin_muerto"]
 
   # ...o sin pelear (parlamento): pillado haciendo trampa, o sobornado, el
-  # goblin huye por una grieta. Misma victoria que su muerte, sin vencio.goblin.
+  # goblin huye por una grieta. Misma victoria que su muerte, sin defeated.goblin.
   [[chapters.descenso.paths]]
   to = "victoria"
   conditions = ["flag.goblin_se_fue"]
@@ -110,7 +110,7 @@ return_to = "taberna"      # te despiertas en la taberna, sin saber muy bien có
 #  Parlamento con el goblin: un tahúr tramposo (lo dice su descripción y la
 #  cripta huele a naipes marcados). Una sola trampa: un as detrás de la
 #  oreja. Toda salida buena lo saca de la cripta con `goblin_se_fue`, que
-#  abre la victoria igual que su muerte (sin `vencio.goblin`: nadie lo
+#  abre la victoria igual que su muerte (sin `defeated.goblin`: nadie lo
 #  venció). Mira enseña el parlamento en su lección «¿Y si no quiero pelear?».
 #    - jugar una mano: apuestas 5; para ganar hay que pillarle la trampa:
 #        · acusarlo (tu PCP contra su PCP); si fallas, barre las cartas y

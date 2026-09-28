@@ -101,7 +101,7 @@ def test_an_npc_that_notices_leaves_a_flag_for_the_content():
     w = new_world()
     char = with_char(w, "J1", location="plaza", stealth=0)
     _sneak(w, "J1", "taberna")                 # tabernero: perception 80 vs stealth 0
-    assert "visto_por.tabernero" in char.flags
+    assert "seen_by.tabernero" in char.flags
     assert "tabernero" in char.noticed_by
 
 
@@ -109,7 +109,7 @@ def test_an_npc_can_be_slipped_past():
     w = new_world()
     char = with_char(w, "J1", location="plaza", stealth=GHOST)
     _sneak(w, "J1", "taberna")
-    assert "visto_por.tabernero" not in char.flags
+    assert "seen_by.tabernero" not in char.flags
 
 
 # --- combat -------------------------------------------------------------
@@ -162,7 +162,7 @@ def test_a_monster_that_spots_you_discovers_you_publicly():
     assert any(r.kind == "channel" and "descubre" in r.text for r in replies)
     assert pouncer is None                     # goblin's on_noticing: shout (default)
     assert not sneaker.sneaking and sneaker.noticed_by == set()
-    assert "visto_por.goblin" in sneaker.flags   # every notice leaves the mark
+    assert "seen_by.goblin" in sneaker.flags   # every notice leaves the mark
 
 
 def test_a_monster_can_be_slipped_past_too():
@@ -320,7 +320,7 @@ def test_a_quiet_monster_keeps_your_secret_but_marks_you():
     assert pouncer is None
     assert sneaker.sneaking                            # still hidden...
     assert "goblin" in sneaker.noticed_by              # ...but it knows
-    assert "visto_por.goblin" in sneaker.flags         # and content can read it
+    assert "seen_by.goblin" in sneaker.flags         # and content can read it
 
 
 def test_an_attack_monster_pounces_with_the_free_strike():
@@ -350,7 +350,7 @@ def test_a_shouting_npc_raises_the_alarm():
     replies = handle_message(w, Message("J1", "dm", None, "DM", "colarse taberna"))
     assert any("descubre" in r.text for r in replies if r.kind == "channel")
     assert not w.characters["J1"].sneaking
-    assert "visto_por.tabernero" in w.characters["J1"].flags
+    assert "seen_by.tabernero" in w.characters["J1"].flags
 
 
 # --- initiative ---------------------------------------------------------
@@ -368,7 +368,7 @@ def test_combat_order_follows_initiative():
     assert order.index("J2") < order.index("J1")
 
 
-# --- fleeing a fight (ir = escape attempt) and atrapado.* ---------------
+# --- fleeing a fight (ir = escape attempt) and trapped.* ---------------
 
 def _bodega_fight(w, *, stealth=0):
     """A fight in the two-room bodega, so fleeing has somewhere to run."""
@@ -446,22 +446,22 @@ def test_atrapado_also_bars_dialogue_doors():
     from engine.interaction import _door_refusal
     w = new_world()
     char = with_char(w, "J1", location="plaza")
-    char.flags.add("atrapado.celda")
+    char.flags.add("trapped.celda")
     refusal = _door_refusal(w, "J1", char, "cripta_del_goblin")
     assert refusal and any("atrapado" in r.text for r in refusal)
 
 
 def test_atrapado_flags_block_all_movement_until_content_frees_you():
-    """The content's shackle namespace: any atrapado.* flag is the cage,
+    """The content's shackle namespace: any trapped.* flag is the cage,
     clear_flags is the key — no engine code per cage."""
     w = new_world()
     char = with_char(w, "J1", location="plaza")
-    char.flags.add("atrapado.celda")
+    char.flags.add("trapped.celda")
     for verb in ("ir taberna", "colarse taberna"):
         replies = handle_message(w, Message("J1", "dm", None, "DM", verb))
         assert any("atrapado" in r.text for r in replies), verb
         assert char.location == "plaza"
-    char.flags.discard("atrapado.celda")          # the content turns the key
+    char.flags.discard("trapped.celda")          # the content turns the key
     handle_message(w, Message("J1", "dm", None, "DM", "ir taberna"))
     assert char.location == "taberna"
 
@@ -482,8 +482,8 @@ def test_a_shout_marks_you_seen_by_everyone_present():
     sneaker = w.characters["J1"]
     sneaker.location = "plaza"
     handle_message(w, Message("J1", "dm", None, "DM", "colarse cripta"))
-    assert "visto_por.goblin" in sneaker.flags
-    assert "visto_por.rata" in sneaker.flags      # everyone present learned
+    assert "seen_by.goblin" in sneaker.flags
+    assert "seen_by.rata" in sneaker.flags      # everyone present learned
 
 
 # --- persistence --------------------------------------------------------

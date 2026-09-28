@@ -5,7 +5,7 @@ the guided flows so a given piece of text is formatted in exactly one place.
 from __future__ import annotations
 
 from . import stealth
-from . import vocab_es as vocab
+from . import vocab
 from .model import EQUIPMENT_SLOTS, Shop
 from .state import Character, WorldState
 

@@ -26,7 +26,7 @@ becomes part of the overarching, emergent story (and what quests/NPCs read).
 from __future__ import annotations
 
 from . import render
-from . import vocab_es as vocab
+from . import vocab
 from .model import Edge
 from .reply import Reply
 from .state import AdventureInstance, WorldState, monsters_for_chapter

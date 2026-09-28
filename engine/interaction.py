@@ -26,7 +26,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from . import combat, names, quests, render, secret_channels, settlements, stealth
-from . import vocab_es as vocab
+from . import vocab
 from .model import Interaction, InteractionOption, InteractionStep
 from .render import format_effects
 from .reply import Reply
@@ -596,7 +596,7 @@ def _failed_check(world: WorldState, node: str, char: Character, pending: Pendin
 def _creature_acts(world: WorldState, node: str, char: Character, creature_id: str,
                    what: str, now: float) -> list[Reply]:
     """The end of a parley, from the creature's side: it leaves the room (no
-    fight, no kill — and no `vencio.*`), or it strikes first."""
+    fight, no kill — and no `defeated.*`), or it strikes first."""
     inst = world.instance_for(char)
     creature = inst.monsters.get(creature_id) if inst else None
     if creature is None or not creature.alive:

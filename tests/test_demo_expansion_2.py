@@ -60,7 +60,7 @@ def test_catching_the_goblin_cheating_wins_the_crypt_without_a_kill(monkeypatch)
     assert CRIPTA not in w.running                        # the same victory...
     assert "cripta_limpiada" in w.flags                   # ...marks the world the same
     for node in ("J1", "J2"):
-        assert "vencio.goblin" not in w.characters[node].flags   # nobody beat him
+        assert "defeated.goblin" not in w.characters[node].flags   # nobody beat him
         assert w.characters[node].location == "plaza"
     assert "la cripta queda sin goblin" in _texts(out).lower()   # the victory news
 
@@ -167,7 +167,7 @@ def test_the_table_told_where_to_look_unmasks_the_goblin_without_a_roll(monkeypa
     out = pick(w, "J1", "Mirarle la oreja")
     assert "PCP" not in _texts(out)
     assert CRIPTA not in w.running and "cripta_limpiada" in w.flags
-    assert "vencio.goblin" not in w.characters["J1"].flags
+    assert "defeated.goblin" not in w.characters["J1"].flags
 
 
 def test_a_wrong_guess_makes_the_goblin_strike_first():

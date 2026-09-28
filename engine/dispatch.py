@@ -20,7 +20,7 @@ from dataclasses import replace
 
 from . import (abandon, combat, commands, creation, interaction, items, names, quests, raids, render,
                secret_channels, stealth, story)
-from . import vocab_es as vocab
+from . import vocab
 from .commands import Command
 from .message import Message
 from .reply import Reply
@@ -336,7 +336,7 @@ def _handle_equip(world: WorldState, node: str, char: Character, cmd: Command,
 def _move_gate(world: WorldState, node: str, char: Character, cmd: Command):
     """The checks `ir` and `colarse` share; returns (dest, refusal-replies).
 
-    `atrapado.*` is the content's shackle namespace: any such flag on the
+    `trapped.*` is the content's shackle namespace: any such flag on the
     character blocks ALL movement until the content clears it (a cell, a
     hunter's net, a paralysis — the engine doesn't know which; the flag is
     the cage and `clear_flags` is the key)."""

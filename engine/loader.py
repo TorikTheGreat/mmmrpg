@@ -16,7 +16,7 @@ from pathlib import Path
 
 from .errors import ContentError
 from .delivery import HEADER_RESERVE, PACKET_BUDGET
-from . import vocab_es as vocab
+from . import reserved_flags, vocab
 from .interaction import LEAVE_CHOICE, MAX_OPTIONS, option_label
 from .quests import completion_text
 from .render import item_refs
@@ -381,6 +381,13 @@ def load_campaign(path) -> Campaign:
     cid = _require(camp, "id", f"{ctx} [campaign]")
     name = _require(camp, "name", f"{ctx} [campaign]")
     key_phrase = _require(camp, "key_phrase", f"{ctx} [campaign]")
+    language = str(camp.get("language", vocab.DEFAULT_LANGUAGE))
+    if language not in vocab.LANGUAGES:
+        raise ContentError(f"{ctx} [campaign]: language '{language}' has no vocabulary "
+                           f"(available: {', '.join(vocab.LANGUAGES)})")
+    # Before anything else is read: the loader measures option lists and
+    # messages in the words the engine will actually send.
+    vocab.use(language)
 
     locations = _locations_from(raw)
     wraw = _require(raw, "world", ctx)
@@ -473,7 +480,7 @@ def load_campaign(path) -> Campaign:
         world=world, locations=locations, character_start=character_start,
         shop=shop, npcs=_placements_from(raw, ctx), raids=_raids_from(raw, ctx),
         secret_channels=secret_channels, settlements=settlements,
-        turn_limit=turn_limit, welcome=str(camp.get("welcome", "")),
+        turn_limit=turn_limit, welcome=str(camp.get("welcome", "")), language=language,
         adventure_channel=str(camp.get("adventure_channel", "aventura")),
     )
     base = campaign.adventure_channel
@@ -1067,17 +1074,17 @@ def content_warnings(campaign: Campaign, adventures: dict[str, Adventure],
             char_flags.update(a.on_abandon.set_flags)
             world_flags.update(a.on_abandon.set_world_flags)
 
-    #  Milestone flags any content grants (`hito.<categoría>.<id>`, Marco's
-    #  braided-progression convention). Category matching mirrors the
-    #  RUNTIME's prefix semantics — a flag `hito.a.b.c` counts for both
-    #  `hitos.a.N` and `hitos.a.b.N` — so hygiene must test prefixes too,
-    #  not first-segment equality (a multi-segment category would false-warn).
-    granted_hitos = [f for f in char_flags if f.startswith("hito.")]
-    #  Flags the ENGINE raises at runtime (no content sets them): the event
-    #  namespaces of §16.4. Reads of these are the system working — but the
-    #  id AFTER the namespace must name something that can actually raise it,
-    #  or the typo'd read never fires, silently (the very thing this hunts).
-    ENGINE_RAISED = ("visto_por.", "vencio.", "abandono.")
+    #  Milestone flags any content grants (`milestone.<category>.<id>`,
+    #  Marco's braided-progression convention). Category matching mirrors the
+    #  RUNTIME's prefix semantics — a flag `milestone.a.b.c` counts for both
+    #  `milestones.a.N` and `milestones.a.b.N` — so hygiene must test prefixes
+    #  too, not first-segment equality (a multi-segment category would
+    #  false-warn).
+    granted_milestones = [f for f in char_flags if f.startswith(reserved_flags.MILESTONE)]
+    #  Flags the ENGINE raises at runtime (engine/flags.py: no content sets
+    #  them). Reads of these are the system working — but the id AFTER the
+    #  namespace must name something that can actually raise it, or the
+    #  typo'd read never fires, silently (the very thing this hunts).
     abandonable = set(adventures) | set(quests)
     beatable = {e.monster for a in adventures.values()
                 for ch in a.chapters.values() for e in ch.encounters}
@@ -1089,16 +1096,16 @@ def content_warnings(campaign: Campaign, adventures: dict[str, Adventure],
             check(where, arg)          # the negated read must itself be able to fire
             return
         if verb == "flag":
-            if arg.startswith("vencio."):
-                if arg[len("vencio."):] not in beatable:
+            if arg.startswith(reserved_flags.DEFEATED):
+                if arg[len(reserved_flags.DEFEATED):] not in beatable:
                     warnings.append(f"{where}: reads '{cond}' but no encounter "
                                     f"places that creature — it can never fire (typo?)")
-            elif arg.startswith("abandono."):
-                if arg[len("abandono."):] not in abandonable:
+            elif arg.startswith(reserved_flags.ABANDONED):
+                if arg[len(reserved_flags.ABANDONED):] not in abandonable:
                     warnings.append(f"{where}: reads '{cond}' but no adventure or quest "
                                     f"has that id — it can never fire (typo?)")
-            elif arg.startswith("visto_por."):
-                if arg[len("visto_por."):] not in noticers:
+            elif arg.startswith(reserved_flags.SEEN_BY):
+                if arg[len(reserved_flags.SEEN_BY):] not in noticers:
                     warnings.append(f"{where}: reads '{cond}' but no NPC or placed "
                                     f"creature has that id — it can never fire (typo?)")
             elif arg not in char_flags:
@@ -1116,17 +1123,18 @@ def content_warnings(campaign: Campaign, adventures: dict[str, Adventure],
         elif verb == "settlement" and arg not in campaign.settlements:
             warnings.append(f"{where}: reads '{cond}' but no such settlement is "
                             f"declared — it can never fire (typo?)")
-        elif verb == "hitos":
+        elif verb == reserved_flags.MILESTONES:
             category, _, count = arg.rpartition(".")
             if not category or not count.isdecimal():
                 warnings.append(f"{where}: '{cond}' is malformed — the shape is "
-                                f"hitos.<categoría>.<n> (e.g. hitos.combate.3)")
+                                f"milestones.<category>.<n> (e.g. milestones.combat.3)")
             elif count == "0":
                 warnings.append(f"{where}: '{cond}' is vacuously TRUE for everyone "
                                 f"(a threshold of 0) — dropped digit?")
-            elif not any(f.startswith(f"hito.{category}.") for f in granted_hitos):
+            elif not any(f.startswith(f"{reserved_flags.MILESTONE}{category}.")
+                         for f in granted_milestones):
                 warnings.append(f"{where}: reads '{cond}' but nothing grants any "
-                                f"'hito.{category}.*' milestone — it can never fire")
+                                f"'{reserved_flags.MILESTONE}{category}.*' milestone — it can never fire")
 
     for what, inter in interactions:
         for sid, st in inter.steps.items():
@@ -1134,7 +1142,7 @@ def content_warnings(campaign: Campaign, adventures: dict[str, Adventure],
                 for c in opt.conditions:
                     check(f"{what} [steps.{sid}]", c)
                 for f in opt.clear_flags:
-                    if f not in char_flags and not f.startswith(ENGINE_RAISED):
+                    if f not in char_flags and not f.startswith(reserved_flags.ENGINE_RAISED):
                         warnings.append(f"{what} [steps.{sid}]: clears flag '{f}' "
                                         f"but nothing ever sets it")
     for aid, a in adventures.items():
@@ -1171,7 +1179,7 @@ def content_warnings(campaign: Campaign, adventures: dict[str, Adventure],
                         warnings.append(
                             f"adventure '{aid}' [chapters.{cid}]: edge reads '{c}' but "
                             f"nothing sets that world flag")
-                    elif verb in ("has", "quest", "faction", "settlement", "hitos"):
+                    elif verb in ("has", "quest", "faction", "settlement", reserved_flags.MILESTONES):
                         warnings.append(
                             f"adventure '{aid}' [chapters.{cid}]: edge reads '{c}', but "
                             f"edges only understand flag.* (instance) and world.* — "
@@ -1227,7 +1235,7 @@ def content_warnings(campaign: Campaign, adventures: dict[str, Adventure],
             for c in o.done_when:
                 check(f"quest '{qid}' objective '{o.id}'", c)
         for f in q.complete_clear_flags:
-            if f not in char_flags and not f.startswith(ENGINE_RAISED):
+            if f not in char_flags and not f.startswith(reserved_flags.ENGINE_RAISED):
                 warnings.append(f"quest '{qid}' [complete]: clears flag '{f}' "
                                 f"but nothing ever sets it")
     return warnings

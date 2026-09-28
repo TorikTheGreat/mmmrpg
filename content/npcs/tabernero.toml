@@ -19,7 +19,7 @@ name = "Roque, el tabernero"
 description = "Seca jarras con un trapo que ya vio mejores décadas."
 farewell = "Roque vuelve a sus jarras."      # al elegir «9) Terminar»
 #  Un tabernero ve todo lo que pasa en su taberna (hito 15): quien se cuele
-#  aquí casi seguro queda marcado con el flag visto_por.tabernero.
+#  aquí casi seguro queda marcado con el flag seen_by.tabernero.
 perception = 80
 start = "saludo"
 
@@ -119,7 +119,7 @@ prompt = "Roque baja la voz. «Depende de quién pregunte.»"
 
   [[steps.mentidero.options]]
   text = "De mí"
-  conditions = ["hitos.combate.1"]
+  conditions = ["milestones.combate.1"]
   lore = "«¿De ti? Se cuenta más de lo que crees. Y todavía nada malo: cuídalo.»"
   next = "mentidero"          # informativa: vuelve al menú
 

@@ -15,7 +15,7 @@ reaction is vocabulary, like `on_death`): "quiet" keeps your secret (people
 remember, and the flag is the memory), "shout" discovers you publicly on
 the channel, "attack" (monsters only) pounces — public discovery plus the
 free surprise strike, the player's ambush mirrored back. Every noticing
-entity, whatever its reaction, leaves `visto_por.<id>` on the sneaker: one
+entity, whatever its reaction, leaves `seen_by.<id>` on the sneaker: one
 uniform event function the content can read.
 
 The combat invariant survives every reaction: awareness that stays private
@@ -27,7 +27,7 @@ you reveals you first, publicly, before any mechanics touch you.
 
 from __future__ import annotations
 
-from . import vocab_es as vocab
+from . import reserved_flags, vocab
 from .reply import Reply
 from .state import Character, WorldState
 
@@ -60,7 +60,7 @@ def sneak_in(world: WorldState, node: str, char: Character) -> tuple[list[Reply]
                 continue
             if not noticed(world, char, monster.perception):
                 continue
-            char.flags.add(f"visto_por.{monster.id}")
+            char.flags.add(reserved_flags.SEEN_BY + monster.id)
             if monster.on_noticing == "quiet":
                 char.noticed_by.add(monster.id)   # it knows; it keeps it narrative
                 continue
@@ -79,7 +79,7 @@ def sneak_in(world: WorldState, node: str, char: Character) -> tuple[list[Reply]
     for npc in world.npcs_for(char):
         if not noticed(world, char, npc.perception):
             continue
-        char.flags.add(f"visto_por.{npc.id}")
+        char.flags.add(reserved_flags.SEEN_BY + npc.id)
         if npc.on_noticing == "shout":            # a guard raises the alarm
             # The public shout supersedes any queued private notices: on a
             # bandwidth-starved mesh we never spend unicasts on what the
@@ -94,7 +94,7 @@ def sneak_in(world: WorldState, node: str, char: Character) -> tuple[list[Reply]
 def _discovered(world: WorldState, char: Character, inst, watcher_name: str,
                 *, pounce: bool = False) -> Reply:
     """The public-discovery ceremony, in one place: stop hiding, everyone
-    present learns (their visto_por marks), and the room hears about it."""
+    present learns (their seen_by marks), and the room hears about it."""
     char.drop_stealth()
     _seen_by_everyone(world, char, inst)
     text = vocab.SNEAK_POUNCED if pounce else vocab.SNEAK_SPOTTED
@@ -105,14 +105,14 @@ def _discovered(world: WorldState, char: Character, inst, watcher_name: str,
 def _seen_by_everyone(world: WorldState, char: Character, inst) -> None:
     """A shout (or a pounce) is heard by the whole room: every present
     monster and NPC learns you were sneaking, not just the one that caught
-    you — so ALL of them leave their `visto_por` mark (Marco's rule). The
+    you — so ALL of them leave their `seen_by` mark (Marco's rule). The
     content inherits the full memory; what anyone does with it is content."""
     if inst is not None:
         for monster in inst.monsters.values():
             if monster.location == char.location and monster.alive:
-                char.flags.add(f"visto_por.{monster.id}")
+                char.flags.add(reserved_flags.SEEN_BY + monster.id)
     for npc in world.npcs_for(char):
-        char.flags.add(f"visto_por.{npc.id}")
+        char.flags.add(reserved_flags.SEEN_BY + npc.id)
 
 
 def reveal(world: WorldState, node: str, char: Character) -> list[Reply]:
@@ -129,12 +129,12 @@ def reveal(world: WorldState, node: str, char: Character) -> list[Reply]:
 
 
 def is_trapped(char: Character) -> bool:
-    """Whether a content shackle (any `atrapado.*` flag) pins this character.
+    """Whether a content shackle (any `trapped.*` flag) pins this character.
 
     The single owner of the namespace check: every movement gate — `ir`,
     `colarse`, dialogue doors — asks here, so a third kind of movement can't
     forget the cage."""
-    return any(f.startswith("atrapado.") for f in char.flags)
+    return any(f.startswith(reserved_flags.TRAPPED) for f in char.flags)
 
 
 def visible_to(viewer_node: str, other: Character, other_node: str) -> bool:

@@ -20,7 +20,7 @@ events land — one broadcast reaches every member wherever they stand.
 from __future__ import annotations
 
 from . import secret_channels
-from . import vocab_es as vocab
+from . import vocab
 from .reply import Reply
 from .state import Character, WorldState
 

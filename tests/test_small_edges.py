@@ -111,7 +111,7 @@ def test_a_dead_creature_notices_nobody():
     sneaker.location = "tunel"
     _dm(w, "J1", "colarse cripta")
     assert sneaker.location == "cripta" and sneaker.sneaking
-    assert "visto_por.goblin" not in sneaker.flags
+    assert "seen_by.goblin" not in sneaker.flags
 
 
 def test_a_quest_reward_can_be_an_item():

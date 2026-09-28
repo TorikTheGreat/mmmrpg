@@ -204,7 +204,7 @@ announce = "Alguien sale corriendo del molino quemado."
 # =====================================================================
 #  Parlamento con el vigía. Cada salida buena lo saca de la escalera con
 #  `vigia_se_fue`, que abre el horno igual que su muerte (sin
-#  `vencio.vigia`: nadie lo venció). Jacinta avisa que se vende.
+#  `defeated.vigia`: nadie lo venció). Jacinta avisa que se vende.
 #    - soborno: 8 monedas
 #    - amenazar: tu ATQ contra su daño; si fallas, ataca primero
 #    - mentir: tu SIG contra su PCP; si fallas, también ataca (antes

@@ -41,7 +41,7 @@ loot_gold = 15
 #  El Cuervo es difícil de sorprender: percepción alta a propósito. Y si te
 #  nota colándote, no grita: se te echa encima (on_noticing, hito 15). Las
 #  otras criaturas usan el default "shout"; "quiet" existe para jefes que
-#  disimulan (el flag visto_por.<id> queda igual, léalo quien quiera).
+#  disimulan (el flag seen_by.<id> queda igual, léalo quien quiera).
 perception = 70
 initiative = 12
 on_noticing = "attack"

@@ -19,7 +19,7 @@ spends the turn.
 from __future__ import annotations
 
 from . import combat, names
-from . import vocab_es as vocab
+from . import vocab
 from .reply import Reply
 from .model import EQUIPMENT_SLOTS
 from .state import Character, WorldState

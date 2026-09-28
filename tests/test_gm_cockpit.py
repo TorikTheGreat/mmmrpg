@@ -7,28 +7,40 @@ pin is that the app boots, pumps the simulated session, and shows the world.
 
 import asyncio
 
-from host.session import HostSession
 from engine.message import Message
+from host.session import HostSession
 from transport.sim import SimTransport
-from ui.cabina import Cabina, estado_lines
+from engine import vocab
+from ui.gm_cockpit import GmCockpit, gm_actions, status_panel_lines
 
 from helpers import CAMPAIGN, new_world, with_char
 
 
-def test_estado_lines_show_the_glanceable_world():
+def test_status_panel_lines_show_the_glanceable_world():
     w = new_world()
     with_char(w, "J1", name="Ana", location="plaza")
     w.characters["J1"].sneaking = True
-    text = estado_lines(w)
+    text = status_panel_lines(w)
     assert "Ana" in text and "plaza" in text and "oculto" in text
-    assert "COMBATES" in text and "SETTLEMENTS" in text
+    assert vocab.UI_PANEL_FIGHTS in text
+    assert vocab.UI_PANEL_SETTLEMENTS.format(founded="—") in text
+
+
+def test_the_gm_forms_offer_this_campaigns_own_examples():
+    """No demo ids baked into the cockpit: examples come from the world."""
+    w = new_world()
+    fields = {key: example for _, form, _ in gm_actions(w)
+              for key, _, example in form if example}
+    assert fields["room"] in w.campaign.world.locations
+    assert fields["raid"] == w.campaign.raids[0].id
+    assert fields["item"] in w.campaign.item_ids()
 
 
 def test_the_cockpit_boots_pumps_and_quits(tmp_path):
     session = HostSession.boot(CAMPAIGN, transport=SimTransport(),
                                save_path=tmp_path / "s.json")
     session.transport.inject(Message("J1", "dm", None, "DM", "crear Ana"))
-    app = Cabina(session, sim=True)
+    app = GmCockpit(session, sim=True)
 
     async def drive():
         async with app.run_test() as pilot:

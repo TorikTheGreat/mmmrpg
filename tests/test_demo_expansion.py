@@ -102,7 +102,7 @@ def test_a_bribe_gets_the_group_past_the_vigia():
     w.characters["J1"].location = "escalera"
     _dm(w, "J1", "hablar vigia"); pick(w, "J1", "Ofrecerle 8 monedas")
     assert inst.current_chapter == "el_horno"
-    assert "vencio.vigia" not in w.characters["J1"].flags
+    assert "defeated.vigia" not in w.characters["J1"].flags
 
 
 # --- the ending the world remembers ----------------------------------------------------

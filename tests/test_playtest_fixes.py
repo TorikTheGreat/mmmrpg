@@ -249,7 +249,7 @@ def test_abandoning_an_adventure_returns_you_home_and_marks_you():
     enter_adventure(w, "J1")
     replies = _dm(w, "J1", "abandonar")
     assert char.adventure == "" and char.location == "plaza"
-    assert "abandono.cripta_del_goblin" in char.flags
+    assert "abandoned.cripta_del_goblin" in char.flags
     assert "cripta_del_goblin" not in w.running    # the last one out closes it
     assert any(r.kind == "channel" and r.target == "plaza" for r in replies)
 
@@ -280,7 +280,7 @@ def test_no_abandoning_mid_fight():
 def test_an_abandoned_quest_does_not_restart_by_itself():
     w = new_world()
     char = with_char(w, "J1", location="plaza")
-    char.flags.add("vencio.goblin")                 # fama_de_cazador's start_when
+    char.flags.add("defeated.goblin")                 # fama_de_cazador's start_when
     _dm(w, "J1", "estado")                          # any command runs the sweep
     assert "fama_de_cazador" in char.quests
     _dm(w, "J1", "abandonar fama de cazador")

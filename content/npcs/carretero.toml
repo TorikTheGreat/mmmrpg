@@ -85,7 +85,7 @@ prompt = "«¿Vienes a beber o a darme trabajo?»"
   conditions = ["world.tregua_sellada", "flag.di_mi_palabra", "not.flag.cobro_la_tregua"]
   lore = "«Palabra cumplida, pago cumplido.» Y en la taberna ya te saludan de los dos lados."
   effects = { gold = "+12" }
-  set_flags = ["cobro_la_tregua", "hito.politica.la_tregua_del_camino"]
+  set_flags = ["cobro_la_tregua", "milestone.politica.la_tregua_del_camino"]
 
 [steps.tregua]
 prompt = "«Un miliciano y un cuervo, cada uno ante los suyos, y el camino queda en paz. ¿Qué me dices?»"

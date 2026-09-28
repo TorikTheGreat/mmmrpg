@@ -13,6 +13,7 @@ id = "la_cripta_del_goblin"       # clave de máquina: los saves la nombran (DES
 name = "La cripta del goblin"
 description = "Un pueblo aterrorizado, y lo que se esconde en la ladera."
 key_phrase = "criptaDelGoblin"   # -> PSK legible de los canales públicos (DESIGN §6)
+language = "es"                  # idioma del motor: comandos y mensajes del sistema
 turn_limit = 120                 # segundos por turno de combate
 # Los dos canales de aventura se llaman aventura1/aventura2 (todas las
 # aventuras los comparten, con la clave de arriba). Cambiable aquí.
