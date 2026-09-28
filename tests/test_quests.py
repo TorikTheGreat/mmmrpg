@@ -226,3 +226,30 @@ def test_duplicate_objective_ids_are_rejected_at_load(tmp_path):
                    encoding="utf-8")           # the 2nd auto-generates 'objective_2'
     with pytest.raises(ContentError, match="objective_2"):
         load_quest(src)
+
+
+def test_a_cost_nobody_can_refuse_becomes_a_debt():
+    """Marco, 2026-09-27: where a gold loss can't be refused, gold stops at 0
+    and the character is marked `debtor`; paying it back is the campaign's."""
+    from engine.state import settle_debt
+    from helpers import new_world, with_char
+    w = new_world()
+    char = with_char(w, "J1", location="plaza", gold=3)
+    char.gold -= 10
+    assert settle_debt(char) == 7
+    assert char.gold == 0 and "debtor" in char.flags
+    assert settle_debt(char) == 0                        # solvent: nothing more
+
+
+def test_walking_out_owing_gold_tells_the_player():
+    from engine import abandon
+    from engine.model import InteractionOption
+    from helpers import enter_adventure, new_world, with_char
+    w = new_world()
+    char = with_char(w, "J1", location="plaza", gold=2)
+    enter_adventure(w, "J1")
+    w.running["cripta_del_goblin"].adventure.on_abandon = InteractionOption(
+        text="", effects={"gold": "-5"})
+    out = abandon.abandon(w, "J1", char, "")
+    assert char.gold == 0 and "debtor" in char.flags
+    assert any("debiendo 3" in r.text for r in out)

@@ -105,3 +105,40 @@ def test_weird_digit_input_does_not_crash():
     replies = _dm(w, "J1", "²")                    # isdigit() True but int() would raise
     assert "J1" in w.pending
     assert replies and "número" in replies[0].text.lower()
+
+
+# --- rules decided 2026-09-27 ------------------------------------------
+
+def test_an_origin_can_bring_a_character_into_a_faction():
+    """Whether a faction is a birthright is the campaign's call, not the
+    engine's (Marco, 2026-09-27)."""
+    w = _fresh_world()
+    first = w.origins["mercenario"].graph.steps["primera_sangre"].options[0]
+    first.join_faction = "milicia"
+    _create_mercenario(w)
+    assert w.characters["J1"].faction == "milicia"
+
+
+def test_origins_are_listed_in_the_campaigns_declared_order():
+    w = _fresh_world()
+    w.origins["mercenario"].order = -1          # declared first
+    listing = next(r.text for r in _dm(w, "J1", "crear Ana") if "1)" in r.text)
+    assert listing.index(w.origins["mercenario"].name) < listing.index(w.origins["clero"].name)
+
+
+def test_an_origin_cannot_leave_a_faction(tmp_path):
+    """A character being born belongs to no faction yet."""
+    from pathlib import Path
+
+    import pytest
+
+    from engine.errors import ContentError
+    from engine.loader import load_origin
+    from helpers import CAMPAIGN
+    text = (Path(CAMPAIGN).parent / "origins" / "mercenario.toml").read_text(encoding="utf-8")
+    anchor = "[[steps.primera_sangre.options]]\n"
+    assert anchor in text
+    bad = tmp_path / "mercenario.toml"
+    bad.write_text(text.replace(anchor, anchor + "leave_faction = true\n", 1), encoding="utf-8")
+    with pytest.raises(ContentError, match="leave a faction"):
+        load_origin(bad)

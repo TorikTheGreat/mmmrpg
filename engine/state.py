@@ -113,6 +113,20 @@ def full_heal(character: Character) -> None:
     character.hp = character.max_hp
 
 
+def settle_debt(character: Character) -> int:
+    """Gold never goes below 0. Where a loss can't be refused (a quest's
+    cost, walking out of an adventure, an origin), what's missing becomes a
+    debt: gold is cut at 0 and the character is marked `debtor` — how that is
+    repaid, and what it costs in standing, is the campaign's (Marco,
+    2026-09-27). Returns the amount owed (0 when solvent). Purchases and
+    dialogue options never get here: those refuse what you can't pay."""
+    if character.gold >= 0:
+        return 0
+    owed, character.gold = -character.gold, 0
+    character.flags.add(reserved_flags.DEBTOR)
+    return owed
+
+
 def character_rng(character: Character) -> random.Random:
     """A deterministic RNG seeded from the character's creation seed."""
     return random.Random(character.creation_seed)
@@ -193,6 +207,7 @@ class PendingCreation:
     world_flags: list[str] = field(default_factory=list)   # chosen options' set_world_flags
     quest_ids: list[str] = field(default_factory=list)  # chosen options' give_quest grants
     channel_ids: list[str] = field(default_factory=list)   # chosen options' give_channel grants
+    faction: str = ""                                   # a chosen option's join_faction
 
 
 @dataclass

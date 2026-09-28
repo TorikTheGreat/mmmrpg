@@ -49,6 +49,8 @@ def _mid_game_world():
     handle_message(w, Message("J5", "dm", None, "DM", "1"))     # take the mark -> key minted
 
     from engine import settlements
+    from engine.state import QuestProgress
+    w.characters["J2"].quests["la_fundacion_del_faro"] = QuestProgress(objective=1, done=True)
     settlements.found(w, "J2", w.characters["J2"], "el_faro")   # a town on the map
     return w
 

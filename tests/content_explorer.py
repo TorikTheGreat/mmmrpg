@@ -32,7 +32,7 @@ import random
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 
-from engine import reserved_flags, settlements, story, vocab
+from engine import reserved_flags, story, vocab
 from engine.delivery import PACKET_BUDGET, pack
 from engine.dispatch import handle_message
 from engine.interaction import LEAVE_CHOICE, _graph_of
@@ -128,7 +128,10 @@ def _apply_profile(world, node, char, profile) -> bool:
             for i in range(int(n or 1)):
                 char.flags.add(f"{reserved_flags.MILESTONE}{cat}.explorer{i}")
         elif verb == "settlement":
-            settlements.found(world, node, char, arg)
+            # A profile only needs the town to stand; the chain that founds
+            # it in play is explored on its own (the founding option).
+            if arg not in world.founded:
+                world.founded.append(arg)
         else:
             return False
     return True

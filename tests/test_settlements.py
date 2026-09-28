@@ -282,3 +282,20 @@ def test_an_unaffordable_payment_fails_whole_and_is_retryable():
     replies = _pick(w, "J1", "borin", "faro", "Aportar materiales")
     assert w.characters["J1"].gold == 10               # 40 - 30
     assert "el_faro" in w.founded                      # and the chain completed
+
+
+def test_a_settlement_is_not_founded_before_its_chain_is_complete():
+    """`found_when` is evaluated at founding (Marco, 2026-09-27): a
+    `found_settlement` reached early raises nothing, and says so."""
+    from engine import settlements
+    from engine.state import QuestProgress
+    from helpers import new_world, with_char
+    w = new_world()
+    char = with_char(w, "J1", location="plaza")
+    char.faction = "milicia"
+    out = settlements.found(w, "J1", char, "el_faro")
+    assert "el_faro" not in w.founded
+    assert any(r.kind == "dm" and "Todavía no" in r.text for r in out)
+    char.quests["la_fundacion_del_faro"] = QuestProgress(objective=1, done=True)
+    settlements.found(w, "J1", char, "el_faro")
+    assert "el_faro" in w.founded

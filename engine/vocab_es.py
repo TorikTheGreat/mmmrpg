@@ -193,6 +193,8 @@ NO_CHANNELS = "No tienes canales secretos."
 
 # --- Settlements ---
 SETTLEMENT_FOUNDED = "¡{name} se alza! Un asentamiento nuevo existe desde hoy."
+SETTLEMENT_NOT_YET = "Todavía no es tiempo de fundar {name}."
+IN_DEBT = "No te alcanza: quedas debiendo {amount} de oro."
 
 # --- Factions and raids ---
 JOINED_FACTION = "Ahora perteneces a {name}."

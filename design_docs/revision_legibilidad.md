@@ -141,6 +141,14 @@ aventura a la vez, que el diseño descarta.
   inglés; flags del motor en inglés (`engine/reserved_flags.py`: defeated.,
   seen_by., abandoned., trapped., milestone., y el verbo milestones.), con
   migración de saves 4 -> 5 y el contenido demo actualizado.
+- **Fase 3 (hecha, 2026-09-27):** `found_when` se evalúa al fundar (si la
+  cadena no está completa, el fundador oye «Todavía no es tiempo…»); los
+  orígenes pueden unir a una facción (y reciben las llaves de sus
+  asentamientos), no dejarla; `[origin] order` ordena la lista; el loader
+  rechaza misión y aventura con el mismo id (la facción `none` ya se
+  rechazaba); `settle_debt`: oro cortado en 0 + flag `debtor` + «quedas
+  debiendo N» en misiones, `[abandon]` y creación; `calibrate.py` solo
+  aconseja (`--apply` retirado).
 
 ## C. Limpieza (preserva comportamiento)
 

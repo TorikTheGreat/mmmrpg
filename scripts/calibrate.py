@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Field calibration for a deployment — the `calibrar` tool (DESIGN, hito 16).
+"""Field calibration for a deployment: measure the radios, advise the numbers.
 
 Measures, on THIS pair (or set) of radios, in THIS room:
 
     probe     link quality + proximity: median RSSI of test DMs; if the
               radios are so close the LNA overloads (> -40 dBm) it suggests
-              lowering TX power and disabling boosted RX gain. Suggestion
-              only, unless --apply (Marco's call: config writes are explicit).
+              a lower TX power for `radio.toml`. It only ADVISES: the air
+              settings are the organizer's decision, written in radio.toml
+              and applied by setup_channels.py (Marco, 2026-09-27).
     gap       the smallest send gap that still delivers DMs on the first
               attempt — the number `SEND_GAP` should be set to.
     ceiling   how many concurrent players the DM node holds before the p90
@@ -16,7 +17,7 @@ Measures, on THIS pair (or set) of radios, in THIS room:
               radios with --player-port for real mesh contention).
 
 Usage:
-    python scripts/calibrate.py probe [--apply]
+    python scripts/calibrate.py probe
     python scripts/calibrate.py gap [--gaps 4,3,2,1] [--per-gap 6]
     python scripts/calibrate.py ceiling [--start 2] [--step 2] [--period 90]
                                         [--per-rung 8] [--max 40] [--send-gap 3.0]
@@ -120,7 +121,7 @@ def run_probe(args) -> int:
         def probes() -> dict[str, dict]:
             """Our probes only, deduplicated: keyed by probe text, first rx
             wins. A stranger's DM on a live mesh must not enter the median
-            (under --apply it would reconfigure radios off foreign signal)."""
+            (the advice would be about someone else's radio)."""
             mine: dict[str, dict] = {}
             for r in _rows(path, "rx_dm"):
                 if r["node"] == pnode and r["text"].startswith(PROBE_PREFIX):
@@ -146,30 +147,13 @@ def run_probe(args) -> int:
         log("proximity: levels are fine — nothing to change")
         return 0
     log(f"proximity: median RSSI {advice.median_rssi} dBm — the radios are too "
-        f"close (LNA overload risk). Suggested: tx_power {advice.tx_power} dBm, "
-        f"sx126x_rx_boosted_gain off, on BOTH radios:")
+        f"close (LNA overload risk). If everyone plays this close, set "
+        f"`tx_power = {advice.tx_power}` in radio.toml and run "
+        f"scripts/setup_channels.py on each radio. Boosted RX gain (not a "
+        f"radio.toml setting) can also be turned off by hand:")
     for port in (args.dm_port, *args.player_ports):
-        log(f"  meshtastic --port {port} --set lora.tx_power {advice.tx_power} "
-            f"--set lora.sx126x_rx_boosted_gain false")
-    if args.apply:
-        for port in (args.dm_port, *args.player_ports):
-            _apply_lora(port, advice.tx_power)
+        log(f"  meshtastic --port {port} --set lora.sx126x_rx_boosted_gain false")
     return 0
-
-
-def _apply_lora(port: str, tx_power: int) -> None:
-    """Write the proximity settings on one radio (only under --apply)."""
-    from meshtastic.serial_interface import SerialInterface
-    log(f"applying to {port}: tx_power={tx_power}, boosted RX gain off")
-    iface = SerialInterface(devPath=port)
-    try:
-        node = iface.localNode
-        node.localConfig.lora.tx_power = tx_power
-        node.localConfig.lora.sx126x_rx_boosted_gain = False
-        node.writeConfig("lora")
-        time.sleep(2)                      # the radio may reboot to apply
-    finally:
-        iface.close()
 
 
 # --- gap: the smallest reliable send spacing ---------------------------
@@ -341,8 +325,6 @@ def main() -> int:
 
     p = sub.add_parser("probe", help="link quality + proximity advice")
     p.add_argument("--count", type=int, default=8)
-    p.add_argument("--apply", action="store_true",
-                   help="write the suggested lora config to the radios")
 
     g = sub.add_parser("gap", help="smallest reliable send gap")
     g.add_argument("--gaps", default="4,3,2,1",

@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from . import render, reserved_flags, settlements, vocab
 from .reply import Reply
-from .state import Character, QuestProgress, WorldState, apply_effects
+from .state import Character, QuestProgress, WorldState, apply_effects, settle_debt
 
 
 def grant(world: WorldState, node: str, char: Character, quest_id: str) -> list[Reply]:
@@ -95,12 +95,16 @@ def _complete(world: WorldState, node: str, char: Character, quest) -> list[Repl
     char.flags.difference_update(quest.complete_clear_flags)
     world.flags.update(quest.complete_set_world_flags)
     char.inventory.extend(quest.complete_give_items)
+    owed = 0
     if quest.complete_effects:
         apply_effects(char, quest.complete_effects, world.dialogue_rng())
         char.hp = min(char.hp, char.max_hp)
+        owed = settle_debt(char)
     catalog = world.campaign.shop.by_id() if world.campaign.shop else {}
     item_names = render.item_refs(catalog, quest.complete_give_items)
     replies = [Reply("dm", node, completion_text(quest, item_names))]
+    if owed:
+        replies.append(Reply("dm", node, vocab.IN_DEBT.format(amount=owed)))
     if quest.complete_announce and char.location:
         replies.append(Reply("channel", char.location, quest.complete_announce))
     if quest.complete_found_settlement:

@@ -193,3 +193,12 @@ def test_a_bare_string_in_an_adventure_list_field_is_refused(tmp_path, old, new)
     adventure.write_text(text.replace(old, new, 1), encoding="utf-8")
     with pytest.raises(ContentError, match="must be a list"):
         loader.load_content(root / "campaign.toml")
+
+
+def test_a_quest_and_an_adventure_cannot_share_an_id():
+    """Both leave `abandoned.<id>` when walked out of: one id, two meanings."""
+    campaign, adventures, _, npcs, quests, factions = load_all()
+    quests = dict(quests)
+    quests["cripta_del_goblin"] = next(iter(quests.values()))
+    with pytest.raises(ContentError, match="share an id"):
+        loader.validate_content(campaign, adventures, npcs, quests=quests, factions=factions)

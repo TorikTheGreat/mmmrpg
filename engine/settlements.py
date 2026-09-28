@@ -1,8 +1,8 @@
 """Settlements: the world's topology growing by player action.
 
 A settlement is content-declared but play-activated, and it is THE PRIZE
-(Marco's design): when the hard chain (`found_when`) completes, founding
-happens whole and at once —
+(Marco's design): a `found_settlement` effect raises it once the founder has
+completed the hard chain (`found_when`), whole and at once —
 
   1. the room joins the world's mutable, persisted topology,
   2. a real key is minted for its channel (the secret-channel machinery),
@@ -27,10 +27,17 @@ from .state import Character, WorldState
 
 def found(world: WorldState, node: str, char: Character, settlement_id: str) -> list[Reply]:
     """Activate a settlement template — idempotent: founding what stands is
-    silence, so repeatable content can carry the effect safely."""
+    silence, so repeatable content can carry the effect safely.
+
+    The template's `found_when` is checked against the founder first (Marco,
+    2026-09-27): it names the hard chain, and a `found_settlement` placed
+    where that chain isn't complete must not raise a town — the founder is
+    told it isn't time yet."""
     declared = world.campaign.settlements.get(settlement_id)
     if declared is None or settlement_id in world.founded:
         return []
+    if not all(world.condition_met(char, cond) for cond in declared.found_when):
+        return [Reply("dm", node, vocab.SETTLEMENT_NOT_YET.format(name=declared.name))]
     world.founded.append(settlement_id)     # the room exists from this moment on
 
     replies: list[Reply] = []

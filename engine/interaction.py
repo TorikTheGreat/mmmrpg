@@ -31,7 +31,7 @@ from .model import Interaction, InteractionOption, InteractionStep
 from .render import format_effects
 from .reply import Reply
 from .state import (
-    Character, PendingDialogue, WorldState, apply_rolled, roll_effects,
+    Character, PendingDialogue, WorldState, apply_rolled, roll_effects, settle_debt,
 )
 
 # --- conditions ---------------------------------------------------------
@@ -755,14 +755,18 @@ def _apply_option(world: WorldState, node: str, char: Character,
     char.inventory.extend(option.give_items)
     if rolled is None and option.effects:      # non-dialogue callers roll here
         rolled = roll_effects(option.effects, world.dialogue_rng())
+    owed = 0
     if rolled:
         apply_rolled(char, rolled)
         char.hp = min(char.hp, char.max_hp)   # a max_hp *drop* must not leave hp above it
+        owed = settle_debt(char)              # only a non-dialogue block ([abandon]) can owe
     parts = []
     if option.lore:
         parts.append(option.lore)
     if option.effects:
         parts.append(f"({format_effects(option.effects)})")
+    if owed:
+        parts.append(vocab.IN_DEBT.format(amount=owed))
     if option.give_items:
         catalog = world.campaign.shop.by_id() if world.campaign.shop else {}
         names = ", ".join(render.item_refs(catalog, option.give_items))

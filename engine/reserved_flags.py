@@ -11,6 +11,8 @@ SEEN_BY = "seen_by."          # seen_by.<npc or creature>: it noticed you sneaki
 ABANDONED = "abandoned."      # abandoned.<adventure or quest>: you walked out
 TRAPPED = "trapped."          # trapped.<anything>: content's shackle — no movement
 MILESTONE = "milestone."      # milestone.<category>.<id>: content grants these
+DEBTOR = "debtor"             # lost more gold than they had where it couldn't be
+                              # refused; how the debt is paid is the campaign's
 
 MILESTONES = "milestones"     # the counting condition: milestones.<category>.<n>
 

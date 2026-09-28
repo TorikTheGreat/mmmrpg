@@ -454,6 +454,7 @@ class Origin:
     name: str
     intro: str
     graph: Interaction
+    order: int = 0            # position in the list players choose from (then by id)
 
 
 @dataclass

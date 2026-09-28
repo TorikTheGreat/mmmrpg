@@ -235,7 +235,8 @@ Flags the engine raises for you (wire your content to them):
 | *(world)* a chapter's `set_world_flags` | the chapter is entered |
 | *(character)* `seen_by.<id>` | that NPC/creature caught them sneaking |
 | *(character)* `defeated.<creature>` | that creature died with them in the fight |
-| *(character)* `abandoned.<id>` | they walked out of that adventure or quest |
+| *(character)* `abandoned.<id>` | they walked out of that adventure or quest (so a quest and an adventure can't share an id) |
+| *(character)* `debtor` | they lost more gold than they had where it couldn't be refused (a quest's cost, `[abandon]`, an origin): gold stops at 0. Repaying is yours to write — an option that reads `flag.debtor`, takes gold and clears it |
 
 Namespaces with engine meaning on characters: `seen_by.*`, `defeated.*` and
 `abandoned.*` (engine raises, you read) and `trapped.*` (**you** raise/clear,
@@ -634,11 +635,10 @@ world, a public announcement in `region`, a freshly minted key delivered to
 every living member of `faction`, and the DM radio's settlement slot
 provisioned live.
 
-`found_when` is required, but the engine does not evaluate it: it states
-the chain for the reader and the loader's hygiene checks. What founds the
-town is the `found_settlement` you place at the end of that chain, and the
-engine does not check the founder's faction either — gate that option (or
-the quest) yourself. (Open question for the engine, see §14.)
+`found_when` is the chain, and the engine checks it against the founder
+when `found_settlement` fires: if it isn't complete, nothing is founded and
+the founder hears it isn't time yet. Put the chain's faction in it too
+(`faction.milicia`) if only members may found.
 
 ```toml
 [settlements.el_faro]
@@ -658,10 +658,12 @@ and its `name` must fit 11 bytes.
 `content/origins/*.toml`: `[origin]` (id, name, intro, start) + the §4
 graph. Each choice trades stats (`effects` over `character_start`) and
 appends a backstory line. Origins may also `set_flags`, `set_world_flags`,
-`give_items`, `give_quest` and `give_channel` — a character can be born
-hooked into your story. The loader refuses in an origin what makes no sense
-before birth: `conditions`, `clear_flags`, `announce`, faction changes,
-`rotate_channel`, `found_settlement`, and adventure endings.
+`give_items`, `give_quest`, `give_channel` and `join_faction` — a character can be born
+hooked into your story, or into a faction. List them in the order you
+want with `order = N` in `[origin]` (then by id). The loader refuses in an
+origin what makes no sense before birth: `conditions`, `clear_flags`,
+`announce`, `leave_faction`, `rotate_channel`, `found_settlement`, and
+adventure endings.
 
 ## 10. Budgets and hygiene — the loader has your back
 
@@ -894,9 +896,8 @@ content; whether and how to close it is a design decision still open.
   something *and* enters an adventure applies its flags before the door
   checks its hook; if entry is refused, a once-only reward is spent.
   Grant rewards on options that don't also enter.
-- **A parley's ATQ ignores the weapon** (§6), and **a settlement's
-  `found_when` is not evaluated** (§8): write your checks and gates
-  knowing that.
+- **A parley's ATQ ignores the weapon** (§6): write your checks knowing
+  that.
 - **One adventure at a time** (§5).
 - **Every item is a shop item.** `give_items` must name an item the
   shop defines; there is no loot or trophy that isn't also for sale. (A

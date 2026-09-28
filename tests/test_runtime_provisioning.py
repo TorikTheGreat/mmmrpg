@@ -12,6 +12,7 @@ import pytest
 import host.live_provisioning as host
 from engine import settlements
 from host.live_provisioning import provision_live_channels
+from engine.state import QuestProgress
 from helpers import new_world, with_char
 from engine.message import Message
 from transport.channels import SETTLEMENT_SLOTS
@@ -34,6 +35,7 @@ def founded():
     w = new_world()
     char = with_char(w, "J1", location="plaza")
     char.faction = "milicia"
+    char.quests["la_fundacion_del_faro"] = QuestProgress(objective=1, done=True)   # the chain
     settlements.found(w, "J1", char, "el_faro")
     return w
 

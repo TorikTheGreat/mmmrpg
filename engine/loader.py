@@ -803,6 +803,12 @@ def validate_content(campaign: Campaign, adventures: dict[str, Adventure],
     npcs = npcs or {}
     quests = quests or {}
     factions = factions or {}
+    # Walking out of an adventure or a quest leaves the same engine flag,
+    # `abandoned.<id>`: sharing an id would make one read as the other (a
+    # quest would stop auto-starting because its namesake adventure was left).
+    for shared in sorted(set(adventures) & set(quests)):
+        raise ContentError(f"quest '{shared}' and adventure '{shared}' share an id — "
+                           f"`abandoned.{shared}` would mean both; rename one")
     for aid, a in adventures.items():
         for cid, ch in a.chapters.items():
             if ch.return_to and ch.return_to not in campaign.world.locations:
@@ -1057,7 +1063,7 @@ def content_warnings(campaign: Campaign, adventures: dict[str, Adventure],
     warnings += _charset_warnings(campaign, adventures, npcs, origins, quests, factions)
 
     # Every flag content can raise, by scope.
-    char_flags: set[str] = set()
+    char_flags: set[str] = {reserved_flags.DEBTOR}     # the engine raises this one
     world_flags: set[str] = set()
     for _, inter in interactions:
         for st in inter.steps.values():
@@ -1459,11 +1465,10 @@ def load_origin(path) -> Origin:
                 raise ContentError(
                     f"{ctx} [steps.{sid}]: an origin option cannot announce — "
                     f"during creation the character stands in no room yet")
-            if opt.join_faction or opt.leave_faction:
+            if opt.leave_faction:
                 raise ContentError(
-                    f"{ctx} [steps.{sid}]: an origin option cannot change factions — "
-                    f"recruitment is diegetic (an NPC, a quest), not a birthright; "
-                    f"revisit when the tutorial exists")
+                    f"{ctx} [steps.{sid}]: an origin option cannot leave a faction — "
+                    f"a character being born belongs to none yet")
             if opt.rotate_channel:
                 raise ContentError(
                     f"{ctx} [steps.{sid}]: an origin option cannot rotate a channel — "
@@ -1472,7 +1477,8 @@ def load_origin(path) -> Origin:
                 raise ContentError(
                     f"{ctx} [steps.{sid}]: an origin option cannot found a settlement — "
                     f"the prize belongs to a chain played in the world")
-    return Origin(id=oid, name=og.get("name", oid), intro=og.get("intro", ""), graph=graph)
+    return Origin(id=oid, name=og.get("name", oid), intro=og.get("intro", ""), graph=graph,
+                  order=_as_int(og.get("order", 0), "order", f"{ctx} [origin]"))
 
 
 # --- NPCs: people as placeable content ---------------------------------

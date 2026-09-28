@@ -203,6 +203,8 @@ def test_a_dialogue_option_can_found_a_settlement():
     w = new_world()
     char = with_char(w, "J1", location="plaza")
     char.faction = "milicia"
+    from engine.state import QuestProgress
+    char.quests["la_fundacion_del_faro"] = QuestProgress(objective=1, done=True)  # found_when
     opt = InteractionOption(text="Fundar.", lore="Se levantan los muros.",
                             found_settlement="el_faro")
     out = interaction.apply_block(w, "J1", char, opt)

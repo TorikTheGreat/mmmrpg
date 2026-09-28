@@ -15,14 +15,14 @@ the pending draft and applied at finalize, instead of immediately.
 
 from __future__ import annotations
 
-from . import quests, render, secret_channels
-from . import vocab
+from . import quests, render, secret_channels, settlements, vocab
 from .interaction import parse_choice, step_replies, visible_options
 from .render import format_effects
 from .model import Origin
 from .reply import Reply
 from .state import (
     PendingCreation, WorldState, apply_effects, character_rng, full_heal, new_character,
+    settle_debt,
 )
 
 
@@ -69,6 +69,8 @@ def advance_creation(world: WorldState, node: str, text: str) -> list[Reply]:
             pending.quest_ids.append(option.give_quest)
         if option.give_channel:
             pending.channel_ids.append(option.give_channel)
+        if option.join_faction:
+            pending.faction = option.join_faction
         confirm = vocab.CHOICE_MADE.format(lore=option.lore, effects=format_effects(option.effects))
         if option.next is not None:
             return _stand_on(world, node, pending, origin, option.next, lead=confirm)
@@ -108,9 +110,11 @@ def _finalize(world: WorldState, node: str, pending: PendingCreation) -> list[Re
     rng = character_rng(char)
     for effects in pending.effects:
         apply_effects(char, effects, rng)
+    owed = settle_debt(char)                # an origin may cost more than the start gold
     char.backstory = list(pending.backstory)
     char.flags.update(pending.flags)
     char.inventory.extend(pending.items)
+    char.faction = pending.faction          # an origin may bring a character into a faction
     full_heal(char)   # max_hp may have changed; start at full
 
     world.flags.update(pending.world_flags)
@@ -123,20 +127,25 @@ def _finalize(world: WorldState, node: str, pending: PendingCreation) -> list[Re
         replies.append(Reply("channel", char.location, vocab.BORN_PUBLIC.format(name=char.name)))
     born = vocab.BORN_SUFFIX.format(location=render.loc_ref(world, char.location))
     replies.append(Reply("dm", node, f"{render.status_line(world, char, place=False)}\n{born}"))
+    if owed:
+        replies.append(Reply("dm", node, vocab.IN_DEBT.format(amount=owed)))
     if world.campaign.welcome:
         replies.append(Reply("dm", node, world.campaign.welcome))
     for quest_id in pending.quest_ids:      # a starter quest arrives with the birth notice
         replies += quests.grant(world, node, char, quest_id)
     for channel_id in pending.channel_ids:  # ...and so does an origin's secret channel
         replies += secret_channels.grant(world, node, char, channel_id)
+    if char.faction:                        # ...and a faction's founded settlements' keys
+        replies += settlements.keys_for_faction(world, node, char)
     return replies
 
 
 # --- helpers -----------------------------------------------------------
 
 def _origin_order(world: WorldState) -> list[str]:
-    """A stable numbered ordering of the available origin ids."""
-    return sorted(world.origins)
+    """The origins as players see them numbered: the campaign's declared
+    `order` first, then by id (a stable order either way)."""
+    return sorted(world.origins, key=lambda oid: (world.origins[oid].order, oid))
 
 
 def _list_origins(world: WorldState) -> str:

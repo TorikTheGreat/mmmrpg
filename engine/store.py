@@ -124,7 +124,7 @@ def _pending_data(p: PendingCreation | PendingDialogue) -> dict:
         "shown": list(p.shown), "effects": list(p.effects),
         "backstory": list(p.backstory), "flags": list(p.flags), "items": list(p.items),
         "world_flags": list(p.world_flags), "quest_ids": list(p.quest_ids),
-        "channel_ids": list(p.channel_ids),
+        "channel_ids": list(p.channel_ids), "faction": p.faction,
     }
 
 
@@ -399,6 +399,7 @@ def _restore_pending(node: str, raw: dict,
         world_flags=_str_items(raw, "world_flags", ctx),
         quest_ids=_str_items(raw, "quest_ids", ctx),
         channel_ids=_str_items(raw, "channel_ids", ctx),
+        faction=str(raw.get("faction", "")),
     )
     for qid in p.quest_ids:
         if qid not in world.quests:
@@ -406,6 +407,8 @@ def _restore_pending(node: str, raw: dict,
     for cid in p.channel_ids:
         if cid not in world.campaign.secret_channels:
             raise SaveError(f"{ctx}: pending channel '{cid}' is not in the loaded content")
+    if p.faction and p.faction not in world.factions:
+        raise SaveError(f"{ctx}: pending faction '{p.faction}' is not in the loaded content")
     if p.stage not in ("choose_origin", "step", "describe"):
         raise SaveError(f"{ctx}: unknown stage '{p.stage}'")
     # Past choose_origin, an origin (and, mid-walk, a step) must exist: the
