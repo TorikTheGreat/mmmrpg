@@ -250,7 +250,7 @@ def main(argv: list[str] | None = None) -> int:
                     help="serial port of a player radio (repeatable)")
     ap.add_argument("--sim", action="append", default=[],
                     help="a simulated player's node id (repeatable)")
-    ap.add_argument("--campaign", default="content/campaign.toml")
+    ap.add_argument("--campaign", default="content/demo/campaign.toml")
     ap.add_argument("--dm", default="", help="the DM node id (serial; else learned)")
     args = ap.parse_args(argv)
     if not args.radio and not args.sim:

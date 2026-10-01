@@ -44,7 +44,7 @@ description = "Cerveza tibia y rumores calientes."
 
 # ---------------------------------------------------------------------
 #  NPCs del mundo — solo el placement; la definición (y su diálogo)
-#  vive en content/npcs/<id>.toml
+#  vive en npcs/<id>.toml
 # ---------------------------------------------------------------------
 
 [[npcs]]

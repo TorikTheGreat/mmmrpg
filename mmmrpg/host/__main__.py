@@ -1,6 +1,6 @@
 """Run the game over a real Meshtastic radio (the DM node):
 
-    python -m mmmrpg.host content/campaign.toml /dev/ttyUSB0
+    python -m mmmrpg.host content/demo/campaign.toml /dev/ttyUSB0
 
 The engine is exactly the simulator's — only the transport differs.
 """

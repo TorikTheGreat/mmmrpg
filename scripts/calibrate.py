@@ -267,7 +267,7 @@ def run_ceiling(args) -> int:
     try:
         # Loaded first: it puts the campaign's language in force, and the
         # rigs type the status command in it.
-        content = load_content(ROOT / "content" / "campaign.toml")
+        content = load_content(ROOT / "content" / "demo" / "campaign.toml")
         status_command = vocab.COMMAND_HELP["status"][0]
         for p in args.player_ports:
             rigs.append(PlayerRig(p, status_command))

@@ -1,0 +1,28 @@
+% Idioma, tipografía y las marcas que unen la historia con el contenido del
+% juego (los ids del TOML).
+
+\usepackage{fontspec}
+\usepackage[spanish, es-noquoting]{babel}
+\usepackage{libertinus-otf}
+\usepackage{microtype}
+\usepackage[autostyle]{csquotes}            % \enquote{…} -> «…» (estilo del español)
+\usepackage[most]{tcolorbox}
+\usepackage[hidelinks]{hyperref}
+
+% --- Ids del juego -----------------------------------------------------
+% Para que la historia y los archivos TOML hablen de lo mismo: cada marca
+% muestra el nombre y, en gris, el id que usa el contenido.
+\newcommand{\id}[1]{\texttt{\small\color{gray}#1}}
+\newcommand{\sala}[2]{\textbf{#1}~\id{#2}}        % \sala{La plaza}{plaza}
+\newcommand{\pnj}[2]{\textsc{#1}~\id{#2}}         % \pnj{Mira}{pregonera}
+\newcommand{\faccion}[2]{\emph{#1}~\id{#2}}       % \faccion{La Milicia}{milicia}
+\newcommand{\aventura}[2]{\textbf{#1}~\id{#2}}    % \aventura{La cripta}{cripta_del_goblin}
+\newcommand{\flag}[1]{\texttt{#1}}                % \flag{world.molino_liberado}
+
+% --- Notas de diseño ---------------------------------------------------
+% Lo que no es historia sino decisión de juego (una mecánica, un número, una
+% duda pendiente), visible de un vistazo.
+\newtcolorbox{nota}[1][Nota de diseño]{colback=gray!6, colframe=gray!45,
+  fonttitle=\bfseries\small, title=#1, sharp corners, boxrule=0.5pt}
+\newtcolorbox{pendiente}[1][Pendiente]{colback=orange!6, colframe=orange!60,
+  fonttitle=\bfseries\small, title=#1, sharp corners, boxrule=0.5pt}

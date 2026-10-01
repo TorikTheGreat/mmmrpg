@@ -6,7 +6,7 @@ load-bearing walls.
 ## Architecture in one screen
 
 ```
-content/    TOML — campaigns, adventures, bestiary, NPCs, quests, factions
+content/    campaigns, one folder each: demo/ (the worked example), alpha/ (in progress)
 mmmrpg/     the one installable package (a namespace, so nothing generic lands
             in site-packages); its four layers:
   engine/     the game: pure Python, knows nothing of radios (engine/loader/

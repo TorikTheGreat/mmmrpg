@@ -50,7 +50,7 @@ from mmmrpg.transport.channels import readable_psk                              
 from mmmrpg.transport.provision import provision, tune                          # noqa: E402
 from mmmrpg.transport.radio_config import join_url, load_radio_config           # noqa: E402
 
-CAMPAIGN = ROOT / "content" / "campaign.toml"
+DEFAULT_CAMPAIGN = ROOT / "content" / "demo" / "campaign.toml"
 
 
 # Channel names OUR earlier provisioning wrote to the bench radios (PoC era
@@ -98,11 +98,12 @@ def planned_channels(content: Content, adventure_id: str | None = None
     return player_layout(content.campaign, adventure)
 
 
-def provision_player_radio(port: str, adventure_id: str | None = None) -> int:
+def provision_player_radio(port: str, adventure_id: str | None = None,
+                           campaign: Path = DEFAULT_CAMPAIGN) -> int:
     """Provision one radio: plan from content, write what differs, verify
     (transport.provision); then tune its air settings from `radio.toml`."""
     try:
-        content = load_content(CAMPAIGN)
+        content = load_content(campaign)
         plan = planned_channels(content, adventure_id)
         radio = load_radio_config()
     except (ContentError, ValueError) as e:
@@ -131,14 +132,15 @@ def provision_player_radio(port: str, adventure_id: str | None = None) -> int:
     return 0
 
 
-def make_join_qr(out: str | None, adventure_id: str | None = None) -> int:
+def make_join_qr(out: str | None, adventure_id: str | None = None,
+                 campaign: Path = DEFAULT_CAMPAIGN) -> int:
     """Print the one link that tunes a blank radio for the game, and save it
     as a QR image if asked (needs the `qrcode` package)."""
     try:
         radio = load_radio_config()
         if radio is None:
             raise ValueError("radio.toml is missing: the link needs region and slot")
-        url = join_url(planned_channels(load_content(CAMPAIGN), adventure_id), radio)
+        url = join_url(planned_channels(load_content(campaign), adventure_id), radio)
     except (ContentError, ValueError) as e:
         print(f"config error: {e}")
         return 1
@@ -159,6 +161,8 @@ def make_join_qr(out: str | None, adventure_id: str | None = None) -> int:
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="Provision a player's radio for the game.")
     ap.add_argument("port", nargs="?", help="serial port of the radio, e.g. /dev/ttyUSB0")
+    ap.add_argument("--campaign", type=Path, default=DEFAULT_CAMPAIGN,
+                    help="the campaign file (default: the demo, content/demo/campaign.toml)")
     ap.add_argument("--adventure", help="an adventure with its own frequencies")
     ap.add_argument("--qr", nargs="?", const="", metavar="IMAGE.png",
                     help="print the one-QR join link (and save it as an image)")
@@ -171,7 +175,7 @@ if __name__ == "__main__":
         print(readable_psk(args.psk))
         raise SystemExit(0)
     if args.qr is not None:
-        raise SystemExit(make_join_qr(args.qr or None, args.adventure))
+        raise SystemExit(make_join_qr(args.qr or None, args.adventure, args.campaign))
     if not args.port:
         ap.error("a serial port is needed (or --qr / --psk)")
-    raise SystemExit(provision_player_radio(args.port, args.adventure))
+    raise SystemExit(provision_player_radio(args.port, args.adventure, args.campaign))

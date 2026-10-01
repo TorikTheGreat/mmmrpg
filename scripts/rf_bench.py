@@ -52,7 +52,7 @@ DM_PORT = os.environ.get("MESH_DM_PORT", "/dev/ttyACM0")
 PLAYER_PORTS = [p for p in os.environ.get(
     "MESH_PLAYERS", "/dev/ttyACM1,/dev/ttyUSB0,/dev/ttyUSB1").split(",") if p]
 NAMES = ["Ana", "Bruno", "Cai"]
-CAMPAIGN = ROOT / "content" / "campaign.toml"
+CAMPAIGN = ROOT / "content" / "demo" / "campaign.toml"
 TURN_LIMIT = 900                 # long turns: RF latency must never expire one
 RESEND_AFTER = 240
 COMBAT_RESEND = 60

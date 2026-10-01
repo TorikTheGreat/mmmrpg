@@ -1,0 +1,4 @@
+# LuaLaTeX (fuentes OpenType, UTF-8 nativo); todo lo generado en build/.
+$pdf_mode = 4;
+$out_dir = 'build';
+@default_files = ('main.tex');

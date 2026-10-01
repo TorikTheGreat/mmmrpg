@@ -190,7 +190,7 @@ def test_a_bare_string_in_an_adventure_list_field_is_refused(tmp_path, old, new)
     import shutil
     from pathlib import Path
     root = tmp_path / "c"
-    shutil.copytree(Path(__file__).resolve().parent.parent / "content", root)
+    shutil.copytree(Path(__file__).resolve().parent.parent / "content" / "demo", root)
     adventure = root / "adventures" / "cripta_del_goblin.toml"
     text = adventure.read_text(encoding="utf-8")
     assert old in text
@@ -214,7 +214,7 @@ def test_a_world_with_more_rooms_than_channels_is_refused(tmp_path):
     import shutil
     from pathlib import Path
     root = tmp_path / "c"
-    shutil.copytree(Path(__file__).resolve().parent.parent / "content", root)
+    shutil.copytree(Path(__file__).resolve().parent.parent / "content" / "demo", root)
     path = root / "campaign.toml"
     text = path.read_text(encoding="utf-8")
     old = 'locations = ["plaza", "tienda", "taberna"]'

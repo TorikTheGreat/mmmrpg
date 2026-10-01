@@ -12,7 +12,7 @@ from mmmrpg.engine.loader import (
 )
 
 ROOT = Path(__file__).resolve().parent.parent
-CONTENT = ROOT / "content"
+CONTENT = ROOT / "content" / "demo"
 FIX = Path(__file__).resolve().parent / "fixtures"
 
 
@@ -80,7 +80,7 @@ def test_non_integer_stat_raises():
 
 def test_directory_path_raises():
     with pytest.raises(ContentError):
-        load_campaign(ROOT / "content")   # a directory, not a file
+        load_campaign(ROOT / "content" / "demo")   # a directory, not a file
 
 
 def test_duplicate_origin_id_raises():

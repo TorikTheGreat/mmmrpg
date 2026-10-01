@@ -117,6 +117,40 @@ que los veas antes:
 
 ## 3. Radios y red
 
+- **Nodo portero en el slot público (nota de Marco, 2026-09-28):** un nodo
+  en el mesh público al que la gente le escribe y que responde con el enlace
+  de configuración (copiar/pegar o tocar) — la «puerta misteriosa» original.
+  A resolver: el enlace de la demo mide 265 caracteres y un mensaje lleva unos
+  230 (partido en dos no se puede copiar ni tocar entero; acortarlo implica
+  decisiones: menos canales en el enlace, claves más cortas); una radio en un
+  solo slot, así que el portero sería otra radio del host en el slot 20 (se
+  cruza con el GM de varias radios); y la regla «el juego no transmite en el
+  mesh público» tendría una excepción (un DM pedido por la persona).
+- **Varias aventuras a la vez con un GM de varias radios (nota de Marco,
+  2026-09-28):** para que con muchos jugadores no haya que rotar aventuras
+  sin parar; aventuras chicas de pocos canales o una épica con muchos. A
+  tener presente: más radios en el mismo slot dan más CANALES, no más AIRE (el
+  techo medido, ~16 jugadores, es de aire); separar el aire exige otros slots,
+  y entonces el jugador cambia de slot para entrar. Las radios de los
+  jugadores siguen teniendo 7 canales: dos aventuras simultáneas necesitan
+  frecuencias distintas y el jugador tendría que cargar las de la suya al
+  entrar (las «frecuencias propias» existen; faltaría entregarlas, p.ej. el
+  enlace por DM); una aventura épica de muchas salas le quita canales de mundo
+  o asentamiento. Recomendación: diseño propio, después de medir cuántos
+  jugadores reales hay.
+  **Matiz de Marco:** una épica no necesita más canales por jugador — puede
+  ser una narrativa común resuelta en varios FRENTES de 2 canales, cada grupo
+  en el suyo, con acciones que se afectan entre sí. Buena parte ya se escribe
+  hoy (los `world.*` son compartidos entre aventuras; el patrón de subgrupos
+  con objetivos distintos existe dentro de una aventura). Lo que falta es lo
+  mismo que arriba: que varios frentes corran a la vez (hoy `max_running = 1`
+  y todas comparten las dos frecuencias), cada uno con sus propias
+  frecuencias; el aire sigue siendo uno solo para todos los frentes.
+- **Probar las interfaces de terminal con radios reales (nota de Marco):** la
+  cabina del GM y el cliente de jugador solo se probaron simulados. Encaja en
+  el playtest multijugador: la cabina en la laptop como GM, el T-Deck y el
+  teléfono como jugadores, quizás el cliente de jugador con otra radio.
+
 - **IMPORTANTE (encontrado por radio, 2026-09-27): una radio con reset DE
   FÁBRICA (o reflasheada) queda muda ante el GM** — un reinicio normal o
   borrar la lista de nodos NO lo provoca (las claves se conservan), y los

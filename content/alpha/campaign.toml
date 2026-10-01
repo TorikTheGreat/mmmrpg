@@ -1,0 +1,30 @@
+# La campaña alpha (postapocalíptica). Plantilla: descomenta y completa.
+# Cada campo está explicado en docs/campaign-design-guide.md §2; la demo
+# (content/demo/campaign.toml) muestra todos funcionando.
+
+# [campaign]
+# id = "alpha"                 # clave de máquina: los saves la nombran (no cambiarla a la ligera)
+# name = ""
+# description = ""
+# key_phrase = ""              # frase en alfabeto base64: la clave legible de los canales públicos
+# language = "es"
+# turn_limit = 120             # segundos por turno de combate
+# welcome = ""                 # lo que oye cada recién nacido: dónde empezar
+# adventure_channel = "aventura"   # nombre de las frecuencias de aventura (aventura1, aventura2)
+
+# [world]
+# locations = []               # hasta 3 salas: una por canal
+
+# [locations.<id>]
+# name = ""
+# description = ""
+
+# [character_start]
+# max_hp = 20
+# gold = 15
+# attack = 3
+# hit_chance = 70
+# stealth = 20
+# perception = 30
+# initiative = 5
+# default_description = ""

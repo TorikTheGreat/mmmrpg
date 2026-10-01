@@ -9,7 +9,7 @@ and emits a Markdown document with one Mermaid flowchart per interaction.
 Mermaid renders on GitHub, in most editors, and in web viewers, with no
 dependencies here.
 
-    python tools/dialogue_graph.py content/npcs/borin.toml
+    python tools/dialogue_graph.py content/demo/npcs/borin.toml
     python tools/dialogue_graph.py content              # everything, one document
     python tools/dialogue_graph.py content -o design_docs/dialogos.md
 

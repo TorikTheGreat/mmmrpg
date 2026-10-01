@@ -1,0 +1,22 @@
+% El manual de la campaña alpha: la historia, el mundo y las notas de diseño.
+% Compilar: latexmk   (usa LuaLaTeX; el PDF queda en build/main.pdf)
+\documentclass[11pt, a4paper, oneside, parskip=half, headings=small]{scrbook}
+
+\input{preambulo}
+
+\title{Campaña alpha}
+\subtitle{Manual de la historia}
+\author{Marco}
+\date{\today}
+
+\begin{document}
+
+\frontmatter
+\maketitle
+\tableofcontents
+
+\mainmatter
+% Un archivo por capítulo en capitulos/; agrega cada uno aquí, en orden.
+\include{capitulos/00-como-usar}
+
+\end{document}

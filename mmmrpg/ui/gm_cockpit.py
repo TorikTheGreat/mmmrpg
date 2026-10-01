@@ -6,8 +6,8 @@ real radio (`<campaign> <port>`) or fully simulated (`<campaign> --sim`),
 where an inject box lets you speak as any player — solo prototyping with
 zero hardware.
 
-    python -m mmmrpg.ui.gm_cockpit content/campaign.toml /dev/ttyUSB0
-    python -m mmmrpg.ui.gm_cockpit content/campaign.toml --sim
+    python -m mmmrpg.ui.gm_cockpit content/demo/campaign.toml /dev/ttyUSB0
+    python -m mmmrpg.ui.gm_cockpit content/demo/campaign.toml --sim
 
 Threading contract (the one rule that keeps this correct): the WORLD IS
 TOUCHED ONLY BY THE PUMP WORKER. The UI thread never calls the engine — it

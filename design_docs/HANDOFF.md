@@ -36,7 +36,7 @@ El resto de DESIGN.md es historia del PoC: útil como contexto, no como instrucc
   vocabulario de otorgamiento ya está unificado en `mmmrpg/engine/grants.py`.*
 
 - **701 tests en verde** (2026-09-26). `python -m pytest` *(138 al abrir la fase, 168 al cerrar el Hito 9, 336 tras la revisión de la progresión trenzada)*
-- **`python -m mmmrpg.engine content/campaign.toml`** carga y valida el contenido.
+- **`python -m mmmrpg.engine content/demo/campaign.toml`** carga y valida el contenido.
 - El refactor **mundo persistente + aventuras instanciadas** está hecho y revisado (dos pasadas de code review).
 - **Hito 9 hecho:** persistencia (`engine/store.py`, hoy `mmmrpg/engine/saves.py`: snapshot JSON atómico, restore estricto validado contra contenido, turnos re-armados al cargar), blocklist (`blocklist.json` del host, chequeo en el motor), etiquetas de canal en referencias a sala, y «Llegas a…». Decisiones registradas en DESIGN §12 y §15.
 - **El campo `[campaign] id` es ahora obligatorio** en el TOML de campaña (los saves lo nombran).

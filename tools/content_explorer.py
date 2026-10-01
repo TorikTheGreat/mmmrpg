@@ -44,7 +44,7 @@ from mmmrpg.engine.loader import load_content
 from mmmrpg.engine.message import Message
 from mmmrpg.engine.state import PendingCreation, PendingDialogue, QuestProgress, WorldState, new_character
 
-CAMPAIGN = ROOT / "content" / "campaign.toml"
+CAMPAIGN = ROOT / "content" / "demo" / "campaign.toml"
 MAX_DEPTH = 14
 MAX_BRANCHES = 4000          # per conversation; hitting it is itself reported
 RICH = 200                   # gold for "can afford anything" profiles

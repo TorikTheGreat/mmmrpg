@@ -121,7 +121,7 @@ prologues, the tutorial, NPC dialogue and talking to creatures (the parley,
 a prompt and numbered options, walked over DM. Learn it once (§4), use it
 everywhere.
 
-## 2. The campaign file (`content/campaign.toml`)
+## 2. The campaign file (`content/demo/campaign.toml`)
 
 The persistent world: rooms that always exist, who stands in them, and the
 knobs. No chapters, no victory — stories live in adventures.
@@ -340,7 +340,7 @@ The first objective met moves EVERYONE to its chapter — interrupting the
 other subgroup — and that chapter's `announce` tells them what the winners
 did. Whether the branches meet again later is just your chapter graph.
 
-Tooling: `python tools/dialogue_graph.py content/npcs/tabernero.toml` renders
+Tooling: `python tools/dialogue_graph.py content/demo/npcs/tabernero.toml` renders
 the graph as Mermaid so you can see your conversation tree before playing it.
 
 ## 5. Adventures
@@ -479,7 +479,7 @@ on its hook, and give its aftermath a follow-up.
 
 ## 6. Creatures and people
 
-**Bestiary** (`content/bestiary/*.toml`) — what a creature IS, reusable
+**Bestiary** (`content/demo/bestiary/*.toml`) — what a creature IS, reusable
 across adventures. Placement lives in encounters. Swap the bestiary, reskin
 the setting.
 
@@ -512,7 +512,7 @@ location = "patio"
   hit_mod = 10           # shifts the creature's hit chance vs that faction
 ```
 
-**NPCs** (`content/npcs/<id>.toml`) — an `[npc]` block (`id`, `name`,
+**NPCs** (`content/demo/npcs/<id>.toml`) — an `[npc]` block (`id`, `name`,
 `description`, `start`, `perception`, `on_noticing` = `"quiet"` (default)
 or `"shout"` — NPCs don't fight — `private`, `farewell`) plus the dialogue
 steps of §4. Players address them by id **or by name** (`hablar Tolo`,
@@ -561,7 +561,7 @@ prompt = "«¿Y tú qué miras? Esto es propiedad del Cuervo.»"
 
 ## 7. Quests, factions, raids
 
-**Quests** (`content/quests/*.toml`): ordered objectives, each `done_when`
+**Quests** (`content/demo/quests/*.toml`): ordered objectives, each `done_when`
 (the DSL); progress advances automatically when flags move. Two ways in,
 usable together: `start_when` (automatic) or an option's `give_quest`.
 A *group* quest simply reads `world.*` flags — shared state, shared advance.
@@ -587,7 +587,7 @@ announce = "«¡Volvió mi hierro!»"       # optional public line
 # also available: clear_flags, set_world_flags, give_items, found_settlement
 ```
 
-**Factions** (`content/factions/*.toml`): identity only — id, name,
+**Factions** (`content/demo/factions/*.toml`): identity only — id, name,
 description. What belonging costs or grants is *your* incentive design:
 recruitment options gated by `faction.none`, creature stances, raid odds,
 `keep` conditions on channels. Membership is exclusive (one settlement slot
@@ -655,7 +655,7 @@ and its `name` must fit 11 bytes.
 
 ## 9. Origins
 
-`content/origins/*.toml`: `[origin]` (id, name, intro, start) + the §4
+`content/demo/origins/*.toml`: `[origin]` (id, name, intro, start) + the §4
 graph. Each choice trades stats (`effects` over `character_start`) and
 appends a backstory line. Origins may also `set_flags`, `set_world_flags`,
 `give_items`, `give_quest`, `give_channel` and `join_faction` — a character can be born
@@ -667,7 +667,7 @@ adventure endings.
 
 ## 10. Budgets and hygiene — the loader has your back
 
-Run the loader before playing (`python -m mmmrpg.engine content/campaign.toml`).
+Run the loader before playing (`python -m mmmrpg.engine content/demo/campaign.toml`).
 
 **Errors** (`ContentError`, naming the file and field) stop the load:
 broken references (an unknown room, NPC, monster, quest, step), steps or
@@ -836,7 +836,7 @@ them:
 
 ## 12. The tutorial pattern
 
-`content/npcs/pregonera.toml` + `content/quests/primeros_pasos.toml` are the
+`content/demo/npcs/pregonera.toml` + `content/demo/quests/primeros_pasos.toml` are the
 reference tutorial — study them before writing yours. The pattern: a guide
 NPC teaches commands *inside the fiction* (every `lore` line is a lesson),
 and a quest turns the lessons into verifiable objectives. The design trick:
@@ -865,10 +865,10 @@ of the test suite. To see its report on its own:
 3. An adventure with a hook your world can raise (an NPC option, a prologue).
 4. Wire the loop: adventure `set_world_flags` → quest `done_when` → NPC
    dialogue that reacts (`world.*` conditions) → next hook.
-5. Load it (`python -m mmmrpg.engine content/campaign.toml`) and fix every warning
+5. Load it (`python -m mmmrpg.engine content/demo/campaign.toml`) and fix every warning
    before blaming anything else.
 6. Run the content explorer (§12b) and the tests (`python -m pytest`).
-7. Play it in the simulator (`python -m mmmrpg.host.play content/campaign.toml`),
+7. Play it in the simulator (`python -m mmmrpg.host.play content/demo/campaign.toml`),
    then on radios: the air finds what the simulator can't.
 
 ## 14. What the engine can't do yet (and the workaround)

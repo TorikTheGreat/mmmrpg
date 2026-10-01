@@ -36,7 +36,7 @@ def test_a_campaign_names_a_language_it_has_words_for(tmp_path):
 
     from mmmrpg.engine.loader import load_campaign
     root = tmp_path / "c"
-    shutil.copytree(Path(__file__).resolve().parent.parent / "content", root)
+    shutil.copytree(Path(__file__).resolve().parent.parent / "content" / "demo", root)
     path = root / "campaign.toml"
     path.write_text(path.read_text(encoding="utf-8").replace('language = "es"', 'language = "tlh"'),
                     encoding="utf-8")

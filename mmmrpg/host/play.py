@@ -1,6 +1,6 @@
 """Interactive game REPL over the simulated transport.
 
-    python -m mmmrpg.host.play content/campaign.toml
+    python -m mmmrpg.host.play content/demo/campaign.toml
 
 Drive the world as different player nodes; the engine processes each message
 and prints the replies it sends back.

@@ -18,7 +18,7 @@ from mmmrpg.engine.reply import Reply
 from mmmrpg.engine.state import WorldState, new_character
 
 ROOT = Path(__file__).resolve().parent.parent
-CONTENT = ROOT / "content"
+CONTENT = ROOT / "content" / "demo"
 CAMPAIGN = CONTENT / "campaign.toml"
 ADVENTURE = "cripta_del_goblin"
 HOOK_FLAG = "vio_el_robo"          # the flag this adventure's entry condition reads

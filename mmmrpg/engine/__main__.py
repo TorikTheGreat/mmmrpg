@@ -1,6 +1,6 @@
 """Content runner: load, validate, and print a summary of the world.
 
-    python -m mmmrpg.engine content/campaign.toml
+    python -m mmmrpg.engine content/demo/campaign.toml
 
 Everything else is loaded from the directories next to the campaign —
 `bestiary/`, `adventures/`, `origins/`, `npcs/`, `quests/`, `factions/` —

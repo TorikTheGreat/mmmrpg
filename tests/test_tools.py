@@ -13,7 +13,7 @@ def _run(*args):
 
 
 def test_dialogue_graph_renders_an_npc():
-    out = _run("content/npcs/borin.toml")
+    out = _run("content/demo/npcs/borin.toml")
     assert out.returncode == 0, out.stderr
     assert "```mermaid" in out.stdout
     assert "mostrador" in out.stdout                      # the steps are nodes
@@ -22,7 +22,7 @@ def test_dialogue_graph_renders_an_npc():
 
 
 def test_dialogue_graph_renders_everything_in_a_content_dir():
-    out = _run("content")
+    out = _run("content/demo")
     assert out.returncode == 0, out.stderr
     # every interaction kind appears: NPCs, origins, prologues, creature parleys
     for header in ("NPC — ", "Origen — ", "Prólogo — ", "Parlamento — "):
