@@ -79,7 +79,7 @@ def test_roundtrip_keeps_the_mid_game_facts():
     assert w2.characters["J1"].location == "cripta"
     assert w2.characters["J1"].adventure == "cripta_del_goblin"
     assert "espada_corta" in w2.characters["J2"].inventory
-    assert w2.shop_stock["espada_corta"] == 0
+    assert w2.shop_stock["tienda_de_borin"]["espada_corta"] == 0
     assert w2.pending["J3"].stage == "step"     # the guided flow resumes where it stood
     assert "cripta" in w2.combats
     entry = w2.running["cripta_del_goblin"].roster["J1"]
@@ -285,8 +285,8 @@ def test_item_added_to_content_after_the_save_starts_at_its_default():
     out": a shop item added while the save aged must be buyable on restore."""
     w = _mid_game_world()
     data = snapshot(w)
-    del data["shop_stock"]["pocion"]            # as if the potion were new content
-    assert _restore(w, data).shop_stock["pocion"] == 3
+    del data["shop_stock"]["tienda_de_borin"]["pocion"]   # as if the potion were new content
+    assert _restore(w, data).shop_stock["tienda_de_borin"]["pocion"] == 3
 
 
 def test_non_integer_stat_is_refused():
@@ -348,9 +348,22 @@ def test_a_conversation_with_nothing_shown_is_closed_at_restore():
 
 # --- format 2 -> 3 migration (stealth) ---------------------------------
 
+def _as_format_5(data):
+    """Strip a fresh snapshot back to what a format-5 save looked like: one
+    shop, its stock a flat {item: n}; creatures without loot items."""
+    data = json.loads(json.dumps(data))
+    data["save_format"] = 5
+    data["shop_stock"] = {item: n for stock in data["shop_stock"].values()
+                          for item, n in stock.items()}
+    for inst in data["running"].values():
+        for m in inst["monsters"].values():
+            m.pop("loot_items")
+    return data
+
+
 def _as_format_2(data):
     """Strip a fresh snapshot back to what a format-2 save looked like."""
-    data = json.loads(json.dumps(data))
+    data = _as_format_5(data)
     data["save_format"] = 2
     data.pop("stealth_counter")
     for c in data["characters"].values():
@@ -382,7 +395,7 @@ def test_a_format_4_save_gets_the_english_flag_names():
     """2026-09-27: the flag names the engine reserves became English; an
     existing world keeps every mark under its new name."""
     w = _mid_game_world()
-    data = snapshot(w)
+    data = _as_format_5(snapshot(w))
     data["save_format"] = 4
     node, raw = next(iter(data["characters"].items()))
     raw["flags"] = ["vencio.goblin", "visto_por.tabernero", "abandono.x",
@@ -403,3 +416,122 @@ def test_restore_rejects_a_sneaking_combatant():
     data["characters"][cid]["sneaking"] = True
     with pytest.raises(SaveError, match="sneaking"):
         _restore(w, data)
+
+
+# --- format 5 -> 6 migration (general items, 2026-09-30) ---------------------
+
+def test_a_format_5_single_shop_stock_lands_in_the_shop_that_sells_it():
+    w = _mid_game_world()
+    data = _as_format_5(snapshot(w))
+    assert data["shop_stock"] == {"espada_corta": 0, "pocion": 3}
+    w2 = _restore(w, data)
+    assert w2.shop_stock == {"tienda_de_borin": {"espada_corta": 0, "pocion": 3}}
+    assert snapshot(w2)["save_format"] == SAVE_FORMAT
+
+
+def test_an_old_stock_two_shops_could_own_is_refused_not_guessed():
+    from mmmrpg.engine.model import Shop, ShopOffer
+    w = _mid_game_world()
+    data = _as_format_5(snapshot(w))
+    w.campaign.shops["barra"] = Shop(id="barra", location="taberna",
+                                     sells=[ShopOffer(item="pocion", price=7, stock=2)])
+    with pytest.raises(SaveError, match="'pocion'.*2 shops"):
+        _restore(w, data)
+
+
+def test_an_old_stock_no_shop_counts_is_refused():
+    w = _mid_game_world()
+    data = _as_format_5(snapshot(w))
+    w.campaign.shops["tienda_de_borin"].sells[1].stock = None     # potions now unlimited
+    with pytest.raises(SaveError, match="0 shops") as refused:
+        _restore(w, data)
+    # Nothing to move it to: the advice is to delete the count, not to
+    # invent a shop key.
+    assert "delete" in str(refused.value) and "<shop id>" not in str(refused.value)
+
+
+def test_stock_of_an_unknown_shop_or_item_is_refused():
+    w = _mid_game_world()
+    data = snapshot(w)
+    data["shop_stock"]["puesto_fantasma"] = {"pocion": 1}
+    with pytest.raises(SaveError, match="shop 'puesto_fantasma'"):
+        _restore(w, data)
+    data = snapshot(w)
+    data["shop_stock"]["tienda_de_borin"]["dragon"] = 1
+    with pytest.raises(SaveError, match="'dragon'"):
+        _restore(w, data)
+    data = snapshot(w)
+    data["shop_stock"]["tienda_de_borin"] = 3
+    with pytest.raises(SaveError, match="must be a table"):
+        _restore(w, data)
+
+
+def test_a_negative_stock_is_refused():
+    w = _mid_game_world()
+    data = snapshot(w)
+    data["shop_stock"]["tienda_de_borin"]["pocion"] = -4
+    with pytest.raises(SaveError, match="negative"):
+        _restore(w, data)
+
+
+def test_the_format_5_placeholder_is_refused_in_a_format_6_save():
+    """Only the 5->6 migration may file stock under the placeholder."""
+    from mmmrpg.engine.saves import LEGACY_STOCK
+    w = _mid_game_world()
+    data = snapshot(w)
+    data["shop_stock"][LEGACY_STOCK] = {"pocion": 9}
+    with pytest.raises(SaveError, match="format-5"):
+        _restore(w, data)
+
+
+def test_stock_of_what_a_shop_no_longer_sells_limited_is_dropped_with_a_note():
+    w = _mid_game_world()
+    data = snapshot(w)
+    w.campaign.shops["tienda_de_borin"].sells[0].stock = None   # the sword, now unlimited
+    w2 = _restore(w, data)
+    assert "espada_corta" not in w2.shop_stock["tienda_de_borin"]
+    assert any("espada_corta" in note for note in w2.restore_notes)
+
+
+def test_a_creatures_loot_items_survive_a_save_and_are_checked():
+    w = _mid_game_world()
+    w.running["cripta_del_goblin"].monsters["goblin"].loot_items = ["pocion"]
+    assert _roundtrip(w).running["cripta_del_goblin"].monsters["goblin"].loot_items == ["pocion"]
+    data = snapshot(w)
+    data["running"]["cripta_del_goblin"]["monsters"]["goblin"]["loot_items"] = ["dragon"]
+    with pytest.raises(SaveError, match="loot_items"):
+        _restore(w, data)
+
+
+def _demo_content():
+    from helpers import fresh_content
+    return fresh_content()
+
+
+def test_the_playtest_save_of_2026_09_25_restores_on_the_new_formats():
+    """A real save from the radio playtest (format 4: one shop, the sword
+    worn), kept as a fixture: it migrates through every step and plays on."""
+    from pathlib import Path
+    path = Path(__file__).parent / "fixtures" / "save_format4_playtest.json"
+    w = restore(json.loads(path.read_text(encoding="utf-8")), _demo_content())
+    torik = w.characters["!9f4c290c"]
+    assert torik.equipped == {"arma": "espada_corta"}
+    assert w.stat_of(torik, "attack") == 5 + 4
+    assert w.shop_stock == {"tienda_de_borin": {"espada_corta": 0, "pocion": 2}}
+    assert "defeated.bandido" in torik.flags                     # 4 -> 5 still applied
+    assert snapshot(w)["save_format"] == SAVE_FORMAT
+
+
+def test_every_local_save_restores():
+    """The saves on this machine (saves/, never committed) — skipped where
+    there are none."""
+    from pathlib import Path
+    found = sorted((Path(__file__).parent.parent / "saves").glob("*.json"))
+    if not found:
+        pytest.skip("no local saves")
+    for path in found:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if data.get("campaign") != "la_cripta_del_goblin":
+            continue
+        w = restore(data, _demo_content())
+        assert snapshot(w)["save_format"] == SAVE_FORMAT, path

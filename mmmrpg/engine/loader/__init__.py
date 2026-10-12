@@ -5,6 +5,7 @@ the file and field) instead of blowing up mid-game. The pipeline, in order:
 
     fields        reading TOML values (required keys, lists that are lists,
                   numbers coerced, effects asked of the real parser)
+    items         the item registry (`items/`), read with the campaign
     campaign, adventures, people, quests
                   parse each kind of file, checking what one file can check
     interactions  the one graph shape (origins, prologues, NPC talk, parleys)
@@ -27,6 +28,7 @@ from .adventures import load_adventure, load_adventures, load_bestiary
 from .campaign import load_campaign
 from .content import Content
 from .hygiene import content_warnings
+from .items import load_items
 from .people import (
     load_faction, load_factions, load_npc, load_npcs, load_origin, load_origins,
 )
@@ -37,8 +39,8 @@ from .validate import validate_content
 # the hygiene warnings; `load_content` wraps them all.
 __all__ = [
     "Content", "content_warnings", "load_adventure", "load_adventures", "load_bestiary",
-    "load_campaign", "load_content", "load_faction", "load_factions", "load_npc", "load_npcs",
-    "load_origin", "load_origins", "load_quest", "load_quests", "validate_content",
+    "load_campaign", "load_content", "load_faction", "load_factions", "load_items", "load_npc",
+    "load_npcs", "load_origin", "load_origins", "load_quest", "load_quests", "validate_content",
 ]
 
 

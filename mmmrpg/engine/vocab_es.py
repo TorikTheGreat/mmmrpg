@@ -21,6 +21,7 @@ KEYWORDS = {
     "ir": "move",
     "colarse": "sneak",
     "comprar": "buy",
+    "vender": "sell",
     "atacar": "attack",
     "hablar": "talk",
     "misiones": "quests",
@@ -48,6 +49,7 @@ USAGE = {
     "move": "uso: ir <ubicación>",
     "sneak": "uso: colarse <ubicación>",
     "buy": "uso: comprar <objeto>",
+    "sell": "uso: vender <objeto>",
     "attack": "uso: !atacar <objetivo>",
     "talk": "uso: hablar <alguien>",
     "use": "uso: usar <objeto>",
@@ -71,7 +73,6 @@ LOOK_ALONE = "No hay otros jugadores aquí."   # NPCs and creatures get their ow
 LOOK_CREATURES = "Hay aquí: {who}."
 LOOK_PARTY = "Aquí: {who}."        # a room described on its channel, for everyone
 CHAPTER_POINTER = "La historia avanza: sigue en el canal {channel}."
-HELP_LIST_HEADER = "Comandos"
 HELP_DETAIL_HINT = "Detalle: «ayuda <comando>»."
 HELP_UNKNOWN = "no existe el comando «{name}». Escribe «ayuda»."
 # How each command is issued, by route — shown in a command's detail.
@@ -89,27 +90,27 @@ COMMAND_HELP = {
     "inventory": ("inventario", "lo que llevas encima"),
     "move":      ("ir <lugar>", "moverte a otra ubicación activa; en combate, intentar huir (tirada, consume tu turno)"),
     "sneak":     ("colarse <lugar>", "entrar sin anunciarte; te nota quien te percibe"),
-    "buy":       ("comprar <objeto>", "comprar en la tienda"),
+    "buy":       ("comprar <objeto>", "comprar en la tienda del lugar donde estás"),
+    "sell":      ("vender <objeto>", "vender a la tienda del lugar algo que compre; te paga en oro"),
     "attack":    ("atacar <objetivo>", "atacar en combate"),
     "talk":      ("hablar <alguien>", "conversar con quien esté aquí; en una aventura, «!hablar» en el canal abre la escena al grupo"),
     "quests":    ("misiones", "tus misiones activas; «misiones cumplidas» para las terminadas"),
     "channels":  ("canales", "tus canales secretos y sus claves"),
     "help":      ("ayuda", "lista de comandos; «ayuda <comando>» para detalle"),
-    "use":       ("usar <objeto>", "usar algo que llevas (una poción cura); en combate gasta tu turno"),
-    "equip":     ("equipar <objeto>", "ponerte equipo (un arma suma su daño a tu ATQ); uno por tipo; en combate gasta tu turno"),
+    "use":       ("usar <objeto>", "usar algo que llevas (qué hace depende del objeto); en combate gasta tu turno"),
+    "equip":     ("equipar <objeto>", "ponerte equipo: suma a tus stats mientras lo llevas puesto; uno por tipo; en combate gasta tu turno"),
     "abandon":   ("abandonar [misión]", "dejar la aventura en la que estás, o una misión"),
     "repeat":    ("repetir", "el DM te reenvía su último mensaje; «!!» repite tu último comando"),
 }
 
 # --- Character creation ---
-STAT_LABELS = {"max_hp": "PV máx", "gold": "Oro", "attack": "ATQ", "hit_chance": "PREC",
+STAT_LABELS = {"max_hp": "PV máx", "hp": "PV", "gold": "Oro", "attack": "ATQ", "hit_chance": "PREC",
                "stealth": "SIG", "perception": "PCP", "initiative": "INI"}
 ALREADY_HAS_CHARACTER = "ya tienes un personaje: {name}."
 CREATING = "Creando a {name}."
 ASK_DESCRIPTION = "Por último, describe a {name} en una línea: qué lo mueve, qué ama, qué odia. O «-» para omitir."
 CHOOSE_ORIGIN = "Elige tu origen:"
 INVALID_CHOICE = "Elige un número de la lista."
-CHOICE_MADE = "{lore}  ({effects})"
 BORN_SUFFIX = "Llegas a {location}."
 BORN_PUBLIC = "{name} aparece."
 
@@ -133,16 +134,23 @@ SNEAK_OK = "Te cuelas en {location}."
 LOC_REF_CHANNEL = "{name} (canal {channel})"
 DEST_REF_CHANNEL = "{name} ({id}, canal {channel})"   # a place to `ir`: name, id to type, channel
 
-# --- Shop ---
+# --- Shops ---
 SHOP_HEADER = "En venta:"
 SHOP_LINE = "{name} ({id}): {price}o{stock}"
 SHOP_STOCK = " [x{n}]"      # appended to SHOP_LINE for an item of limited stock
+SHOP_BUYS_HEADER = "Aquí compran:"
+SHOP_BUYS_LINE = "{name} ({id}): {price}o"
 BUY_EQUIP_HINT = "Es equipo: escribe «equipar {id}» para que cuente."
 BUY_OK = "Compras {item} por {price}o. Te quedan {gold}o."
 BUY_NO_SHOP_HERE = "aquí no hay tienda."
+BUY_NOTHING_SOLD = "aquí no se vende nada."
 BUY_NO_ITEM = "no existe «{item}» en la tienda."
 BUY_NO_STOCK = "«{item}» está agotado."
 BUY_NO_GOLD = "no te alcanza: «{item}» cuesta {price}o y tienes {gold}o."
+SELL_NOT_WANTED = "aquí no compran {item}."
+SELL_OK = "Vendes {item} por {price}o. Tienes {gold}o."
+# Selling the last copy of what you have on takes it off (state.remove_items).
+SELL_OK_WORN = "Vendes {item} por {price}o; ya no está en uso. Tienes {gold}o."
 
 # --- NPCs and interactions ---
 LOOK_NPCS = "Puedes hablar con: {who}."
@@ -170,9 +178,15 @@ DECISION_WAITING = "{who} espera tu decisión. Responde con un número:"
 DECISION_OPEN = "Cada uno decide por su cuenta: responde !número aquí, o por mensaje directo."
 DECISION_CHOICE = "{name}: {choice}"
 CANT_AFFORD = "No te alcanza: cuesta {cost}o y tienes {gold}o. Reúne más e inténtalo."
+# An option (or a use) that takes items you don't all carry: nothing happens.
+MISSING_ITEMS = "Te falta: {items}. Inténtalo cuando lo tengas todo."
+MISSING_ITEMS_MANY = "Te faltan: {items}. Inténtalo cuando lo tengas todo."   # 2+ copies
 
 # --- Items, gold & equipment ---
 RECEIVED = "Recibes: {items}."
+GAVE = "Entregas: {items}."
+# What you wore and no longer carry (traded, used up or robbed) is taken off.
+TAKEN_OFF = "Ya no usas: {items}."
 IN_DEBT = "No te alcanza: quedas debiendo {amount} de oro."
 # An item is always shown with its id, the one word to type (Marco,
 # 2026-09-25): the shop listed it, the inventory and rewards didn't.
@@ -183,14 +197,17 @@ USE_NOT_CARRIED = "no llevas «{item}»."
 USE_IS_EQUIPMENT = "{item} no se usa: se equipa. Escribe «equipar {id}»."
 USE_NO_EFFECT = "{item} no tiene un uso directo."
 USE_ALREADY_FULL = "Ya estás al máximo de PV; guardas {item}."
-USE_HEALED = "Usas {item}: recuperas {hp} PV ({now}/{max})."
-USE_HEALED_PUBLIC = "{name} usa {item} y recupera {hp} PV."
+USE_REFUSED = "Ahora no puedes usar {item}."      # its `conditions` don't hold
+# {effects} is « (PV +6)», or empty when the use has no stat effects.
+USE_DONE = "Usas {item}{effects}."
+USE_HP_NOW = "Tienes {hp}/{max} PV."
+USE_PUBLIC = "{name} usa {item}{effects}."
 EQUIP_NOT_EQUIPMENT = "{item} no es equipo."
 EQUIP_ALREADY = "Ya tienes equipado: {item}."
-EQUIP_DONE = "Te equipas con {item} ({bonus}). Antes: {old}."
-EQUIP_DONE_FIRST = "Te equipas con {item} ({bonus})."
+# {bonus} is « (ATQ +4)», or empty for equipment that adds nothing.
+EQUIP_DONE = "Te equipas con {item}{bonus}. Antes: {old}."
+EQUIP_DONE_FIRST = "Te equipas con {item}{bonus}."
 EQUIP_PUBLIC = "{name} se equipa con {item}."
-EQUIP_BONUS = {"damage": "daño +{n}"}
 STATUS_EQUIPPED = " · {slot}: {item}"
 
 # --- Adventure entry ---
@@ -218,7 +235,8 @@ SETTLEMENT_NOT_YET = "Todavía no es tiempo de fundar {name}."
 JOINED_FACTION = "Ahora perteneces a {name}."
 LEFT_FACTION = "Dejas atrás a {name}. Nadie te lo va a olvidar solo."
 RAID_ROBBED_PUBLIC = "Le vacían los bolsillos a {name}."
-RAID_ROBBED = "Te quitan {gold}o."
+RAID_ROBBED = "Te quitan {what}."     # what: «3o», «3o, Poción (pocion)»
+RAID_GOLD = "{gold}o"
 
 # --- Sidequests ---
 # Quest lines carry the quest's name in braces (Marco, 2026-09-25): at a
@@ -241,6 +259,7 @@ ATTACK_MISS = "{attacker} falla contra {target}."
 ATTACK_HIT = "{attacker} golpea a {target} por {damage}."
 MONSTER_DOWN = "{target} cae."
 LOOT = "{attacker} recoge {loot} de oro."
+LOOT_ITEMS = "{attacker} recoge: {items}."
 NOT_YOUR_TURN = "no es tu turno."
 YOU_ARE_DEAD = "estás muerto. Escribe «crear <nombre>» para un nuevo personaje."
 ADVENTURE_OVER = "la aventura ha terminado."

@@ -3,7 +3,7 @@
     python -m mmmrpg.engine content/demo/campaign.toml
 
 Everything else is loaded from the directories next to the campaign —
-`bestiary/`, `adventures/`, `origins/`, `npcs/`, `quests/`, `factions/` —
+`items/`, `bestiary/`, `adventures/`, `origins/`, `npcs/`, `quests/`, `factions/` —
 through the same `load_content` the DM host uses, so if this prints cleanly
 the host will load it too. The hygiene warnings follow the summary.
 """
@@ -48,11 +48,25 @@ def _print_summary(content: Content) -> None:
         mark = "  [spawn]" if lid == c.world.spawn_room else ""
         print(f"  - {lid}{mark}: {loc.name if loc else '??'}")
 
-    if c.shop:
-        print(f"\nShop at '{c.shop.location}':")
-        for it in c.shop.items:
-            extra = ", ".join(f"{k}={v}" for k, v in it.props.items())
-            print(f"  - {it.name} ({it.id}) — {it.price}g  {extra}".rstrip())
+    print(f"\nItems ({len(c.items)}) · equipment slots: {', '.join(c.equipment_slots) or '—'}")
+    for iid, it in c.items.items():
+        if it.slot:
+            kind = f"worn in '{it.slot}'" + "".join(f", {k} {v:+d}" for k, v in it.bonus.items())
+        elif it.use is not None:
+            effects = ", ".join(f"{k} {v}" for k, v in it.use.effects.items())
+            kind = "usable" + (f" ({effects})" if effects else "") + \
+                ("" if it.consumed else ", not spent")
+        else:
+            kind = "carried"
+        print(f"  - {it.name} ({iid}) — {kind}")
+
+    for sid, shop in c.shops.items():
+        print(f"\nShop '{sid}' at '{shop.location}':")
+        for o in shop.sells:
+            stock = "" if o.stock is None else f"  (stock {o.stock})"
+            print(f"  sells {o.item} for {o.price}g{stock}")
+        for o in shop.buys:
+            print(f"  buys {o.item} for {o.price}g")
 
     print(f"\nBestiary ({len(content.bestiary)}) — definitions only; adventures place them:")
     for mid, m in content.bestiary.items():

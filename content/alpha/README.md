@@ -7,7 +7,8 @@ ejemplo de referencia: cada mecánica del motor aparece allí funcionando.
 
 | Carpeta / archivo | Qué contiene |
 |---|---|
-| `campaign.toml` | el mundo persistente: salas, arranque del personaje, tienda, patrullas, asentamientos, canales secretos, idioma |
+| `campaign.toml` | el mundo persistente: salas, arranque del personaje, tipos de equipo, tiendas, patrullas, asentamientos, canales secretos, idioma |
+| `items/` | el registro de objetos: lo que se lleva, se usa (`use`) o se equipa (`slot`); todo lo que da, vende, suelta o roba algo nombra estos ids |
 | `origins/` | un archivo por origen: cómo nace un personaje |
 | `npcs/` | un archivo por personaje no jugador y su diálogo |
 | `adventures/` | un archivo por aventura: salas, capítulos, encuentros, prólogo, parlamentos |
@@ -22,7 +23,7 @@ La referencia completa de cada archivo está en
 ## Probarla
 
     python -m mmmrpg.engine content/alpha/campaign.toml      # valida y resume
-    python tools/content_explorer.py                        # (hoy recorre la demo)
+    python tools/content_explorer.py content/alpha/campaign.toml   # recorre cada opción
     python -m mmmrpg.host.play content/alpha/campaign.toml   # jugarla en la terminal
 
 `campaign.toml` es hoy una plantilla comentada: la campaña carga cuando sus

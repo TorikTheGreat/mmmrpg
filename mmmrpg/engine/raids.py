@@ -5,7 +5,7 @@ come by, and your faction changes the odds of being robbed". Every roughly
 `every` seconds (seeded jitter, so no two deployments tick in lockstep) a
 raid crosses ONE of its rooms; each character standing there rolls against
 the raid's robbery chance — shifted by their faction's stance — and loses
-seeded dice of gold if it lands. The pass is public (the room's channel sees
+seeded dice of gold, and one copy of each item the raid takes, if it lands. The pass is public (the room's channel sees
 the band and who got hit); the exact toll is personal (a DM).
 
 Time and determinism: like combat deadlines, the next-pass schedule is wall
@@ -25,10 +25,10 @@ its adventure).
 
 from __future__ import annotations
 
-from . import vocab
+from . import render, vocab
 from .model import Raid
 from .reply import Reply
-from .state import Character, WorldState, roll_effect
+from .state import Character, WorldState, remove_items, roll_effect
 
 
 def rearm(world: WorldState, now: float) -> None:
@@ -90,9 +90,23 @@ def _pass_through(world: WorldState, raid: Raid) -> list[Reply]:
         if world.raid_rng().randint(1, 100) > chance:
             continue
         taken = min(char.gold, abs(roll_effect(raid.amount, world.raid_rng())))
-        if taken <= 0:
+        # One copy of each listed item they carry; what they wear goes too
+        # (taking the last copy takes it off — state.remove_items).
+        pack, items = list(char.inventory), []
+        for item in raid.take_items:
+            if item in pack:
+                pack.remove(item)
+                items.append(item)
+        if taken <= 0 and not items:
             continue
         char.gold -= taken
+        taken_off = remove_items(char, items)
+        lost = ([vocab.RAID_GOLD.format(gold=taken)] if taken > 0 else []) + \
+            render.item_refs(world.campaign.items, items)
+        told = vocab.RAID_ROBBED.format(what=", ".join(lost))
+        if taken_off:
+            told += "  " + vocab.TAKEN_OFF.format(
+                items=", ".join(render.item_refs(world.campaign.items, taken_off)))
         replies.append(Reply("channel", room, vocab.RAID_ROBBED_PUBLIC.format(name=char.name)))
-        replies.append(Reply("dm", node, vocab.RAID_ROBBED.format(gold=taken)))
+        replies.append(Reply("dm", node, told))
     return replies

@@ -1,0 +1,104 @@
+{
+  "save_format": 4,
+  "campaign": "la_cripta_del_goblin",
+  "world_flags": [
+    "la_banda_sabe_de_ti"
+  ],
+  "founded": [],
+  "world_seed": 0,
+  "seed_counter": 1,
+  "combat_counter": 3,
+  "dialogue_counter": 2,
+  "raid_counter": 12,
+  "stealth_counter": 0,
+  "max_running": 1,
+  "characters": {
+    "!9f4c290c": {
+      "name": "Torik",
+      "origin": "mercenario",
+      "description": "No se dignó a describirse. Un misterio... o pereza.",
+      "backstory": [
+        "Sobreviviste. Los otros no.",
+        "El noble pagó. Tu capitán nunca lo supo."
+      ],
+      "max_hp": 24,
+      "hp": 24,
+      "gold": 17,
+      "attack": 5,
+      "hit_chance": 65,
+      "stealth": 20,
+      "perception": 30,
+      "initiative": 5,
+      "location": "guarida",
+      "inventory": [
+        "pocion",
+        "espada_corta"
+      ],
+      "equipped": {
+        "arma": "espada_corta"
+      },
+      "sneaking": false,
+      "noticed_by": [],
+      "creation_seed": 413257480,
+      "adventure": "la_bodega_del_cuervo",
+      "flags": [
+        "acepte_el_encargo",
+        "rep.vecino",
+        "tutorial_completo",
+        "tutorial_iniciado",
+        "vencio.bandido",
+        "vio_el_robo"
+      ],
+      "faction": "",
+      "quests": {
+        "primeros_pasos": {
+          "objective": "",
+          "done": true
+        },
+        "el_favor_de_roque": {
+          "objective": "limpiar_la_cripta",
+          "done": false
+        },
+        "el_hierro_de_borin": {
+          "objective": "recuperar_el_hierro",
+          "done": false
+        }
+      }
+    }
+  },
+  "pending": {},
+  "running": {
+    "la_bodega_del_cuervo": {
+      "current_chapter": "la_guarida",
+      "monsters": {
+        "cuervo": {
+          "id": "cuervo",
+          "name": "El Cuervo",
+          "hp": 16,
+          "location": "guarida",
+          "damage": 4,
+          "hit_chance": 80,
+          "loot_gold": 15,
+          "perception": 70,
+          "initiative": 12,
+          "on_noticing": "attack"
+        }
+      },
+      "flags": [
+        "guardia_caido"
+      ],
+      "roster": {
+        "!9f4c290c": {
+          "home": "tienda",
+          "door": "patio"
+        }
+      }
+    }
+  },
+  "shop_stock": {
+    "espada_corta": 0,
+    "pocion": 2
+  },
+  "combats": {},
+  "secrets": {}
+}

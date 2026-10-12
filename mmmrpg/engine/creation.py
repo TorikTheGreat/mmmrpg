@@ -67,13 +67,27 @@ def _answer_step(world: WorldState, node: str, pending: PendingCreation,
 
     option = options[pending.shown[idx]]
     _record(pending, option)
-    confirm = vocab.CHOICE_MADE.format(lore=option.lore, effects=format_effects(option.effects))
+    confirm = _choice_said(world, option)
     if option.next is not None:
         return _stand_on(world, node, pending, origin, option.next, lead=confirm)
     # Asked last, so the free description can be inspired by the events the
     # player just chose.
     pending.stage = STAGE_DESCRIBE
-    return [Reply("dm", node, f"{confirm}\n{vocab.ASK_DESCRIPTION.format(name=pending.name)}")]
+    ask = vocab.ASK_DESCRIPTION.format(name=pending.name)
+    return [Reply("dm", node, f"{confirm}\n{ask}" if confirm else ask)]
+
+
+def _choice_said(world: WorldState, option: InteractionOption) -> str:
+    """What a choice is told as: its lore, its effects (when it has any) and
+    what it hands over — the shape a live dialogue's narration has, so a
+    gift-only choice doesn't read as «lore  ()» and say nothing of the gift."""
+    parts = [option.lore] if option.lore else []
+    if option.effects:
+        parts.append(f"({format_effects(option.effects)})")
+    if option.give_items:
+        parts.append(vocab.RECEIVED.format(
+            items=", ".join(render.item_refs(world.campaign.items, option.give_items))))
+    return "  ".join(parts)
 
 
 def _describe(world: WorldState, node: str, pending: PendingCreation,
@@ -136,7 +150,10 @@ def _finalize(world: WorldState, node: str, pending: PendingCreation) -> list[Re
     char.flags.update(pending.flags)
     char.inventory.extend(pending.items)
     char.faction = pending.faction          # an origin may bring a character into a faction
-    full_heal(char)   # max_hp may have changed; start at full
+    # Born alive, whatever the origin traded away: max_hp may have changed,
+    # and a path whose max_hp effects sum to nothing must not birth a corpse.
+    char.max_hp = max(char.max_hp, 1)
+    full_heal(char)
 
     world.flags.update(pending.world_flags)
     world.forget(node)                   # a replaced character leaves any adventure roster behind

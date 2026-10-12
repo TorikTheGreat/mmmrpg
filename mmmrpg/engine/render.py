@@ -5,22 +5,22 @@ the guided flows so a given piece of text is formatted in exactly one place.
 from __future__ import annotations
 
 from . import stealth, vocab
-from .model import EQUIPMENT_SLOTS, Shop
+from .model import Shop
 from .state import Character, WorldState
 
 
 def status_line(world: WorldState, char: Character, *, place: bool = True) -> str:
-    """One-line character sheet (name, hp, stats, gold, faction if any, and
-    where you are — unless the caller says it another way, like the birth
-    notice's «Llegas a…»)."""
+    """One-line character sheet (name, hp, stats, gold, what is worn,
+    faction if any, and where you are — unless the caller says it another
+    way, like the birth notice's «Llegas a…»). The stats are the totals the
+    game plays with: base plus what is worn (`WorldState.stat_of`)."""
     line = vocab.STATUS.format(
-        name=char.name, hp=char.hp, max_hp=char.max_hp,
-        attack=world.attack_of(char), hit_chance=char.hit_chance, gold=char.gold,
-        stealth=char.stealth, perception=char.perception, initiative=char.initiative)
-    for slot in EQUIPMENT_SLOTS:
-        worn = world.equipped_item(char, slot)
-        if worn:
-            line += vocab.STATUS_EQUIPPED.format(slot=slot, item=worn.name)
+        name=char.name, hp=char.hp, max_hp=char.max_hp, gold=char.gold,
+        attack=world.stat_of(char, "attack"), hit_chance=world.stat_of(char, "hit_chance"),
+        stealth=world.stat_of(char, "stealth"), perception=world.stat_of(char, "perception"),
+        initiative=world.stat_of(char, "initiative"))
+    for item in world.worn(char):
+        line += vocab.STATUS_EQUIPPED.format(slot=item.slot, item=item.name)
     faction = world.factions.get(char.faction)
     if faction:
         line += vocab.STATUS_FACTION.format(faction=faction.name)
@@ -85,14 +85,17 @@ def _dest_ref(world: WorldState, dest: str) -> str:
 
 def help_list() -> str:
     """The compact list of command names shown by a bare `ayuda` (one short line
-    to fit a single LoRa payload). Per-command detail is `ayuda <comando>`."""
+    to fit a single LoRa payload — with `vender` the «Comandos:» header no
+    longer fit, and the list reads as one without it). Per-command detail is
+    `ayuda <comando>`."""
     names = ", ".join(usage.split()[0] for usage, _ in vocab.COMMAND_HELP.values())
-    return f"{vocab.HELP_LIST_HEADER}: {names}. {vocab.HELP_DETAIL_HINT}"
+    return f"{names}. {vocab.HELP_DETAIL_HINT}"
 
 
 def look_text(world: WorldState, node: str, char: Character) -> str:
     """Describe a character's location: who else is present, what creatures,
-    who to talk to, where you can go, and what's for sale. `node` is the
+    who to talk to, where you can go, and what the shop here sells and
+    buys. `node` is the
     viewer: hidden occupants show up only for whoever noticed them (mirar
     tells you what YOU know). One fact per line, so a long look splits
     cleanly across packets."""
@@ -101,9 +104,9 @@ def look_text(world: WorldState, node: str, char: Character) -> str:
               and stealth.visible_to(node, n, c)]
     people = vocab.LOOK_HERE.format(who=", ".join(others)) if others else vocab.LOOK_ALONE
     parts = _room_lines(world, char, people)
-    shop = world.campaign.shop
-    if shop and shop.location == char.location:
-        parts.append(_shop_wares(world, shop))
+    shop = world.shop_here(char)
+    if shop is not None:
+        parts += _shop_wares(world, shop)
     return "\n".join(parts)
 
 
@@ -143,14 +146,27 @@ def _room_lines(world: WorldState, char: Character, people: str | None) -> list[
     return parts
 
 
-def _shop_wares(world: WorldState, shop: Shop) -> str:
-    lines = [vocab.SHOP_HEADER]
-    for it in shop.items:
-        stock = ("" if it.stock is None
-                 else vocab.SHOP_STOCK.format(n=world.shop_stock.get(it.id, 0)))
-        lines.append(vocab.SHOP_LINE.format(name=it.name, id=it.id, price=it.price,
-                                            stock=stock))
-    return "\n".join(lines)
+def _shop_wares(world: WorldState, shop: Shop) -> list[str]:
+    """What the shop sells (with the live stock of the limited) and buys."""
+    return shop_lines(world.campaign.items, shop, world.shop_stock.get(shop.id, {}))
+
+
+def shop_lines(catalog: dict, shop: Shop, stock: dict[str, int]) -> list[str]:
+    """A shop's listing, one line each — name, the id to type, the price,
+    and `stock`'s count for what is limited. Shared with the loader's
+    length check (at the content's opening stock)."""
+    lines = []
+    if shop.sells:
+        lines.append(vocab.SHOP_HEADER)
+    for o in shop.sells:
+        left = "" if o.stock is None else vocab.SHOP_STOCK.format(n=stock.get(o.item, 0))
+        lines.append(vocab.SHOP_LINE.format(name=catalog[o.item].name, id=o.item,
+                                            price=o.price, stock=left))
+    if shop.buys:
+        lines.append(vocab.SHOP_BUYS_HEADER)
+    lines += [vocab.SHOP_BUYS_LINE.format(name=catalog[o.item].name, id=o.item, price=o.price)
+              for o in shop.buys]
+    return lines
 
 
 def format_effects(effects: dict) -> str:
@@ -159,10 +175,15 @@ def format_effects(effects: dict) -> str:
                      for stat, expr in effects.items())
 
 
+def format_bonus(bonus: dict[str, int]) -> str:
+    """A worn item's bonus as the player reads it ("ATQ +4, SIG -2")."""
+    return ", ".join(f"{vocab.STAT_LABELS.get(stat, stat)} {n:+d}" for stat, n in bonus.items())
+
+
 def item_refs(catalog: dict, item_ids: list[str], worn: frozenset = frozenset()) -> list[str]:
     """Items as the player should read them: name plus the id to type,
     repeats grouped («Poción (pocion) x2»), worn ones marked. `catalog` is
-    the shop index (id -> item); unknown ids fall back to the id."""
+    the item registry (id -> item); unknown ids fall back to the id."""
     counts: dict[str, int] = {}
     for item_id in item_ids:
         counts[item_id] = counts.get(item_id, 0) + 1
@@ -175,8 +196,14 @@ def item_refs(catalog: dict, item_ids: list[str], worn: frozenset = frozenset())
     return refs
 
 
+def missing_items_text(catalog: dict, missing: list[str]) -> str:
+    """«Te falta: Agua (agua).» — or «Te faltan: …» when more than one copy
+    is missing, of one item or several."""
+    template = vocab.MISSING_ITEMS_MANY if len(missing) > 1 else vocab.MISSING_ITEMS
+    return template.format(items=", ".join(item_refs(catalog, missing)))
+
+
 def inventory_names(world: WorldState, char: Character) -> list[str]:
     """The inventory as shown: name and id, repeats grouped, worn marked."""
-    on = (world.equipped_item(char, slot) for slot in EQUIPMENT_SLOTS)
-    worn = frozenset(item.id for item in on if item)
-    return item_refs(world.campaign.item_catalog(), char.inventory, worn)
+    worn = frozenset(item.id for item in world.worn(char))
+    return item_refs(world.campaign.items, char.inventory, worn)

@@ -1,0 +1,17 @@
+# =====================================================================
+#  Registro de objetos: lo que se USA («usar»).
+#
+#  El bloque [items.use] habla el vocabulario de las opciones de diálogo:
+#  effects (también `hp`, los PV actuales: nunca pasa del máximo), flags,
+#  objetos que da o quita, announce, lore — y `conditions` para cuándo se
+#  puede usar. Se gasta al usarlo salvo `consumed = false`. En combate,
+#  usar algo gasta tu turno.
+# =====================================================================
+
+[[items]]
+id = "pocion"
+name = "Poción"
+description = "Un frasco turbio que huele a menta y a promesas."
+
+  [items.use]
+  effects = { hp = "+6" }

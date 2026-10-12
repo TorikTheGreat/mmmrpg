@@ -126,7 +126,7 @@ python scripts/calibrate.py probe | gap | ceiling   # field calibration (ports v
 python scripts/rf_party.py --sim                 # scripted RF playtest; siblings rf_molino/rf_tregua/rf_cripta;
                                                  #   radios via MESH_DM_PORT/MESH_PLAYERS, drop --sim to use them
 python tools/dialogue_graph.py <file-or-content-dir> [-o out.md]   # interaction graphs as Mermaid
-python tools/content_explorer.py                 # walk every option of the demo content, report issues
+python tools/content_explorer.py [campaign.toml] # walk every option, item and shop line (default: the demo)
 ```
 
 ## Module index
@@ -155,7 +155,7 @@ One line per module, from its docstring — read the docstring for the rest.
 - `stealth` — the awareness layer, soft by design.
 - `story` — chapter transitions inside a running adventure.
 - `quests` — sidequests: ordered objectives.
-- `items` — `comprar`, `usar`, `equipar`.
+- `items` — `comprar`, `vender`, `usar`, `equipar`.
 - `abandon` — walking away from an adventure or a quest.
 - `raids` — bands that periodically pass through the open world.
 - `settlements` — the world's topology growing by player action.
@@ -166,7 +166,8 @@ One line per module, from its docstring — read the docstring for the rest.
 **mmmrpg/engine/loader/** — TOML in, validated `Content` out (`load_content`)
 - `content` — `Content`: the one boot artifact everything holds.
 - `fields` — small TOML readers that fail with a `ContentError` naming file and field.
-- `campaign` — `campaign.toml`: world, rooms, shop, secret channels, settlements, raids, placements.
+- `campaign` — `campaign.toml`: world, rooms, equipment slots, shops, secret channels, settlements, raids, placements.
+- `items` — the item registry (`items/*.toml`): equipment, usables and their `use` block.
 - `adventures` — the bestiary and adventures (rooms, chapter graph, encounters, prologue, parleys).
 - `interactions` — the interaction graph shared by origins, prologues, NPCs and parleys.
 - `people` — origins, NPCs and factions.

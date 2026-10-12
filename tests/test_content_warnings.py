@@ -52,3 +52,14 @@ def test_content_using_the_engines_brackets_is_warned():
     c.npcs["borin"].dialogue.steps["mostrador"].prompt = "«[Cerrado]»"
     w = content_warnings(c)
     assert any("engine's signals" in x and "mostrador" in x for x in w)
+
+
+def test_an_adventure_flag_raised_by_an_item_use_satisfies_an_edge():
+    """Review 2026-09-30: `use` blocks may raise adventure flags; an edge
+    reading one must not be warned as unreachable."""
+    c = load_content(CAMPAIGN)
+    item = next(i for i in c.campaign.items.values() if i.use is not None)
+    item.use.set_adventure_flags = ["luz_encendida"]
+    adventure = next(iter(c.adventures.values()))
+    next(iter(adventure.chapters.values())).paths[0].conditions.append("flag.luz_encendida")
+    assert not any("luz_encendida" in w for w in c.warnings())

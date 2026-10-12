@@ -276,3 +276,17 @@ def test_pump_answers_what_the_transport_heard():
     t.inject(Message("J1", "dm", None, "DM", "ayuda"))
     dispatch.pump(w, t)
     assert any(m.to == "J1" for m in t.outbox)
+
+
+def test_the_help_list_fits_one_packet_with_every_command():
+    from mmmrpg.engine import render
+    from mmmrpg.engine.delivery import HEADER_RESERVE, PACKET_BUDGET
+    listed = render.help_list()
+    assert "vender" in listed
+    assert len(listed.encode("utf-8")) <= PACKET_BUDGET - HEADER_RESERVE
+
+
+def test_selling_is_said_by_dm():
+    w, _ = _world_with_char(location="tienda")
+    replies = handle_message(w, _msg("J1", "channel", "tienda", "!vender espada"))
+    assert "privado" in replies[0].text.lower() or "directo" in replies[0].text.lower()

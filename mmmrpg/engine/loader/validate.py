@@ -1,6 +1,6 @@
 """Cross-file checks: what no single file can know (a placement names a real
-NPC, an ending a real adventure and room, a reward a real item or
-settlement, radio names are unique across everything). Run by
+NPC, an ending a real adventure and room, a reward, a trade or a loot a real
+item, a shop a real room, radio names are unique across everything). Run by
 `load_content` once every file is loaded; the first problem raises a
 `ContentError`.
 """
@@ -26,7 +26,9 @@ def validate_content(content: Content) -> None:
     adventures exist. Everything that references *across* bundles is checked
     here: `return_to` names a world room, a placement names a real NPC, an
     interaction ending (`enter`/`at`/`prologue`) names a real adventure/room,
-    a `give_quest` names a real quest, and a quest's rewards exist.
+    a `give_quest` names a real quest, a quest's rewards exist, every item
+    an option, a reward or a creature's loot names is registered, and every
+    shop stands in a real room.
     """
     campaign, adventures = content.campaign, content.adventures
     # Walking out of an adventure or a quest leaves the same engine flag,
@@ -41,8 +43,9 @@ def validate_content(content: Content) -> None:
     _check_world_refs(content)
     _check_radio_names(campaign, adventures)
     interactions = _all_interactions(content.npcs, content.origins, adventures)
-    _check_item_refs(interactions, campaign)
+    _check_item_refs(interactions, content)
     _check_quest_rewards(content.quests, campaign)
+    _check_shop_rooms(content)
     _check_interaction_refs(interactions, content)
     _check_settlement_refs(content)
 
@@ -120,19 +123,40 @@ def _check_radio_names(campaign: Campaign, adventures: dict[str, Adventure]) -> 
 
 # --- What options and rewards name -------------------------------------
 
-def _check_item_refs(interactions: list, campaign: Campaign) -> None:
-    """Every item an option gives must be one the campaign defines (today:
-    the shop — the only item registry there is), or a save holding the
-    granted item would be refused on restore."""
-    known_items = campaign.item_ids()
+def _check_item_refs(interactions: list, content: Content) -> None:
+    """Every item an option gives or takes, and every item a creature drops,
+    is registered (`items/`) — or a save holding it would be refused on
+    restore, and a trade asking for it could never be made."""
+    known = content.campaign.item_ids()
+
+    def check(where: str, named: list[str]) -> None:
+        for item in named:
+            if item not in known:
+                raise ContentError(f"{where}: unknown item '{item}' "
+                                   f"(registered in items/: {sorted(known)})")
+
     for what, inter in interactions:
         for sid, st in inter.steps.items():
             for opt in st.options:
-                for item in opt.give_items:
-                    if item not in known_items:
-                        raise ContentError(
-                            f"{what} [steps.{sid}]: gives unknown item '{item}' "
-                            f"(known: {sorted(known_items)})")
+                check(f"{what} [steps.{sid}] give_items", opt.give_items)
+                check(f"{what} [steps.{sid}] take_items", opt.take_items)
+    for mid, m in content.bestiary.items():
+        check(f"bestiary '{mid}' loot_items", m.loot_items)
+    for aid, a in content.adventures.items():
+        for mid, m in a.monsters.items():
+            check(f"adventure '{aid}' monster '{mid}' loot_items", m.loot_items)
+
+
+def _check_shop_rooms(content: Content) -> None:
+    """A shop stands in a room that exists somewhere: the world's, a
+    settlement's (once founded), or an adventure's."""
+    campaign = content.campaign
+    rooms = (set(campaign.world.locations) | set(campaign.settlements)
+             | {loc for a in content.adventures.values() for loc in a.locations})
+    for sid, shop in campaign.shops.items():
+        if shop.location not in rooms:
+            raise ContentError(f"shop '{sid}': location '{shop.location}' is no room of "
+                               f"the world, a settlement or an adventure")
 
 
 def _check_quest_rewards(quests: dict[str, Quest], campaign: Campaign) -> None:
@@ -144,7 +168,7 @@ def _check_quest_rewards(quests: dict[str, Quest], campaign: Campaign) -> None:
             if item not in known_items:
                 raise ContentError(
                     f"quest '{qid}' [complete]: gives unknown item '{item}' "
-                    f"(known: {sorted(known_items)})")
+                    f"(registered in items/: {sorted(known_items)})")
         target = quest.complete.found_settlement
         if target and target not in campaign.settlements:
             raise ContentError(f"quest '{qid}' [complete]: founds unknown settlement "

@@ -17,8 +17,9 @@ Reading the diagrams:
     - boxes are steps (the DM's prompt); arrows are the player's options
     - 🔒 the option is hidden unless the condition holds
     - ⚑+ / ⚑- sets / clears a character flag  ·  🌍 sets a world flag
-    - Δ stat effects  ·  🎒 gives items  ·  📜 gives a quest  ·  📣 announces
-      publicly on the room's channel
+    - Δ stat effects  ·  🎒+ / 🎒− gives / takes items (a trade: all of them,
+      or the option fails)  ·  📜 gives a quest  ·  📣 announces publicly on
+      the room's channel
     - rounded terminals are endings: plain end, ENTRA (admitted into an
       adventure, through its hook) or PRÓLOGO (chains into an entry prologue)
 """
@@ -40,7 +41,7 @@ from mmmrpg.engine.loader import (                                  # noqa: E402
 from mmmrpg.engine.model import Interaction, InteractionOption      # noqa: E402
 
 LEGEND = ("> 🔒 condición · ⚑+/⚑− flag de personaje · 🌍 flag de mundo · "
-          "Δ efectos · 🎒 objetos · 📜 quest · 📣 anuncio público")
+          "Δ efectos · 🎒+/🎒− da/pide objetos · 📜 quest · 📣 anuncio público")
 
 
 def _label(text: str) -> str:
@@ -62,8 +63,10 @@ def _markers(opt: InteractionOption) -> list[str]:
     out += [f"⚑+ {f}" for f in opt.set_flags]
     out += [f"⚑− {f}" for f in opt.clear_flags]
     out += [f"🌍 {f}" for f in opt.set_world_flags]
+    if opt.take_items:
+        out.append("🎒− " + ", ".join(opt.take_items))
     if opt.give_items:
-        out.append("🎒 " + ", ".join(opt.give_items))
+        out.append("🎒+ " + ", ".join(opt.give_items))
     if opt.give_quest:
         out.append(f"📜 {opt.give_quest}")
     if opt.announce:

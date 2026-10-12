@@ -34,7 +34,7 @@ from .state import (
     CREATION_STAGES, DIALOGUE_KINDS, DIALOGUE_MODES, DIALOGUE_NPC, DIALOGUE_PARLEY,
     PENDING_CREATION, STAGE_CHOOSE_ORIGIN, STAGE_DESCRIBE, STAGE_STEP, AdventureInstance, Character,
     CombatState, MonsterInstance, PendingCreation, PendingDialogue, QuestProgress,
-    RosterEntry, SecretChannelState, WorldState, valid_effect,
+    RosterEntry, SecretChannelState, WorldState, initial_stock, valid_effect,
 )
 
 # Bump on breaking layout changes, so old saves can be migrated (`_migrate`).
@@ -51,7 +51,18 @@ from .state import (
 # 4 -> 5 (2026-09-27): the flag names the engine reserves became English
 # (`vencio.` -> `defeated.`, `visto_por.` -> `seen_by.`, ... see
 # engine/reserved_flags.py): renamed on characters and in pending creations.
-SAVE_FORMAT = 5
+# 5 -> 6 (2026-09-30, items as a general mechanic): `shop_stock` is per shop
+# ({shop id: {item id: n}}) — a format-5 save had ONE shop and no shop ids,
+# so its flat stock is filed under LEGACY_STOCK and resolved at restore,
+# item by item, to the one shop that sells it with a limited stock (loud if
+# none or several do); monsters carry `loot_items` (migrated to [] — like the
+# stealth stats, a mid-save creature picks its content up when it respawns).
+SAVE_FORMAT = 6
+
+# Where `_migrate` files a format-5 save's single-shop stock until `restore`
+# knows the content's shops. Not a valid shop id: content ids are TOML keys
+# typed by a person, and this one can't collide by accident.
+LEGACY_STOCK = "<format-5 shop>"
 
 
 # --- snapshot: WorldState -> plain dict --------------------------------
@@ -79,7 +90,8 @@ def snapshot(world: WorldState) -> dict:
         "characters": {node: _character_data(c, world) for node, c in world.characters.items()},
         "pending": {node: _pending_data(p) for node, p in world.pending.items()},
         "running": {aid: _instance_data(inst) for aid, inst in world.running.items()},
-        "shop_stock": dict(world.shop_stock),
+        "shop_stock": {sid: dict(sorted(stock.items()))
+                       for sid, stock in sorted(world.shop_stock.items())},
         "combats": {loc: _combat_data(c) for loc, c in world.combats.items()},
         "secrets": {cid: {"psk": s.psk, "holders": sorted(s.holders)}
                     for cid, s in world.secrets.items()},
@@ -144,7 +156,7 @@ def _monster_data(m: MonsterInstance) -> dict:
     return {"id": m.id, "name": m.name, "hp": m.hp, "location": m.location,
             "damage": m.damage, "hit_chance": m.hit_chance, "loot_gold": m.loot_gold,
             "perception": m.perception, "initiative": m.initiative,
-            "on_noticing": m.on_noticing}
+            "on_noticing": m.on_noticing, "loot_items": list(m.loot_items)}
 
 
 def _combat_data(c: CombatState) -> dict:
@@ -180,6 +192,8 @@ def _restore(data: dict, content: Content) -> WorldState:
     first (characters validate their rooms and roster against them), then
     characters, then pending flows and combats (both reference characters).
     """
+    # Only a save that went through the 5->6 step may carry LEGACY_STOCK.
+    migrated = data.get("save_format") != SAVE_FORMAT
     fmt = _migrate(data)
     if fmt != SAVE_FORMAT:
         raise SaveError(f"save format {fmt!r} not supported (expected {SAVE_FORMAT})")
@@ -204,9 +218,9 @@ def _restore(data: dict, content: Content) -> WorldState:
         raid_counter=_strict_int(data.get("raid_counter", 0), "save field 'raid_counter'"),
         stealth_counter=_require_int(data, "stealth_counter", "save"),
         max_running=_require_int(data, "max_running", "save"),
-        shop_stock={k: _strict_int(v, f"shop_stock['{k}']")
-                    for k, v in data.get("shop_stock", {}).items()},
     )
+    world.shop_stock = _shop_stock(data, campaign, migrated=migrated,
+                                   notes=world.restore_notes)
     for aid, raw in data.get("running", {}).items():
         world.running[aid] = _restore_instance(aid, raw, world)
     for node, raw in data.get("characters", {}).items():
@@ -227,7 +241,6 @@ def _restore(data: dict, content: Content) -> WorldState:
     for loc, raw in data.get("combats", {}).items():
         world.combats[loc] = _restore_combat(loc, raw, world)
     _restore_secrets(data, world)
-    _validate_stock(world)
     _fill_new_stock(world)
     return world
 
@@ -255,16 +268,13 @@ def _restore_secrets(data: dict, world: WorldState) -> None:
 
 
 def _fill_new_stock(world: WorldState) -> None:
-    """Content may have grown since the save: an item added to the shop has
-    no stock entry yet (absence means "did not exist then", not "sold out"),
-    so it starts at its content default — the save only overrides what it
-    knew."""
-    shop = world.campaign.shop
-    if not shop:
-        return
-    for it in shop.items:
-        if it.stock is not None and it.id not in world.shop_stock:
-            world.shop_stock[it.id] = it.stock
+    """Content may have grown since the save: a shop, or an item added to
+    one, has no stock entry yet (absence means "did not exist then", not
+    "sold out"), so it starts at its content default — the save only
+    overrides what it knew."""
+    for shop in world.campaign.shops.values():
+        for item, n in initial_stock(shop).items():
+            world.shop_stock.setdefault(shop.id, {}).setdefault(item, n)
 
 
 def _migrate(data: dict) -> object:
@@ -302,6 +312,13 @@ def _migrate(data: dict) -> object:
             if isinstance(holder.get("flags"), list):
                 holder["flags"] = [renamed(f) for f in holder["flags"]]
         data["save_format"] = 5
+    if data.get("save_format") == 5:                       # 5 -> 6: general items
+        old = data.get("shop_stock", {})
+        data["shop_stock"] = {LEGACY_STOCK: old} if old else {}
+        for inst in data.get("running", {}).values():
+            for m in inst.get("monsters", {}).values():
+                m.setdefault("loot_items", [])
+        data["save_format"] = 6
     return data.get("save_format")
 
 
@@ -328,10 +345,7 @@ def _restore_character(node: str, raw: dict, world: WorldState) -> Character:
     if char.origin and char.origin not in world.origins:
         raise SaveError(f"{ctx}: origin '{char.origin}' is not in the loaded content")
     _check_room(node, char, world, ctx)
-    known_items = world.campaign.item_ids()
-    for item in char.inventory:
-        if item not in known_items:
-            raise SaveError(f"{ctx}: inventory item '{item}' is not in the loaded content")
+    _check_items(char.inventory, world.campaign, f"{ctx} inventory")
     _restore_equipment(char, raw, world, ctx)
     _restore_quests(char, raw, world, ctx)
     return char
@@ -375,8 +389,11 @@ def _restore_equipment(char: Character, raw: dict, world: WorldState, ctx: str) 
     equipped = raw.get("equipped", {})
     if not isinstance(equipped, dict):
         raise SaveError(f"{ctx}: field 'equipped' must be a table, got {equipped!r}")
-    catalog = world.campaign.item_catalog()
+    catalog = world.campaign.items
     for slot, item in equipped.items():
+        if slot not in world.campaign.equipment_slots:
+            raise SaveError(f"{ctx}: wears '{item}' in slot '{slot}', which the campaign "
+                            f"does not declare ({world.campaign.equipment_slots})")
         if item not in char.inventory:
             raise SaveError(f"{ctx}: equips '{item}', which it does not carry")
         if catalog[item].slot != slot:
@@ -459,10 +476,7 @@ def _restore_pending(node: str, raw: dict,
             # node — and again on every relaunch. Empty `shown` is just as bad:
             # an unanswerable prompt with no escape (creation keeps every DM).
             _check_shown(p.shown, len(origin.graph.steps[p.step].options), ctx)
-    known_items = world.campaign.item_ids()
-    for item in p.items:
-        if item not in known_items:
-            raise SaveError(f"{ctx}: pending item '{item}' is not in the loaded content")
+    _check_items(p.items, world.campaign, f"{ctx} pending items")
     for effects in p.effects:
         for stat, expr in effects.items():
             if stat not in STATS:
@@ -548,7 +562,9 @@ def _restore_instance(aid: str, raw: dict, world: WorldState) -> AdventureInstan
             location=_require_str(m, "location", mctx), damage=_require_int(m, "damage", mctx),
             hit_chance=_require_int(m, "hit_chance", mctx), loot_gold=_require_int(m, "loot_gold", mctx),
             perception=_require_int(m, "perception", mctx), initiative=_require_int(m, "initiative", mctx),
-            on_noticing=_noticing_value(m, mctx))
+            on_noticing=_noticing_value(m, mctx),
+            loot_items=_str_list(m, "loot_items", mctx))
+        _check_items(monster.loot_items, world.campaign, f"{mctx} loot_items")
         if monster.location not in rooms:
             raise SaveError(f"{mctx}: stands in '{monster.location}', not a room of "
                             f"chapter '{chapter}' ({sorted(rooms)})")
@@ -619,11 +635,67 @@ def _founded(data: dict, campaign: Campaign) -> list[str]:
     return founded
 
 
-def _validate_stock(world: WorldState) -> None:
-    known = world.campaign.item_ids()
-    for item in world.shop_stock:
+def _check_items(items: list[str], campaign: Campaign, ctx: str) -> None:
+    """Every item id a save holds is in the content's registry."""
+    known = campaign.item_ids()
+    for item in items:
         if item not in known:
-            raise SaveError(f"shop_stock: item '{item}' is not in the loaded content")
+            raise SaveError(f"{ctx}: item '{item}' is not in the loaded content's items/")
+
+
+def _shop_stock(data: dict, campaign: Campaign, *, migrated: bool,
+                notes: list[str]) -> dict[str, dict[str, int]]:
+    """The shops' live stock, every shop and item resolved against content.
+
+    A migrated format-5 save names no shop (LEGACY_STOCK): each of its items
+    goes to the one shop that sells it with a limited stock — the only
+    place a count means anything. None or several such shops is refused:
+    guessing would silently restock or empty the wrong shelf. A count for
+    what its shop no longer sells with a limited stock (content changed)
+    means nothing any more: it is dropped, and said in `notes`."""
+    raw = data.get("shop_stock", {})
+    if not isinstance(raw, dict):
+        raise SaveError(f"shop_stock must be a table, got {raw!r}")
+    out: dict[str, dict[str, int]] = {}
+    for sid, stock in raw.items():
+        if not isinstance(stock, dict):
+            raise SaveError(f"shop_stock['{sid}'] must be a table, got {stock!r}")
+        if sid == LEGACY_STOCK and not migrated:
+            raise SaveError(f"shop_stock: '{LEGACY_STOCK}' is only the format-5 migration's "
+                            f"placeholder — a format-{SAVE_FORMAT} save names each shop")
+        for item, n in stock.items():
+            count = _strict_int(n, f"shop_stock['{sid}']['{item}']")
+            if count < 0:
+                raise SaveError(f"shop_stock['{sid}']['{item}']: a stock can't be "
+                                f"negative, got {count}")
+            _check_items([item], campaign, f"shop_stock['{sid}']")
+            shop_id = _legacy_shop(item, campaign) if sid == LEGACY_STOCK else sid
+            if shop_id not in campaign.shops:
+                raise SaveError(f"shop_stock: shop '{shop_id}' is not in the loaded content")
+            offer = campaign.shops[shop_id].selling().get(item)
+            if offer is None or offer.stock is None:
+                notes.append(f"dropped the stock of '{item}' in shop '{shop_id}' "
+                             f"({count}): it no longer sells it with a limited stock")
+                continue
+            out.setdefault(shop_id, {})[item] = count
+    return out
+
+
+def _legacy_shop(item: str, campaign: Campaign) -> str:
+    """The shop a format-5 stock count of `item` belongs to."""
+    shops = [s.id for s in campaign.shops.values()
+             if (o := s.selling().get(item)) is not None and o.stock is not None]
+    if not shops:
+        # Nowhere it could belong: the count is meaningless, not misfiled.
+        raise SaveError(f"shop_stock: the old save counts '{item}' in its one shop, but "
+                        f"0 shops of the loaded content sell it with a limited stock — "
+                        f"delete \"{item}\" from the save's shop_stock by hand")
+    if len(shops) > 1:
+        raise SaveError(f"shop_stock: the old save counts '{item}' in its one shop, but "
+                        f"{len(shops)} shops of the loaded content sell it with a limited "
+                        f"stock ({shops}) — fix shop_stock by hand: "
+                        f"{{\"<shop id>\": {{\"{item}\": n}}}}")
+    return shops[0]
 
 
 # --- typed extraction helpers ------------------------------------------

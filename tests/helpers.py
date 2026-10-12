@@ -39,6 +39,17 @@ def fresh_content() -> Content:
     return pickle.loads(_campaign_bytes())
 
 
+def campaign_file(tmp_path: Path, text: str, name: str = "c.toml") -> Path:
+    """`text` written as a campaign file in `tmp_path`, next to a copy of
+    the demo's item registry (`items/`) — what its shops and slots name."""
+    import shutil
+    path = tmp_path / name
+    path.write_text(text, encoding="utf-8")
+    if not (tmp_path / "items").exists():
+        shutil.copytree(CONTENT / "items", tmp_path / "items")
+    return path
+
+
 def load_all():
     """The campaign, its adventures, the bestiary they place from, NPCs, quests."""
     c = fresh_content()

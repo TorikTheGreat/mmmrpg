@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from ..conditions import NO_FACTION
 from ..errors import ContentError
-from ..model import NOTICING_QUIET, NPC_NOTICINGS, Faction, Npc, Origin
+from ..model import HP, NOTICING_QUIET, NPC_NOTICINGS, Faction, Npc, Origin
 
 from .fields import _coerce_int, _keyed, _load_dir, _noticing, _read_toml, _require
 from .interactions import _interaction_from, _validate_interaction
@@ -54,6 +54,8 @@ ORIGIN_FORBIDDEN = {
                           "born holds nobody's trust to revoke"),
     ("found_settlement",): ("an origin option cannot found a settlement — the prize "
                             "belongs to a chain played in the world"),
+    ("take_items",): ("an origin option cannot take_items — a character being born "
+                      "carries nothing yet, and a birth can't be refused and retried"),
 }
 
 
@@ -78,6 +80,12 @@ def load_origin(path) -> Origin:
             for fields, reason in ORIGIN_FORBIDDEN.items():
                 if any(getattr(opt, f) for f in fields):
                     raise ContentError(f"{ctx} [steps.{sid}]: {reason}")
+            if HP in opt.effects:
+                # Birth rolls the effects, THEN starts at full hp: an `hp`
+                # effect would be silently erased. max_hp is the birth stat.
+                raise ContentError(f"{ctx} [steps.{sid}]: an origin option cannot have "
+                                   f"an `{HP}` effect — a character is born at full hp; "
+                                   f"use max_hp")
     return Origin(id=oid, name=og.get("name", oid), intro=og.get("intro", ""), graph=graph,
                   order=_coerce_int(og.get("order", 0), "order", f"{ctx} [origin]"))
 

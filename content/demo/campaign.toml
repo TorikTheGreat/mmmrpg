@@ -158,23 +158,34 @@ initiative = 5
 default_description = "No se dignó a describirse. Un misterio... o pereza."
 
 # ---------------------------------------------------------------------
-#  Tienda (atada a una ubicación del mundo)
+#  Equipo: los tipos que existen en esta campaña (uno puesto por tipo).
+#  Los objetos (y su `slot`) viven en items/.
 # ---------------------------------------------------------------------
 
-[shop]
+[equipment]
+slots = ["arma"]
+
+# ---------------------------------------------------------------------
+#  Tiendas: cada una en una sala (del mundo o de una aventura), con lo que
+#  VENDE («comprar») y lo que COMPRA («vender»). Sin `buys`, no compra nada.
+#  `stock` es opcional (sin él, ilimitado); el precio es de cada tienda.
+# ---------------------------------------------------------------------
+
+[[shops]]
+id = "tienda_de_borin"
 location = "tienda"
 
-  [[shop.items]]
-  id = "espada_corta"
-  name = "Espada corta"
+  [[shops.sells]]
+  item = "espada_corta"
   price = 10
-  slot = "arma"      # equipo: se equipa («equipar»), no se usa
-  damage = 4         # suma al ATQ mientras está equipada
   stock = 1
 
-  [[shop.items]]
-  id = "pocion"
-  name = "Poción"
+  [[shops.sells]]
+  item = "pocion"
   price = 5
-  heal = 6
   stock = 3
+
+  #  Borin recompra la espada a mitad de precio (y vuelve a su estante).
+  [[shops.buys]]
+  item = "espada_corta"
+  price = 5

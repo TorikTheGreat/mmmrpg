@@ -37,12 +37,13 @@ una acción pública):
 | `inventario` | lo que llevas |
 | `ir <lugar>` | moverte; tu salida y llegada se anuncian en los canales |
 | `colarse <lugar>` | moverte SIN anunciarte (solo por DM; ver Sigilo) |
-| `comprar <objeto>` | comprar donde haya tienda |
+| `comprar <objeto>` | comprar en la tienda del lugar donde estás |
+| `vender <objeto>` | venderle a esa tienda algo que ella compre; te paga en oro |
 | `!atacar <objetivo>` | atacar (en el canal del lugar) |
 | `hablar <alguien>` | conversar con un NPC presente; respondes con números |
 | `!hablar <alguien>` | en una aventura, en el canal: la conversación la escucha todo el grupo |
 | `usar <objeto>` | usar algo que llevas (una poción cura); en combate gasta tu turno |
-| `equipar <objeto>` | ponerte equipo: un arma suma su daño a tu ATQ; uno por tipo; en combate gasta tu turno |
+| `equipar <objeto>` | ponerte equipo: suma a tus stats mientras lo llevas (un arma, a tu ATQ); uno por tipo; en combate gasta tu turno |
 | `misiones` | tus misiones activas; `misiones cumplidas` para las terminadas |
 | `canales` | tus canales secretos, con nombre y clave para la radio |
 | `abandonar [misión]` | dejar la aventura en la que estás, o una misión |
@@ -59,6 +60,29 @@ irte. Cuando una conversación termina, el DM lo marca con `[fin]`.
 Cómo leer los mensajes del DM: lo que va entre `[ ]` es del sistema
 (`[1/3]`, `[fin]`); lo que va entre `{ }` es una misión (`{Primeros pasos}
 Ahora: …`); lo que va entre `« »` lo dice alguien.
+
+## Objetos y tiendas
+
+Cada tienda está en un lugar: `mirar` ahí te dice qué vende (con su precio
+y, si lo que vende es limitado, cuántos quedan: `[x2]`, o `[x0]` si se
+agotó) y qué compra. `comprar pocion` te cobra el
+precio de esa tienda; `vender espada` te paga lo que ella ofrece, y solo si
+compra eso. Si vendes lo único que tienes puesto, te lo quitas.
+
+Lo repetido se cuenta: «Poción (pocion) x2». Lo que dice «en uso» lo
+llevas puesto.
+
+Hay tres clases de objetos: **equipo** (`equipar`: suma a tus stats
+mientras lo llevas), **lo que se usa** (`usar`: una poción te cura; se gasta
+al usarlo, salvo que diga lo contrario) y **lo que solo se lleva** (una
+llave, un trofeo: alguien te lo va a pedir). Algunos objetos solo se pueden
+usar en ciertas condiciones: si no es el momento, el DM te lo dice y no se
+gasta.
+
+En algunas conversaciones te piden algo a cambio (un trueque): si no llevas
+todo lo que te piden, el DM te dice qué te falta y no pasa nada; vuelve
+cuando lo tengas. Una criatura puede soltar objetos además de oro, y una
+patrulla puede quitarte objetos además de oro.
 
 Mientras hablas con alguien puedes mirar tu `estado`, `inventario`,
 `misiones`, `ayuda` o `canales` sin cortar la conversación: el DM te
@@ -88,8 +112,10 @@ orden lo decide una tirada de iniciativa (d20 + tu INI). En tu turno, actúa
 ¿curas o pegas?
 
 **Armarte**: una espada comprada no hace nada en la mochila: `equipar espada`
-y suma su daño a cada golpe (tu `estado` muestra el ATQ total y el arma).
-Mejor hacerlo antes de la pelea: en combate, equiparte es tu turno.
+y suma a tu ATQ en cada golpe. Todo lo que llevas puesto cuenta siempre:
+al pegar, en la iniciativa, al colarte, al notar a otros y en las tiradas
+de una conversación; tu `estado` muestra los totales y lo que llevas.
+Mejor equiparte antes de la pelea: en combate, equiparte es tu turno.
 
 **Huir**: `ir <lugar>` en plena pelea es un intento de fuga — solo en tu
 turno, gasta el turno salga o no, y es una tirada de tu sigilo contra la

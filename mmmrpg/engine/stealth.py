@@ -41,8 +41,10 @@ def opposed_check(d100: int, yours: int, theirs: int) -> bool:
 
 
 def noticed(world: WorldState, sneaker: Character, perception: int) -> bool:
-    """One observer's opposed roll against the sneaker."""
-    return opposed_check(world.stealth_roll(100), perception, sneaker.stealth)
+    """One observer's opposed roll against the sneaker (whose stealth counts
+    what they wear, like every stat read)."""
+    return opposed_check(world.stealth_roll(100), perception,
+                         world.stat_of(sneaker, "stealth"))
 
 
 def sneak_in(world: WorldState, node: str, char: Character) -> tuple[list[Reply], str | None]:
@@ -80,7 +82,7 @@ def sneak_in(world: WorldState, node: str, char: Character) -> tuple[list[Reply]
     for other_node, other in sorted(world.characters.items()):
         if other_node == node or other.location != char.location or not other.alive:
             continue
-        if noticed(world, char, other.perception):
+        if noticed(world, char, world.stat_of(other, "perception")):
             char.noticed_by.add(other_node)
             replies.append(Reply("dm", other_node,
                                  vocab.SNEAK_NOTICED.format(name=char.name)))

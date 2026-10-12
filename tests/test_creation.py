@@ -211,3 +211,26 @@ def test_the_birth_notice_says_where_you_are_once():
         replies = dm(w, "J1", "-" if p.stage == "describe" else "1")
     sheet = next(r.text for r in replies if "PV" in r.text)
     assert sheet.count("Plaza del pueblo") == 1
+
+
+def test_an_origin_gift_without_effects_is_said_plainly():
+    """Review 2026-09-30: a choice that only gives items read «lore  ()»
+    and never said what was received."""
+    w = _fresh_world()
+    opt = w.origins["mercenario"].graph.steps[w.origins["mercenario"].graph.start].options[0]
+    opt.effects = {}
+    opt.give_items = ["pocion"]
+    dm(w, "J1", "crear Grognak")
+    dm(w, "J1", "2")
+    out = texts(dm(w, "J1", "1"))
+    assert "()" not in out and "Recibes: Poción (pocion)." in out
+
+
+def test_an_origin_that_trades_away_all_max_hp_still_births_a_living_character():
+    """Review 2026-09-30: max_hp effects summing to nothing used to birth a corpse."""
+    w = _fresh_world()
+    first = w.origins["mercenario"].graph.steps["primera_sangre"].options[0]
+    first.effects = {"max_hp": "-100"}
+    _create_mercenario(w)
+    char = w.characters["J1"]
+    assert char.alive and char.max_hp >= 1 and char.hp == char.max_hp

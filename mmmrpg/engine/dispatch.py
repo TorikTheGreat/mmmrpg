@@ -331,6 +331,11 @@ def _handle_buy(world: WorldState, node: str, char: Character, cmd: Command,
     return items.buy(world, node, char, cmd.arg_text)
 
 
+def _handle_sell(world: WorldState, node: str, char: Character, cmd: Command,
+                 now: float) -> list[Reply]:
+    return items.sell(world, node, char, cmd.arg_text)
+
+
 def _handle_abandon(world: WorldState, node: str, char: Character, cmd: Command,
                     now: float) -> list[Reply]:
     return abandon.abandon(world, node, char, cmd.arg_text)
@@ -370,6 +375,7 @@ _HANDLERS: dict[str, Handler] = {
     commands.LOOK: _handle_look,
     commands.INVENTORY: _handle_inventory,
     commands.BUY: _handle_buy,
+    commands.SELL: _handle_sell,
     commands.TALK: _handle_talk,
     commands.QUESTS: _handle_quests,
     commands.CHANNELS: _handle_channels,

@@ -33,7 +33,7 @@ from .render import format_effects
 from .reply import Reply
 from .state import (
     DIALOGUE_NPC, DIALOGUE_PARLEY, DIALOGUE_PROLOGUE, MODE_DECISION, MODE_PRIVATE,
-    MODE_SCENE, Character, PendingDialogue, WorldState, roll_effects,
+    MODE_SCENE, Character, PendingDialogue, WorldState, missing_items, roll_effects,
 )
 
 # --- conditions ---------------------------------------------------------
@@ -565,16 +565,22 @@ def _walk_away(world: WorldState, node: str, char: Character,
 def _choose(world: WorldState, node: str, char: Character, pending: PendingDialogue,
             graph: Interaction, step: InteractionStep, option: InteractionOption,
             now: float) -> list[Reply]:
-    """A listed option picked: the purse, the check and the door decide
-    whether it happens at all; then its consequences, and the talk goes on
-    (`next`) or ends."""
-    # Marco's rule: no transaction takes more than you have. The purse check
-    # runs before ANY consequence — no flags, no ending, no door — and the
-    # dialogue stays on this step so the player can retry or pick otherwise.
+    """A listed option picked: the purse and the pack, the check and the door
+    decide whether it happens at all; then its consequences, and the talk
+    goes on (`next`) or ends."""
+    # Marco's rule: no transaction takes more than you have. The purse and
+    # pack checks run before ANY consequence — no flags, no ending, no door —
+    # and the dialogue stays on this step so the player can retry or pick
+    # otherwise.
     rolled = roll_effects(option.effects, world.dialogue_rng()) if option.effects else {}
     if char.gold + rolled.get("gold", 0) < 0:
         return [Reply("dm", node, vocab.CANT_AFFORD.format(
             cost=-rolled["gold"], gold=char.gold))]
+    # Items are paid like gold (the barter: water for coconuts): all of
+    # them, copies counted.
+    missing = missing_items(char.inventory, option.take_items)
+    if missing:
+        return [Reply("dm", node, render.missing_items_text(world.campaign.items, missing))]
 
     checked = ""
     if option.check_you:
@@ -590,6 +596,8 @@ def _choose(world: WorldState, node: str, char: Character, pending: PendingDialo
         # option's items/effects and let a retry collect them again. Flags and
         # membership DO apply first: the very option may raise the flag — or
         # join the faction — that is its own key ("enroll and enter").
+        # Items and effects are the opposite: they may BE what the door reads
+        # (`has.llave`), so they are paid only once through (see below).
         world.pending.pop(node, None)
         gate_lines, gate_replies = _gate_effects(world, node, char, option)
         refusal = _door_refusal(world, node, char, option.enter or option.prologue)
@@ -603,11 +611,28 @@ def _choose(world: WorldState, node: str, char: Character, pending: PendingDialo
                 refusal.insert(0, Reply("dm", node, "  ".join(gate_lines)))
             return gate_replies + refusal
 
+    origin = char.location
+    door: list[Reply] = []
+    if option.enter:
+        # Admission BEFORE the option's items and effects (review 2026-09-30):
+        # handing over the key first would shut the very door it opens.
+        admitted, door = _through_the_door(world, node, char, pending, option, now)
+        if not admitted:
+            said = [Reply("dm", node, "  ".join(gate_lines))] if gate_lines else []
+            return gate_replies + said + door
+        if not char.alive:
+            # The creature's parting strike (a parley ending that `attacks`)
+            # killed them at the door: the choice stops at the death — no
+            # payment, no reward, and the door's own replies tell it.
+            world.pending.pop(node, None)
+            return gate_replies + door
+
     # The option applied — told to the room in a public scene, and, at a
     # group decision, what each one chose (group drama, by default).
     room = pending.location
     applied = _apply_option(world, node, char, option, gate_lines=gate_lines, rolled=rolled,
-                            public_room=room if pending.mode == MODE_SCENE else None)
+                            public_room=room if pending.mode == MODE_SCENE else None,
+                            here=origin)
     if pending.mode == MODE_DECISION and not step.private_choice:
         applied.insert(0, Reply("channel", room, vocab.DECISION_CHOICE.format(
             name=char.name, choice=option.text)))
@@ -615,11 +640,15 @@ def _choose(world: WorldState, node: str, char: Character, pending: PendingDialo
     if checked:
         kind, target = _audience(pending, node)
         replies.insert(0, Reply(kind, target, checked))
-    if not char.alive:                    # a lethal effect ends the talk — and a
-        world.pending.pop(node, None)     # corpse is never walked on or admitted
+    # Defensive only: out of a fight a grant never kills (engine/grants.py
+    # floors hp and max_hp at 1) — but a corpse must never be walked on.
+    if not char.alive:
+        world.pending.pop(node, None)
         return replies + [Reply("dm", node, vocab.YOU_ARE_DEAD)]
     if option.next is not None:
         return replies + _continue_to(world, node, char, pending, graph, option.next, now)
+    if option.enter:                      # already through: the arrival follows the payment
+        return replies + door
     return _end_on_choice(world, node, char, pending, option, replies, now)
 
 
@@ -641,20 +670,41 @@ def _continue_to(world: WorldState, node: str, char: Character, pending: Pending
 def _end_on_choice(world: WorldState, node: str, char: Character, pending: PendingDialogue,
                    option: InteractionOption, replies: list[Reply], now: float) -> list[Reply]:
     """End the interaction on the chosen option, after `replies` (what the
-    choice already said): the conversation is dropped, and it ends here..."""
-    _drop(world, node, pending)
-    if option.creature:                   # ...the creature leaving, or lunging,
-        replies += _creature_acts(world, node, char, pending.source, option.creature, now)
-    if option.move_to:                    # ...walking where the choice leads,
-        replies += movement.relocate(world, node, char, option.move_to)
+    choice already said): the conversation is dropped, and it ends here...
+    (an `enter` ending walks through the hook before its consequences —
+    `_through_the_door`)."""
+    replies += _leave_talk(world, node, char, pending, option, now)
     if option.prologue:                   # ...by handing off to a prologue,
         return replies + start_prologue(world, node, char, option.prologue)
-    if option.enter:                      # ...by walking through the hook,
-        return replies + _admit(world, node, char, option)
     # ...or by simply being over — always said out loud: on LoRa, silence
     # reads as a lost message and the player re-sends into the void.
     kind, target = _audience(pending, node)
     return replies or [Reply(kind, target, vocab.DIALOGUE_OVER)]
+
+
+def _leave_talk(world: WorldState, node: str, char: Character, pending: PendingDialogue,
+                option: InteractionOption, now: float) -> list[Reply]:
+    """How every ending leaves the talk: the conversation is dropped, the
+    creature leaves or lunges, and the player walks where the choice leads."""
+    _drop(world, node, pending)
+    replies: list[Reply] = []
+    if option.creature:
+        replies += _creature_acts(world, node, char, pending.source, option.creature, now)
+    if option.move_to:
+        replies += movement.relocate(world, node, char, option.move_to)
+    return replies
+
+
+def _through_the_door(world: WorldState, node: str, char: Character,
+                      pending: PendingDialogue, option: InteractionOption,
+                      now: float) -> tuple[bool, list[Reply]]:
+    """An `enter` ending, up to the arrival: the talk is left and the player
+    admitted — BEFORE the option's items and effects apply (the caller pays
+    them once this returns True). Returns (admitted, what to tell after
+    the choice's narration)."""
+    replies = _leave_talk(world, node, char, pending, option, now)
+    admitted, said = _admit(world, node, char, option)
+    return admitted, replies + said
 
 
 def _check_passes(world: WorldState, char: Character, creature_id: str,
@@ -664,7 +714,7 @@ def _check_passes(world: WorldState, char: Character, creature_id: str,
     inst = world.instance_for(char)
     creature = inst.monsters.get(creature_id) if inst else None
     theirs = getattr(creature, option.check_vs, 0) if creature else 0
-    yours = getattr(char, option.check_you)
+    yours = world.stat_of(char, option.check_you)     # with what they wear
     return stealth.opposed_check(world.dialogue_rng().randint(1, 100), yours, theirs)
 
 
@@ -776,7 +826,8 @@ def _apply_option(world: WorldState, node: str, char: Character,
                   option: InteractionOption, *,
                   gate_lines: list[str] | None = None,
                   rolled: dict[str, int] | None = None,
-                  public_room: str | None = None) -> list[Reply]:
+                  public_room: str | None = None,
+                  here: str | None = None) -> list[Reply]:
     """One choice's immediate consequences: flags, items, quest, stat effects,
     lore — and, when the content asked for witnesses, a public announcement.
 
@@ -784,14 +835,16 @@ def _apply_option(world: WorldState, node: str, char: Character,
     the character seed), a live character's effects apply now, each choice
     drawing from its own seeded stream (`dialogue_rng`). `gate_lines` is set
     when a placing ending already ran `_gate_effects` before its door check —
-    the lines are kept, the effects are not re-applied."""
+    the lines are kept, the effects are not re-applied. `here` is the room
+    the choice was made in, when the player has walked on since (an `enter`
+    ending is admitted before it pays): its `announce` is heard there."""
     if gate_lines is not None:
         # A placing ending already ran the gate: its keys traveled with it.
         faction_lines, joined_replies = gate_lines, []
     else:
         faction_lines, joined_replies = _gate_effects(world, node, char, option)
     # Only a non-dialogue block ([abandon]) can owe: a dialogue checked the purse.
-    owed = grants.apply(world, char, option, rolled=rolled)
+    owed, taken_off = grants.apply(world, char, option, rolled=rolled)
     parts = []
     if option.lore:
         parts.append(option.lore)
@@ -799,9 +852,15 @@ def _apply_option(world: WorldState, node: str, char: Character,
         parts.append(f"({format_effects(option.effects)})")
     if owed:
         parts.append(vocab.IN_DEBT.format(amount=owed))
+    if option.take_items:
+        given = ", ".join(render.item_refs(world.campaign.items, option.take_items))
+        parts.append(vocab.GAVE.format(items=given))
     if option.give_items:
-        received = ", ".join(render.item_refs(world.campaign.item_catalog(), option.give_items))
+        received = ", ".join(render.item_refs(world.campaign.items, option.give_items))
         parts.append(vocab.RECEIVED.format(items=received))
+    if taken_off:
+        parts.append(vocab.TAKEN_OFF.format(
+            items=", ".join(render.item_refs(world.campaign.items, taken_off))))
     parts += faction_lines
     # In a public scene the narration is the room's; keys and membership
     # confirmations below stay private whatever the scene.
@@ -816,10 +875,11 @@ def _apply_option(world: WorldState, node: str, char: Character,
     if option.found_settlement:
         replies += settlements.found(world, node, char, option.found_settlement)
     replies += joined_replies      # a new member's settlement keys, if any
-    if option.announce and char.location:
+    witnesses = here or char.location
+    if option.announce and witnesses:
         # The one crack of publicity in an otherwise private dialogue: the
         # room witnesses exactly the line the content chose, nothing more.
-        replies.append(Reply("channel", char.location, option.announce))
+        replies.append(Reply("channel", witnesses, option.announce))
     if option.give_quest:
         replies += quests.grant(world, node, char, option.give_quest)
     return replies
@@ -832,8 +892,10 @@ def apply_block(world: WorldState, node: str, char: Character,
     return _apply_option(world, node, char, option)
 
 
-def _admit(world: WorldState, node: str, char: Character, option: InteractionOption) -> list[Reply]:
-    """An ending that walks the player through an adventure's hook.
+def _admit(world: WorldState, node: str, char: Character,
+           option: InteractionOption) -> tuple[bool, list[Reply]]:
+    """An ending that walks the player through an adventure's hook: whether
+    they got in, and the arrival (or the refusal) to tell.
 
     `admit` re-checks the entry conditions — content cannot bypass the gate.
     The caller already ran `_door_refusal`, so a None here is a race we don't
@@ -842,7 +904,7 @@ def _admit(world: WorldState, node: str, char: Character, option: InteractionOpt
     inst = world.admit(node, option.enter, at=option.at or None)
     if inst is None:
         refusal = _door_refusal(world, node, char, option.enter)
-        return refusal or [Reply("dm", node, vocab.NO_ADVENTURE_SLOT)]
+        return False, refusal or [Reply("dm", node, vocab.NO_ADVENTURE_SLOT)]
     chapter = inst.chapter()
     # Entry moves rooms like `ir` does — but a re-door into the very room a
     # member already stands in leaves nowhere, so no departure is announced.
@@ -851,7 +913,7 @@ def _admit(world: WorldState, node: str, char: Character, option: InteractionOpt
     replies += combat.join_if_fighting(world, node, char)
     banner = f"{chapter.title}: {chapter.description}"
     replies.append(Reply("dm", node, f"{banner}\n{render.look_text(world, node, char)}"))
-    return replies
+    return True, replies
 
 
 # --- shared with the creation flow -------------------------------------

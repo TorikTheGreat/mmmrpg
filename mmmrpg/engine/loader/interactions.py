@@ -45,6 +45,7 @@ def _option_from(opt: dict, ctx: str, *, text_required: bool = True) -> Interact
         clear_flags=_str_list(opt, "clear_flags", ctx),
         set_world_flags=_str_list(opt, "set_world_flags", ctx),
         give_items=_str_list(opt, "give_items", ctx),
+        take_items=_str_list(opt, "take_items", ctx),
         give_quest=opt.get("give_quest", ""),
         give_channel=opt.get("give_channel", ""),
         rotate_channel=opt.get("rotate_channel", ""),
@@ -114,15 +115,16 @@ def _validate_interaction(inter: Interaction, ctx: str, *, parley: bool = False)
                 raise ContentError(
                     f"{ctx} [steps.{sid}]: option has both `enter` and `prologue`; "
                     f"pick one ending")
-            if opt.prologue and (opt.give_items or opt.effects):
+            if opt.prologue and (opt.give_items or opt.take_items or opt.effects):
                 # Chaining only *starts* the prologue — entry is not assured
                 # (the player may walk out and re-chain), so a grant here would
-                # be collectible again and again. `enter` endings are safe: the
-                # engine grants only after the door is known to open.
+                # be collectible again and again, and a payment taken for a
+                # door that may never open. `enter` endings are safe: the
+                # engine pays and grants only once the player is through.
                 raise ContentError(
                     f"{ctx} [steps.{sid}]: a `prologue` option cannot carry "
-                    f"give_items/effects — put the reward inside the prologue, "
-                    f"on its `enter` endings")
+                    f"give_items/take_items/effects — put them inside the "
+                    f"prologue, on its `enter` endings")
             if opt.at and not opt.enter:
                 raise ContentError(
                     f"{ctx} [steps.{sid}]: option has `at` without `enter` — "
@@ -178,10 +180,24 @@ ABANDON_FIELDS = ("lore", "effects", "set_flags", "clear_flags", "set_world_flag
 
 COMPLETE_FIELDS = ABANDON_FIELDS + ("give_items", "found_settlement")
 
+# An item's `use` block (`usar`): it may be refused (its `conditions`, a
+# purse or a pack that falls short), so — unlike the two above — it may
+# take items too; and, like an option, mark the adventure it is used in
+# (used outside one, that mark goes nowhere).
+USE_FIELDS = ABANDON_FIELDS + ("conditions", "give_items", "take_items",
+                                "set_adventure_flags")
+
 
 def _grant_block_from(raw: dict, ctx: str, allowed: tuple[str, ...]) -> InteractionOption:
-    """An `[abandon]` or `[complete]` block, read as an option (it is applied
-    by engine/grants.py like any option)."""
+    """An `[abandon]`, `[complete]` or item `use` block, read as an option
+    (it is applied by engine/grants.py like any option)."""
+    if "take_items" in raw and "take_items" not in allowed:
+        # Taking is all-or-nothing and retried when it falls short — which
+        # only a choice can be: walking out or finishing a quest can't be
+        # refused, so there is no "try again" to fall back on.
+        raise ContentError(f"{ctx}: `take_items` is not allowed here — this block "
+                           f"can't be refused or retried when the items aren't "
+                           f"carried; take them in a dialogue option instead")
     unsupported = sorted(k for k in raw if k not in allowed)
     if unsupported:
         raise ContentError(f"{ctx}: unsupported field(s) {unsupported} — this block "

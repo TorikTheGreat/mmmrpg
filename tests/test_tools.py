@@ -36,3 +36,12 @@ def test_dialogue_graph_fails_readably_on_bad_content(tmp_path):
     out = _run(str(bad))
     assert out.returncode == 1
     assert "content error" in out.stderr                  # the loader's words, not a traceback
+
+
+def test_dialogue_graph_marks_what_an_option_gives_and_takes():
+    sys.path.insert(0, str(ROOT / "tools"))
+    import dialogue_graph
+    from mmmrpg.engine.model import InteractionOption
+    marks = dialogue_graph._markers(InteractionOption(
+        text="Dos aguas por un coco.", take_items=["agua", "agua"], give_items=["coco"]))
+    assert "🎒− agua, agua" in marks and "🎒+ coco" in marks

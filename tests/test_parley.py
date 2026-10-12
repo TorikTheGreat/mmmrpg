@@ -173,3 +173,37 @@ def test_a_parley_needs_a_placed_creature(tmp_path):
                        .replace("[[parley.bandido.", "[[parley.dragon."))
     with pytest.raises(ContentError, match="nobody to talk to"):
         load_adventure(path, bestiary)
+
+
+def test_a_creature_that_kills_at_the_door_leaves_a_corpse_not_a_healed_player():
+    """Review 2026-09-30: with payment after admission, a parley ending that
+    lets the creature strike AND carries a heal used to apply the heal to the
+    player its strike had just killed — a resurrection. Dead is dead: the
+    choice stops at the death."""
+    from mmmrpg.engine.model import Interaction, InteractionOption, InteractionStep
+    from helpers import ADVENTURE, enter_adventure
+    w = new_world()
+    adventure = w.adventures[ADVENTURE]
+    adventure.parleys["goblin"] = Interaction(start="s", steps={"s": InteractionStep(
+        id="s", prompt="?", options=[InteractionOption(
+            text="Huir por la grieta", lore="Te curas y corres.", effects={"hp": "+10"},
+            creature="attacks", enter=ADVENTURE, at="tunel")])})
+    char = with_char(w, "J1", location="plaza", hp=1)
+    enter_adventure(w, "J1")
+    goblin = w.running[ADVENTURE].monsters["goblin"]
+    goblin.hit_chance, goblin.damage = 100, 5
+    dm(w, "J1", "hablar goblin")
+    out = texts(dm(w, "J1", "1"))
+    assert not char.alive and char.hp == 0          # no resurrection
+    assert "Te curas" not in out                     # the choice stopped at the death
+
+
+def test_a_grant_never_touches_a_corpse():
+    from mmmrpg.engine import grants
+    from mmmrpg.engine.model import InteractionOption
+    w = new_world()
+    char = with_char(w, "J1", location="plaza")
+    char.hp = 0
+    grants.apply(w, char, InteractionOption(text="", effects={"hp": "+10"},
+                                            give_items=["pocion"], set_flags=["x"]))
+    assert char.hp == 0 and "pocion" not in char.inventory and "x" not in char.flags

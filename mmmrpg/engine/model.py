@@ -7,7 +7,7 @@ adventures, pending conversations, turns) lives in engine/state.py and
 refers to content by id.
 
 The classes are plain data; the few methods here only derive a value from
-the content itself (a frequency's radio name, the item catalog), never
+the content itself (a frequency's radio name, the shop in a room), never
 touch runtime state.
 """
 
@@ -59,13 +59,19 @@ CREATURE_RETREATS = "retreats"
 CREATURE_ATTACKS = "attacks"
 CREATURE_OUTCOMES = (CREATURE_STAYS, CREATURE_RETREATS, CREATURE_ATTACKS)
 
-# Equipment vs usables (Marco, 2026-09-24): an item with a `slot` is WORN —
-# `equipar` puts it on, one per slot, and it acts while equipped; an item
-# with an effect like `heal` is USED — `usar` spends it. Each slot names the
-# one prop it grants: a weapon's `damage` ADDS to the wielder's ATQ.
-# Armour and the like are new entries here (and their combat hook).
-WEAPON_SLOT = "arma"
-EQUIPMENT_SLOTS = {WEAPON_SLOT: "damage"}
+# Effects may also name `hp` — the CURRENT hit points, not a stat a
+# character is built from (Marco, 2026-09-30: a potion, or an NPC healer).
+# Applying it never goes past max_hp, and outside a fight never below 1
+# (engine/grants.py): a conversation does not kill.
+HP = "hp"
+EFFECT_STATS = STATS + (HP,)
+
+# What equipment may add to while it is worn (`[[items]] bonus = { attack = 4 }`).
+# Every game-logic read of them goes through `WorldState.stat_of`, so a bonus
+# counts everywhere at once. Today the same stats a parley check rolls, but
+# its own list on purpose: widening what a check may roll must not quietly
+# widen what equipment may add to (or the reverse, e.g. a defence stat).
+BONUS_STATS = ("attack", "hit_chance", "stealth", "perception", "initiative")
 
 # Defaults for what content may leave out — here once, read by the
 # dataclasses below and by the loader alike.
@@ -120,39 +126,62 @@ class CharacterStart:
 
 
 @dataclass
-class ShopItem:
-    """An item for sale. `stock` is the initial quantity (None = unlimited);
-    the live count is runtime state. `props` holds the remaining
-    item-specific fields (e.g. `damage` for a weapon, `heal` for a potion)."""
+class Item:
+    """An entry of the campaign's item registry (`items/*.toml`): everything
+    a character can carry. Every place content names an item — a gift, a
+    trade, a shop, loot, a raid — names one of these ids; an item may exist
+    without being sold anywhere (a trophy).
+
+    Two optional natures (Marco, 2026-09-24/30), never both: EQUIPMENT has a
+    `slot` (one of the campaign's `[equipment] slots`) and adds its `bonus`
+    to the wearer's stats while worn (`equipar`); a USABLE has a `use` block
+    — the option vocabulary, gated by its `conditions` — applied by `usar`,
+    and spent unless `consumed` is false."""
     id: str
     name: str
-    price: int
-    stock: int | None = None      # None = unlimited
-    props: dict = field(default_factory=dict)
+    description: str = ""
+    slot: str = ""                                        # "" = not equipment
+    bonus: dict[str, int] = field(default_factory=dict)   # BONUS_STATS -> amount
+    use: InteractionOption | None = None
+    consumed: bool = True
 
-    @property
-    def slot(self) -> str:
-        """The equipment slot this item occupies ("" = not equipment)."""
-        return str(self.props.get("slot", ""))
+
+@dataclass
+class ShopOffer:
+    """One line of a shop: an item it sells (at `price`, `stock` copies in
+    content — the live count is runtime state; None = unlimited) or buys
+    (at `price`; `stock` unused)."""
+    item: str
+    price: int
+    stock: int | None = None
 
 
 @dataclass
 class Shop:
-    """A shop, bound to a single location."""
+    """A shop, standing in one room (a world room, a settlement or an
+    adventure room): what it sells (`comprar`) and what it buys (`vender`).
+    A shop that declares no `buys` buys nothing."""
+    id: str
     location: str
-    items: list[ShopItem] = field(default_factory=list)
+    sells: list[ShopOffer] = field(default_factory=list)
+    buys: list[ShopOffer] = field(default_factory=list)
 
-    def by_id(self) -> dict[str, ShopItem]:
-        """Items indexed by id — the single source for item lookups."""
-        return {it.id: it for it in self.items}
+    def selling(self) -> dict[str, ShopOffer]:
+        """What it sells, by item id."""
+        return {o.item: o for o in self.sells}
+
+    def buying(self) -> dict[str, ShopOffer]:
+        """What it buys, by item id."""
+        return {o.item: o for o in self.buys}
 
 
 @dataclass
 class Campaign:
     """A whole campaign: the persistent world and its locations, the starting
-    values, the shop, and what lives in the world (people, raids, keyed
-    channels, settlements). Adventures, NPC definitions, quests and factions
-    are separate files, loaded next to it (engine/loader.Content).
+    values, the item registry (its `items/` folder, loaded with it), the
+    equipment slots and the shops, and what lives in the world (people,
+    raids, keyed channels, settlements). Adventures, NPC definitions, quests
+    and factions are separate files, loaded next to it (engine/loader.Content).
 
     `id` is the machine key a save file names to declare which campaign it
     belongs to. It is deliberately separate from `name` (human text, freely
@@ -165,7 +194,11 @@ class Campaign:
     world: World
     locations: dict[str, Location]    # the world's rooms
     character_start: CharacterStart
-    shop: Shop | None
+    items: dict[str, Item] = field(default_factory=dict)       # the item registry
+    # The kinds of equipment this campaign has (`[equipment] slots`): one
+    # worn item per slot. None declared = no equipment at all.
+    equipment_slots: list[str] = field(default_factory=list)
+    shops: dict[str, Shop] = field(default_factory=dict)
     npcs: list[NpcPlacement] = field(default_factory=list)   # who stands where in the world
     raids: list[Raid] = field(default_factory=list)          # bands that pass through
     secret_channels: dict[str, SecretChannel] = field(default_factory=dict)
@@ -197,16 +230,14 @@ class Campaign:
         return self.key_phrase
 
     def item_ids(self) -> set[str]:
-        """Every item id that exists in this campaign. Today the shop is the
-        only item registry; when a dedicated registry lands, this method is
-        the single seam to repoint — the loader and the save validation both
-        resolve "does this item exist" through here."""
-        return set(self.item_catalog())
+        """Every item id that exists in this campaign — what the loader and
+        the save validation resolve "does this item exist" through."""
+        return set(self.items)
 
-    def item_catalog(self) -> dict[str, ShopItem]:
-        """Every item of the campaign, by id — what a name, a price or a
-        slot is looked up in (empty when the campaign has no shop)."""
-        return self.shop.by_id() if self.shop else {}
+    def shop_at(self, location: str) -> Shop | None:
+        """The shop standing in `location`, if any (the loader allows one
+        per room)."""
+        return next((s for s in self.shops.values() if s.location == location), None)
 
 
 # --- Adventures: creatures, stances, the chapter graph -----------------
@@ -223,6 +254,8 @@ class Monster:
     damage: int
     hit_chance: int
     loot_gold: int = 0
+    # Items dropped for whoever lands the killing blow, like the gold.
+    loot_items: list[str] = field(default_factory=list)
     perception: int = 0     # noticing a sneaking character
     initiative: int = 0
     # How this creature reacts when its perception beats a sneaker (Marco's
@@ -370,7 +403,8 @@ class InteractionOption:
     breaking).
 
     Picking it applies `effects` (stat deltas), raises `set_flags` on the
-    character, adds `give_items` to their inventory, shows `lore`, and moves to
+    character, takes `take_items` from their inventory and adds `give_items`
+    to it, shows `lore`, and moves to
     the `next` step. An option with no `next` ends the interaction; `enter`/`at`
     then place the player into an adventure **through its hook** (the engine
     still checks the entry conditions — content cannot bypass the gate), and
@@ -385,6 +419,10 @@ class InteractionOption:
     clear_flags: list[str] = field(default_factory=list)
     set_world_flags: list[str] = field(default_factory=list)
     give_items: list[str] = field(default_factory=list)
+    # Items the option takes (repeats = several copies) — the barter half.
+    # Like a gold cost, all-or-nothing: missing any, the option fails whole
+    # and can be retried (engine/interaction.py).
+    take_items: list[str] = field(default_factory=list)
     give_quest: str = ""   # start this sidequest for the character
     give_channel: str = ""     # hand this secret channel's name+key over, by DM
     rotate_channel: str = ""   # mint a new key; only holders passing `keep` get it
@@ -535,7 +573,8 @@ class Raid:
 
     Every roughly `every` seconds (seeded jitter) the band crosses one of its
     `locations`; each character present is robbed with `chance`% probability
-    of `amount` gold (dice grammar), both shifted per faction by `factions`.
+    (shifted per faction by `factions`) of `amount` gold (dice grammar) and
+    of the `take_items` they carry.
     The pass is announced on the room's channel; each victim is told by DM."""
     id: str
     description: str
@@ -543,6 +582,9 @@ class Raid:
     every: int = 3600            # mean seconds between passes
     chance: int = DEFAULT_RAID_CHANCE    # % per present character
     amount: str = DEFAULT_RAID_AMOUNT    # gold taken (effect-roll grammar)
+    # Items taken from a robbed victim: one copy of each listed item they
+    # carry (repeat an id to take several).
+    take_items: list[str] = field(default_factory=list)
     factions: dict[str, RaidStance] = field(default_factory=dict)
     stances: list[RaidRule] = field(default_factory=list)
 

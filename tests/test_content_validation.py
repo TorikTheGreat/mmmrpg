@@ -63,7 +63,6 @@ WORLD = [
     ("no rooms", lambda c: c.world.locations.clear(), "at least one location"),
     ("room not declared", lambda c: c.world.locations.append("nada"), "not in \\[locations\\]"),
     ("spawn elsewhere", lambda c: setattr(c.world, "spawn", "nada"), "spawn"),
-    ("shop elsewhere", lambda c: setattr(c.shop, "location", "nada"), "\\[shop\\]"),
     ("npc elsewhere", lambda c: c.npcs.append(NpcPlacement(npc="borin", location="nada")),
      "\\[\\[npcs\\]\\]"),
     ("raid through nowhere", lambda c: c.raids.append(Raid(id="r", description="",

@@ -19,8 +19,9 @@ class Content:
     the slice it needs; `load_content` always fills every part.
 
     `new_world` is how every entry point starts a fresh world from it, so
-    adding a content type (the planned item registry) touches this class and
-    its loader call, not every entry point in the repo."""
+    adding a content type touches this class and its loader call, not every
+    entry point in the repo. (The item registry rides on the campaign —
+    `campaign.items` — because the campaign's shops and slots name it.)"""
     campaign: Campaign
     origins: dict[str, Origin] = field(default_factory=dict)
     adventures: dict[str, Adventure] = field(default_factory=dict)

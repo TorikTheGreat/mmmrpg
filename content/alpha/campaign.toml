@@ -28,3 +28,19 @@
 # perception = 30
 # initiative = 5
 # default_description = ""
+
+# [equipment]
+# slots = []                   # tipos de equipo (uno puesto por tipo); los objetos de items/ los nombran
+
+# [[shops]]                    # una por sala (del mundo, de un asentamiento o de una aventura)
+# id = ""
+# location = ""
+#
+#   [[shops.sells]]            # lo que vende («comprar»)
+#   item = ""                  # un id de items/
+#   price = 0
+#   stock = 3                  # opcional: sin él, ilimitado
+#
+#   [[shops.buys]]             # lo que compra («vender»); sin buys, no compra nada
+#   item = ""
+#   price = 0

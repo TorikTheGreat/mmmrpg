@@ -13,9 +13,11 @@ from typing import TYPE_CHECKING
 from .. import conditions, reserved_flags, vocab
 from ..delivery import HEADER_RESERVE, PACKET_BUDGET
 from ..interaction import LEAVE_CHOICE, option_label
+from ..items import use_text
 from ..model import Adventure
 from ..quests import completion_text
-from ..render import item_refs
+from ..render import item_refs, shop_lines
+from ..state import initial_stock
 
 from .interactions import _all_interactions
 
@@ -75,6 +77,11 @@ def _what_can_fire(content: Content, interactions: list) -> _CanFire:
         if a.on_abandon:
             known.char_flags.update(a.on_abandon.set_flags)
             known.world_flags.update(a.on_abandon.set_world_flags)
+    for item in content.campaign.items.values():
+        if item.use is not None:
+            known.char_flags.update(item.use.set_flags)
+            known.world_flags.update(item.use.set_world_flags)
+            known.adventure_flags.update(item.use.set_adventure_flags)
     known.abandonable = set(content.adventures) | set(content.quests)
     known.beatable = {e.monster for a in content.adventures.values()
                       for ch in a.chapters.values() for e in ch.encounters}
@@ -147,6 +154,80 @@ def content_warnings(content: Content) -> list[str]:
         for o in q.objectives:
             check(f"quest '{qid}' objective '{o.id}'", o.done_when)
         warnings += _clear_warnings(f"quest '{qid}' [complete]", q.complete.clear_flags, known)
+    for iid, item in campaign.items.items():
+        if item.use is not None:
+            check(f"item '{iid}' [use]", item.use.conditions)
+            warnings += _clear_warnings(f"item '{iid}' [use]", item.use.clear_flags, known)
+    warnings += _item_warnings(content, interactions)
+    return warnings
+
+
+# --- Items, equipment and shops ------------------------------------------
+
+def _item_warnings(content: Content, interactions: list) -> list[str]:
+    """Items nothing hands out, slots nothing fills, shops whose room id is
+    ambiguous, and trades that print gold."""
+    campaign = content.campaign
+    obtainable: set[str] = set()
+    for _, inter in interactions:
+        for st in inter.steps.values():
+            for opt in st.options:
+                obtainable.update(opt.give_items)
+    for q in content.quests.values():
+        obtainable.update(q.complete.give_items)
+    for item in campaign.items.values():
+        if item.use is not None:
+            obtainable.update(item.use.give_items)
+    for shop in campaign.shops.values():
+        # An empty shelf (`stock = 0`) never sells: no source.
+        obtainable.update(o.item for o in shop.sells if o.stock != 0)
+    monsters = list(content.bestiary.values()) + [
+        m for a in content.adventures.values() for m in a.monsters.values()]
+    for m in monsters:
+        obtainable.update(m.loot_items)
+    warnings = [f"item '{iid}': nothing gives, sells or drops it — nobody can ever "
+                f"carry it (only the GM)"
+                for iid in sorted(set(campaign.items) - obtainable)]
+    # `usar`, `comprar` and `vender` find an item by name as well as by id —
+    # the first of two same-named items would always win.
+    named: dict[str, str] = {}
+    for iid, item in campaign.items.items():
+        first = named.setdefault(item.name.casefold(), iid)
+        if first != iid:
+            warnings.append(f"item '{iid}': has the same name as item '{first}' "
+                            f"(«{item.name}») — a player typing the name always gets "
+                            f"'{first}'; rename one")
+    used = {item.slot for item in campaign.items.values() if item.slot}
+    warnings += [f"[equipment]: slot '{slot}' is declared but no item goes there"
+                 for slot in campaign.equipment_slots if slot not in used]
+
+    # Room ids are local to each bundle: a shop's room id that names rooms
+    # in several places opens the shop in every one of them.
+    places: dict[str, list[str]] = {}
+    for loc in list(campaign.world.locations) + list(campaign.settlements):
+        places.setdefault(loc, []).append("the world")
+    for aid, a in content.adventures.items():
+        for loc in a.locations:
+            places.setdefault(loc, []).append(f"adventure '{aid}'")
+    for sid, shop in campaign.shops.items():
+        where = places.get(shop.location, [])
+        if len(where) > 1:
+            warnings.append(f"shop '{sid}': room '{shop.location}' exists in "
+                            f"{' and '.join(where)} — the shop opens in all of them")
+
+    # Selling for more than anyone sells it for is a money press.
+    cheapest: dict[str, tuple[int, str]] = {}
+    for sid, shop in campaign.shops.items():
+        for o in shop.sells:
+            if o.item not in cheapest or o.price < cheapest[o.item][0]:
+                cheapest[o.item] = (o.price, sid)
+    for sid, shop in campaign.shops.items():
+        for o in shop.buys:
+            if o.item in cheapest and o.price > cheapest[o.item][0]:
+                price, seller = cheapest[o.item]
+                warnings.append(f"shop '{sid}' buys '{o.item}' for {o.price} but shop "
+                                f"'{seller}' sells it for {price} — buying and selling "
+                                f"it again and again prints gold")
     return warnings
 
 
@@ -280,7 +361,7 @@ def _length_warnings(content: Content, interactions: list) -> list[str]:
     intros = {f"npc '{nid}'": (n.dialogue.start, f"{n.name}: {n.description}"
                                if n.description else n.name)
               for nid, n in content.npcs.items()}
-    catalog = campaign.item_catalog()
+    catalog = campaign.items
     warnings = []
     for what, inter in interactions:
         for sid, st in inter.steps.items():
@@ -307,6 +388,15 @@ def _length_warnings(content: Content, interactions: list) -> list[str]:
         if size(f"{loc.name}: {loc.description}") > PACKET_BUDGET:
             warnings.append(f"[locations.{lid}]: name+description exceed the "
                             f"packet budget")
+    # A room's `mirar` adds its shop's listing (here at the opening stock):
+    # the look is split between lines anyway, but a listing longer than one
+    # packet reaches the player cut in two, wares on separate screens.
+    for sid, shop in campaign.shops.items():
+        listing = "\n".join(shop_lines(catalog, shop, initial_stock(shop)))
+        if size(listing) > PACKET_BUDGET - HEADER_RESERVE:
+            warnings.append(f"shop '{sid}' (room '{shop.location}'): the listing `mirar` "
+                            f"shows there is {size(listing)} bytes, over one packet — "
+                            f"shorten the item names or split the wares")
     if size(campaign.welcome) > PACKET_BUDGET:
         warnings.append("[campaign] welcome: exceeds the packet budget")
     for aid, a in content.adventures.items():
@@ -331,6 +421,12 @@ def _length_warnings(content: Content, interactions: list) -> list[str]:
         if size(completion_text(q, items)) > PACKET_BUDGET - HEADER_RESERVE:
             warnings.append(f"quest '{qid}' [complete]: the completion message (lore + "
                             f"rewards) exceeds one packet — shorten the lore")
+    full = campaign.character_start.max_hp
+    for iid, item in catalog.items():
+        if item.use is not None and size(use_text(catalog, item.name, item.use, hp=full,
+                                                  max_hp=full)) > PACKET_BUDGET - HEADER_RESERVE:
+            warnings.append(f"item '{iid}' [use]: what `usar` says (effects + lore + "
+                            f"items) exceeds one packet — shorten the lore")
     return warnings
 
 

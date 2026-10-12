@@ -11,13 +11,20 @@ of the world. Each answer is checked:
   - every packet, as packed for the air, fits the budget and is Latin-1;
   - the conversation either continues on a real step or ends saying «[fin]».
 Checks (`check = {...}`) are walked both ways (pass and fail); options that
-cost gold are also tried with an empty purse. Finally it reports options no
+cost gold are also tried with an empty purse, and options that take items
+are answered carrying them (a trade must be makeable) and again without. Finally it reports options no
 profile could ever see.
 
 A content-QA tool for authors, not engine code: it drives the game only
 through its public entry points (handle_message and the world state), like a
-player. Run it on its own (`python tools/content_explorer.py`, exit 1 on any
-issue); tests/test_content_explorer.py runs it as part of the suite.
+player. Run it on its own (`python tools/content_explorer.py [campaign.toml]`
+— the demo by default; exit 1 on any issue, 2 when the campaign doesn't
+load); tests/test_content_explorer.py runs it as part of the suite.
+
+Beyond conversations it also uses every usable item of the registry
+(carrying it, under the profiles its `use` conditions need — and once
+without what it takes) and buys and sells every line of every shop, in
+the shop's own room, with the same crash and packet checks.
 """
 
 from __future__ import annotations
@@ -39,30 +46,37 @@ from dataclasses import dataclass, field
 from mmmrpg.engine import conditions, interaction, quests, reserved_flags, story, vocab
 from mmmrpg.engine.delivery import PACKET_BUDGET, pack
 from mmmrpg.engine.dispatch import handle_message
+from mmmrpg.engine.errors import ContentError
 from mmmrpg.engine.interaction import LEAVE_CHOICE
 from mmmrpg.engine.loader import load_content
 from mmmrpg.engine.message import Message
 from mmmrpg.engine.state import PendingCreation, PendingDialogue, QuestProgress, WorldState, new_character
 
-CAMPAIGN = ROOT / "content" / "demo" / "campaign.toml"
+CAMPAIGN = ROOT / "content" / "demo" / "campaign.toml"     # the default; argv[1] overrides
 MAX_DEPTH = 14
 MAX_BRANCHES = 4000          # per conversation; hitting it is itself reported
 RICH = 200                   # gold for "can afford anything" profiles
 
 
 @functools.cache
-def _campaign_bytes() -> bytes:
+def _campaign_bytes(path: Path) -> bytes:
     """The campaign, loaded ONCE per run and kept pickled: a run starts
     hundreds of worlds, and parsing the TOML for each was most of its time."""
-    return pickle.dumps(load_content(CAMPAIGN))
+    return pickle.dumps(load_content(path))
 
 
 def new_world(*, with_origins: bool = False) -> WorldState:
     """A fresh world over its own private copy of the campaign (origins only
     when asked for) — a world may change its content (the explorer's tests
     plant defects in it) without the next one seeing it."""
-    content = pickle.loads(_campaign_bytes())
+    content = pickle.loads(_campaign_bytes(CAMPAIGN))
     return content.new_world() if with_origins else content.new_world(origins={})
+
+
+def _home(world: WorldState) -> str:
+    """The campaign's birth room: where a profile with nowhere better to be
+    stands (any campaign — not the demo's «plaza»)."""
+    return world.spawn_room
 
 
 def with_char(world: WorldState, node: str, *, location: str, **stats):
@@ -286,6 +300,8 @@ def _walk(report, label, world, node, *, channel=None, depth=0, seen=None):
             variants = [1, 100]                      # pass, then fail
         for roll in variants:
             w2 = _copy_world(world)
+            if option is not None and option.take_items:
+                _carry(w2.characters.get(node), option.take_items)
             report.branches += 1
             where = f"{label} [{key_[1]}] option {number}" + (
                 f" (roll {roll})" if roll else "")
@@ -309,6 +325,8 @@ def _walk(report, label, world, node, *, channel=None, depth=0, seen=None):
             _walk(report, label, w2, node, channel=channel, depth=depth + 1, seen=seen)
         if option is not None and _costs_gold(option):
             _broke(report, label, world, node, number, channel)
+        if option is not None and option.take_items:
+            _empty_handed(report, label, world, node, number, channel, option.take_items)
 
 
 def _leave_once(report, label, world, node, channel, step_id):
@@ -337,6 +355,35 @@ def _broke(report, label, world, node, number, channel):
         _check_packets(report, where, _answer(w2, node, str(number), channel=channel))
     except Exception as e:                           # noqa: BLE001
         report.issue(where, f"CRASH {type(e).__name__}: {e}")
+
+
+def _carry(char, items):
+    """Make `char` carry every copy `items` asks for (a trade's profile: the
+    condition grammar can't say "two waters", the option can)."""
+    if char is None:
+        return
+    pack = list(char.inventory)
+    for item in items:
+        if item in pack:
+            pack.remove(item)
+        else:
+            char.inventory.append(item)
+
+
+def _empty_handed(report, label, world, node, number, channel, wanted):
+    """The same trade without the goods: refused politely, still talking."""
+    w2 = _copy_world(world)
+    char = w2.characters[node]
+    char.inventory = [i for i in char.inventory if i not in wanted]
+    where = f"{label} option {number} (without the items)"
+    try:
+        packets = _answer(w2, node, str(number), channel=channel)
+    except Exception as e:                           # noqa: BLE001
+        report.issue(where, f"CRASH {type(e).__name__}: {e}")
+        return
+    _check_packets(report, where, packets)
+    if not isinstance(w2.pending.get(node), PendingDialogue):
+        report.issue(where, "a refused trade ended the conversation")
 
 
 def _creation_choices(world, pending):
@@ -389,7 +436,7 @@ def _where_placed(world, *, npc=None, monster=None):
 
 
 def _inside(world, node, aid, cid, room, **stats):
-    char = with_char(world, node, location="plaza", gold=RICH, **stats)
+    char = with_char(world, node, location=_home(world), gold=RICH, **stats)
     world.admit(node, aid, force=True)
     inst = world.running[aid]
     if inst.current_chapter != cid:
@@ -453,7 +500,7 @@ def explore_prologues(report):
         _count_options(report, label, adv.prologue)
         for profile in _profiles(adv.prologue):
             w = new_world()
-            char = with_char(w, "J1", location="plaza", gold=RICH)
+            char = with_char(w, "J1", location=_home(w), gold=RICH)
             hook = [(v, a) for v, a, want in _atoms(adv.entry) if want]
             if not _apply_profile(w, "J1", char, tuple(hook) + tuple(profile)):
                 continue
@@ -483,7 +530,7 @@ def explore_chapter_paths(report):
                 report.total.add((f"adventure '{aid}'", cid, f"path{k}"))
                 w = new_world()
                 for n in ("J1", "J2"):
-                    _inside(w, n, aid, cid, ch.locations[0] if ch.locations else "plaza")
+                    _inside(w, n, aid, cid, ch.locations[0] if ch.locations else _home(w))
                 inst = w.running[aid]
                 for verb, arg, want in _atoms(edge.conditions):
                     if want and verb == "flag":
@@ -508,7 +555,7 @@ def explore_quests(report):
     world0 = new_world()
     for qid, quest in world0.quests.items():
         w = new_world()
-        char = with_char(w, "J1", location="plaza", gold=RICH)
+        char = with_char(w, "J1", location=_home(w), gold=RICH)
         packets = pack(w, quests.grant(w, "J1", char, qid))
         _check_packets(report, f"quest '{qid}' start", packets)
         for k, objective in enumerate(quest.objectives):
@@ -529,11 +576,122 @@ def explore_quests(report):
             report.issue(f"quest '{qid}'", "all objectives met, but it never completed")
 
 
+def _try(report, where, world, node, text, *, expect: str = ""):
+    """One command on `world`, checked like an answer: no crash, packets that
+    fit and are Latin-1 — and, when `expect` is given, a reply saying it.
+    Returns whether it ran cleanly."""
+    try:
+        packets = _answer(world, node, text)
+    except Exception as e:                           # noqa: BLE001 — that's the finding
+        report.issue(where, f"CRASH {type(e).__name__}: {e}")
+        return False
+    _check_packets(report, where, packets)
+    said = "\n".join(r.text for r in packets)
+    if expect and expect not in said:
+        report.issue(where, f"expected «{expect}», got {said[:80]!r}")
+        return False
+    return True
+
+
+def explore_items(report):
+    """`usar` on every usable item, carried by a character its `use`
+    conditions let use it (wounded, so a healing item isn't refused at full
+    health) — and, when the use takes items, once without them (refused
+    politely, the item kept)."""
+    world0 = new_world()
+    for iid, item in world0.campaign.items.items():
+        if item.use is None:
+            continue
+        key = (f"item '{iid}'", "use", 0)
+        report.total.add(key)
+        done = vocab.USE_DONE.split("{item}")[0] + item.name
+        for profile in _profiles_of(item.use.conditions):
+            w = new_world()
+            char = with_char(w, "J1", location=_home(w), gold=RICH, hp=1)
+            if not _apply_profile(w, "J1", char, profile):
+                continue
+            _carry(char, [iid] + item.use.take_items)
+            report.branches += 1
+            if _try(report, f"item '{iid}' usar", w, "J1", f"usar {iid}", expect=done):
+                report.exercised.add(key)
+            if item.use.take_items:
+                w = new_world()
+                char = with_char(w, "J1", location=_home(w), gold=RICH, hp=1)
+                _apply_profile(w, "J1", char, profile)
+                char.inventory.append(iid)
+                _try(report, f"item '{iid}' usar (without what it takes)", w, "J1",
+                     f"usar {iid}")
+                if iid not in char.inventory:
+                    report.issue(f"item '{iid}' usar (without what it takes)",
+                                 "spent although the use was refused")
+
+
+def _profiles_of(conds):
+    """The profiles a flat condition list needs: just its positive atoms."""
+    return [tuple(sorted({(v, a) for v, a, want in _atoms(conds) if want}))]
+
+
+def _stand_in_shop(world, node, room):
+    """A rich character standing in `room` — a world room, a settlement (made
+    to stand), or an adventure's room (admitted to a chapter that has it).
+    None when no chapter of any adventure has the room."""
+    if room in world.campaign.world.locations:
+        return with_char(world, node, location=room, gold=RICH)
+    if room in world.campaign.settlements:
+        char = with_char(world, node, location=_home(world), gold=RICH)
+        _stand_settlement(world, char, room)
+        char.location = room
+        return char
+    for aid, adv in world.adventures.items():
+        for cid, ch in adv.chapters.items():
+            if room in ch.locations:
+                return _inside(world, node, aid, cid, room)
+    return None
+
+
+def explore_shops(report):
+    """`comprar` every line a shop sells and `vender` every line it buys,
+    standing in its room: the trade must go through and fit the air."""
+    world0 = new_world()
+    for sid, shop in world0.campaign.shops.items():
+        lines = [("sells", i, o) for i, o in enumerate(shop.sells)]
+        lines += [("buys", i, o) for i, o in enumerate(shop.buys)]
+        for side, i, offer in lines:
+            key = (f"shop '{sid}'", side, i)
+            report.total.add(key)
+            w = new_world()
+            char = _stand_in_shop(w, "J1", shop.location)
+            if char is None:
+                report.issue(f"shop '{sid}'", f"no chapter has its room '{shop.location}'")
+                break
+            name = w.campaign.items[offer.item].name
+            if side == "sells":
+                verb, before = "comprar", char.inventory.count(offer.item)
+                if offer.stock == 0:      # an empty shelf: refused, still checked
+                    _try(report, f"shop '{sid}' comprar {offer.item}", w, "J1",
+                         f"comprar {offer.item}")
+                    report.exercised.add(key)
+                    continue
+            else:
+                verb, before = "vender", char.gold
+                char.inventory.append(offer.item)
+            report.branches += 1
+            if not _try(report, f"shop '{sid}' {verb} {offer.item}", w, "J1",
+                        f"{verb} {offer.item}", expect=name):
+                continue
+            went_through = (char.inventory.count(offer.item) == before + 1 if side == "sells"
+                            else char.gold == before + offer.price)
+            if went_through:
+                report.exercised.add(key)
+            else:
+                report.issue(f"shop '{sid}' {verb} {offer.item}", "the trade didn't happen")
+
+
 def explore_all() -> Report:
     report = Report()
     for explore in (explore_world_npcs, explore_adventure_npcs, explore_parleys,
                     explore_prologues, explore_origins, explore_chapter_paths,
-                    explore_quests):
+                    explore_quests, explore_items, explore_shops):
         explore(report)
     for key in sorted(report.total - report.exercised):
         report.issue(f"{key[0]} [{key[1]}] option {key[2] + 1}", "no profile ever saw it")
@@ -541,6 +699,13 @@ def explore_all() -> Report:
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 1:
+        CAMPAIGN = Path(sys.argv[1]).resolve()
+    try:
+        _campaign_bytes(CAMPAIGN)
+    except ContentError as e:
+        print(f"the campaign doesn't load: {e}")
+        sys.exit(2)
     r = explore_all()
     print(f"options: {len(r.exercised & r.total)}/{len(r.total)} exercised; "
           f"{r.branches} branches; {len(r.issues)} issues")

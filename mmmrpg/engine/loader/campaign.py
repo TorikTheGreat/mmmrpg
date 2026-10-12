@@ -1,28 +1,32 @@
 """The campaign file (`campaign.toml`): the persistent world, its rooms and
-knobs, the shop, secret channels, settlements, raids and world placements.
+knobs, the equipment slots and the shops, secret channels, settlements,
+raids and world placements — plus the item registry next to it (`items/`),
+which the shops, the slots and the raids are checked against here.
 
-What one file can check is checked here; what needs the other files (a
-placement names a real NPC, radio names are unique against the adventures'
-frequencies) waits for validate.py.
+What the campaign can check is checked here; what needs the other files (a
+placement names a real NPC, a shop stands in an adventure's room, radio
+names are unique against the adventures' frequencies) waits for validate.py.
 """
 
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 from .. import vocab
 from ..errors import ContentError
 from ..model import (
     ADVENTURE_FREQUENCIES, DEFAULT_ADVENTURE_CHANNEL, DEFAULT_RAID_AMOUNT, DEFAULT_RAID_CHANCE,
-    DEFAULT_TURN_LIMIT, EQUIPMENT_SLOTS, WORLD_ROOMS, Campaign, CharacterStart, Raid,
-    SecretChannel, Settlement, Shop, ShopItem, World,
+    DEFAULT_TURN_LIMIT, WORLD_ROOMS, Campaign, CharacterStart, Item, Raid, SecretChannel,
+    Settlement, Shop, ShopOffer, World,
 )
 from ..state import valid_effect
 
 from .fields import (
     _check_channel_name, _coerce_int, _locations_from, _placements_from, _read_toml,
-    _require, _require_int, _str_list,
+    _require, _require_int, _str_list, _whole_int,
 )
+from .items import load_items
 from .stances import _raid_rules, _raid_stances_from
 
 
@@ -30,7 +34,8 @@ from .stances import _raid_rules, _raid_stances_from
 
 def load_campaign(path) -> Campaign:
     """Load the campaign: its persistent world (a flat map — no story graph),
-    the starting values and the shop. Adventures live in their own files."""
+    the starting values, the item registry (`items/` next to the file), the
+    equipment slots and the shops. Adventures live in their own files."""
     raw = _read_toml(path)
     ctx = str(path)
 
@@ -55,7 +60,15 @@ def load_campaign(path) -> Campaign:
 
     character_start = _character_start_from(_require(raw, "character_start", ctx),
                                             f"{ctx} [character_start]")
-    shop = _shop_from(raw["shop"], ctx) if "shop" in raw else None
+    if "shop" in raw:
+        # Said loudly, not ignored: the pre-2026-09-30 single shop.
+        raise ContentError(f"{ctx}: `[shop]` is gone — declare the items in items/*.toml "
+                           f"([[items]]) and each shop as [[shops]] with an id, a "
+                           f"location and its [[shops.sells]] / [[shops.buys]]")
+    items_dir = Path(path).parent / "items"
+    items = load_items(items_dir)
+    slots = _equipment_slots(raw, ctx)
+    _check_registry(items, slots, str(items_dir))
     turn_limit = (_coerce_int(camp["turn_limit"], "turn_limit", f"{ctx} [campaign]")
                   if "turn_limit" in camp else DEFAULT_TURN_LIMIT)
     secret_channels = _secret_channels_from(raw, ctx)
@@ -64,7 +77,8 @@ def load_campaign(path) -> Campaign:
     campaign = Campaign(
         id=cid, name=name, description=camp.get("description", ""), key_phrase=key_phrase,
         world=world, locations=locations, character_start=character_start,
-        shop=shop, npcs=_placements_from(raw, ctx), raids=_raids_from(raw, ctx),
+        items=items, equipment_slots=slots, shops=_shops_from(raw, ctx, items),
+        npcs=_placements_from(raw, ctx), raids=_raids_from(raw, ctx),
         secret_channels=secret_channels, settlements=settlements,
         turn_limit=turn_limit, welcome=str(camp.get("welcome", "")), language=language,
         adventure_channel=str(camp.get("adventure_channel", DEFAULT_ADVENTURE_CHANNEL)),
@@ -87,23 +101,112 @@ def _character_start_from(cs: dict, ctx: str) -> CharacterStart:
     )
 
 
-def _shop_from(s: dict, ctx: str) -> Shop:
-    items = []
-    for it in s.get("items", []):
-        iid = _require(it, "id", f"{ctx} [[shop.items]]")
-        ictx = f"{ctx} shop item '{iid}'"
-        props = {k: v for k, v in it.items() if k not in ("id", "name", "price", "stock")}
-        if "heal" in props:
-            # `usar` applies it: validate now, not mid-fight.
-            heal = _coerce_int(props["heal"], "heal", ictx)
-            if heal <= 0:
-                raise ContentError(f"{ictx}: heal must be positive")
-            props["heal"] = heal
-        _check_equipment(props, ictx)
-        stock = _coerce_int(it["stock"], "stock", ictx) if "stock" in it else None
-        items.append(ShopItem(id=iid, name=it.get("name", iid),
-                              price=_require_int(it, "price", ictx), stock=stock, props=props))
-    return Shop(location=_require(s, "location", f"{ctx} [shop]"), items=items)
+def _equipment_slots(raw: dict, ctx: str) -> list[str]:
+    """`[equipment] slots = ["arma", ...]`: the kinds of equipment this
+    campaign has — one worn item per slot. Absent: no equipment at all."""
+    eq = raw.get("equipment", {})
+    if not isinstance(eq, dict):
+        raise ContentError(f"{ctx}: `equipment` is a table — [equipment] with "
+                           f"slots = [...]")
+    unknown = sorted(k for k in eq if k != "slots")
+    if unknown:
+        raise ContentError(f"{ctx} [equipment]: unknown field(s) {unknown} — it takes `slots`")
+    slots = _str_list(eq, "slots", f"{ctx} [equipment]")
+    if any(not s for s in slots) or len(set(slots)) != len(slots):
+        raise ContentError(f"{ctx} [equipment]: slots must be distinct, non-empty names")
+    return slots
+
+
+def _check_registry(items: dict[str, Item], slots: list[str], ctx: str) -> None:
+    """What the registry names must exist: a slot the campaign declares,
+    and the items a `use` gives or takes."""
+    for iid, item in items.items():
+        if item.slot and item.slot not in slots:
+            raise ContentError(f"{ctx} item '{iid}': unknown slot '{item.slot}' (the "
+                               f"campaign's [equipment] slots: {slots})")
+        if item.use is not None:
+            _check_items_exist(item.use.give_items + item.use.take_items, items,
+                               f"{ctx} item '{iid}' [use]")
+
+
+def _check_items_exist(named: list[str], items: dict[str, Item], ctx: str) -> None:
+    """Every id in `named` is a registered item — the one refusal every
+    reference to an item goes through."""
+    for item in named:
+        if item not in items:
+            raise ContentError(f"{ctx}: unknown item '{item}' (registered in items/: "
+                               f"{sorted(items)})")
+
+
+# What a `[[shops]]` entry may say; anything else is refused by name.
+SHOP_FIELDS = ("id", "location", "sells", "buys")
+
+
+def _shops_from(raw: dict, ctx: str, items: dict[str, Item]) -> dict[str, Shop]:
+    """The `[[shops]]`: each stands in one room and lists what it sells
+    (`[[shops.sells]]`: item, price, stock) and buys (`[[shops.buys]]`:
+    item, price). Where it stands is checked by validate.py — it may be an
+    adventure's room."""
+    shops = raw.get("shops", [])
+    if not isinstance(shops, list) or not all(isinstance(sh, dict) for sh in shops):
+        raise ContentError(f"{ctx}: `shops` must be an array of tables — write each "
+                           f"shop as [[shops]], not [shops]")
+    out: dict[str, Shop] = {}
+    for sh in shops:
+        sid = _require(sh, "id", f"{ctx} [[shops]]")
+        sctx = f"{ctx} shop '{sid}'"
+        unknown = sorted(k for k in sh if k not in SHOP_FIELDS)
+        if unknown:
+            # A `[[shops.buy]]` typo would otherwise drop the buying silently.
+            raise ContentError(f"{sctx}: unknown field(s) {unknown} — a shop takes "
+                               f"{', '.join(SHOP_FIELDS)}")
+        if sid in out:
+            raise ContentError(f"{ctx}: duplicate shop id '{sid}'")
+        shop = Shop(id=sid, location=str(_require(sh, "location", sctx)),
+                    sells=_offers(sh, "sells", sctx, items),
+                    buys=_offers(sh, "buys", sctx, items))
+        if not shop.sells and not shop.buys:
+            raise ContentError(f"{sctx}: sells nothing and buys nothing")
+        other = next((o for o in out.values() if o.location == shop.location), None)
+        if other is not None:
+            # `comprar`/`vender` act on THE shop of your room: two would make
+            # every purchase ambiguous.
+            raise ContentError(f"{sctx}: '{shop.location}' already has shop '{other.id}' "
+                               f"— one shop per room")
+        out[sid] = shop
+    return out
+
+
+def _offers(sh: dict, key: str, ctx: str, items: dict[str, Item]) -> list[ShopOffer]:
+    """One side of a shop (`sells` or `buys`), every item registered and
+    listed once."""
+    fields = ("item", "price", "stock") if key == "sells" else ("item", "price")
+    octx = f"{ctx} [[shops.{key}]]"
+    entries = sh.get(key, [])
+    if not isinstance(entries, list):
+        raise ContentError(f"{octx}: `{key}` must be an array of tables "
+                           f"([[shops.{key}]] with {', '.join(fields)}), got {entries!r}")
+    out: list[ShopOffer] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise ContentError(f"{octx}: each entry is a table ({', '.join(fields)}), "
+                               f"got {entry!r}")
+        unknown = sorted(k for k in entry if k not in fields)
+        if unknown:
+            raise ContentError(f"{octx}: unknown field(s) {unknown} — it takes "
+                               f"{', '.join(fields)}")
+        item = str(_require(entry, "item", octx))
+        _check_items_exist([item], items, octx)
+        if any(o.item == item for o in out):
+            raise ContentError(f"{octx}: lists '{item}' twice")
+        price = _whole_int(_require(entry, "price", f"{octx} '{item}'"), "price",
+                           f"{octx} '{item}'")
+        stock = (_whole_int(entry["stock"], "stock", f"{octx} '{item}'")
+                 if "stock" in entry else None)
+        if price < 0 or (stock is not None and stock < 0):
+            raise ContentError(f"{octx} '{item}': price and stock can't be negative")
+        out.append(ShopOffer(item=item, price=price, stock=stock))
+    return out
 
 
 def _secret_channels_from(raw: dict, ctx: str) -> dict[str, SecretChannel]:
@@ -159,37 +262,10 @@ def _check_adventure_channel(base: str, ctx: str) -> None:
     _check_channel_name(longest, f"{ctx} [campaign] adventure_channel (+ number)")
 
 
-def _check_equipment(props: dict, ctx: str) -> None:
-    """Equipment (`slot`) and usables (`heal`) are distinct kinds (Marco,
-    2026-09-24): an item is one or the other, and a slot's bonus prop is only
-    meaningful on an item worn in that slot."""
-    slot = props.get("slot")
-    if slot is None:
-        stray = [p for p in EQUIPMENT_SLOTS.values() if p in props]
-        if stray:
-            raise ContentError(f"{ctx}: `{stray[0]}` only works on equipment — add "
-                               f"`slot` ({sorted(EQUIPMENT_SLOTS)})")
-        return
-    if slot not in EQUIPMENT_SLOTS:
-        raise ContentError(f"{ctx}: unknown slot '{slot}' (known: {sorted(EQUIPMENT_SLOTS)})")
-    if "heal" in props:
-        raise ContentError(f"{ctx}: an item is equipment (`slot`) or usable (`heal`), "
-                           f"not both")
-    bonus = EQUIPMENT_SLOTS[slot]
-    if bonus in props:
-        value = _coerce_int(props[bonus], bonus, ctx)
-        if value <= 0:
-            raise ContentError(f"{ctx}: {bonus} must be positive")
-        props[bonus] = value
-    for other_slot, other in EQUIPMENT_SLOTS.items():
-        if other_slot != slot and other in props:
-            raise ContentError(f"{ctx}: `{other}` belongs to slot '{other_slot}', not '{slot}'")
-
-
 def _validate_campaign(c: Campaign, ctx: str) -> None:
-    """Check the world: it has rooms, they all resolve, and the shop stands in
-    one of them. There is no graph to check — the world is a flat, persistent
-    map; story graphs belong to adventures."""
+    """Check the world: it has rooms, they all resolve, and what stands or
+    passes in it is there. There is no graph to check — the world is a flat,
+    persistent map; story graphs belong to adventures."""
     if not c.world.locations:
         raise ContentError(f"{ctx} [world]: needs at least one location")
     for loc in c.world.locations:
@@ -199,9 +275,6 @@ def _validate_campaign(c: Campaign, ctx: str) -> None:
     if c.world.spawn and c.world.spawn not in c.world.locations:
         raise ContentError(
             f"{ctx} [world]: spawn '{c.world.spawn}' is not one of the world's locations")
-    if c.shop and c.shop.location not in c.world.locations:
-        raise ContentError(
-            f"{ctx} [shop]: location '{c.shop.location}' is not one of the world's locations")
     for p in c.npcs:
         if p.location not in c.world.locations:
             raise ContentError(
@@ -215,6 +288,7 @@ def _validate_campaign(c: Campaign, ctx: str) -> None:
                     f"of the world's locations")
         if not r.locations:
             raise ContentError(f"{ctx} raid '{r.id}': needs at least one location")
+        _check_items_exist(r.take_items, c.items, f"{ctx} raid '{r.id}' take_items")
     for stid, st in c.settlements.items():
         if st.region not in c.world.locations:
             raise ContentError(f"{ctx} [settlements.{stid}]: region '{st.region}' is "
@@ -252,6 +326,7 @@ def _raids_from(raw: dict, ctx: str) -> list[Raid]:
             locations=_str_list(r, "locations", rctx),
             every=every,
             chance=_coerce_int(r.get("chance", DEFAULT_RAID_CHANCE), "chance", rctx),
-            amount=amount, factions=factions, stances=rules,
+            amount=amount, take_items=_str_list(r, "take_items", rctx),
+            factions=factions, stances=rules,
         ))
     return out

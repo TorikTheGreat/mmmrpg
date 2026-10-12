@@ -181,16 +181,18 @@ def test_a_silent_plain_ending_still_says_goodbye():
     assert replies and "no hay más que decir" in texts(replies).lower()
 
 
-def test_a_lethal_effect_ends_the_talk_and_never_admits_the_corpse():
+def test_a_conversation_never_kills_not_even_through_max_hp():
+    """Out of a fight neither hp nor max_hp goes below 1 (review
+    2026-09-30: a max_hp drop used to be the one way a talk could kill)."""
     w = _world_at_tavern()
     ronda = next(o for o in w.npcs["tabernero"].dialogue.steps["saludo"].options
                  if o.text.startswith("Invitar"))
-    ronda.effects = {"max_hp": "-999"}      # the house pours something lethal
+    ronda.effects = {"max_hp": "-999"}      # the house pours something vile
     dm(w, "J1", "hablar tabernero")
     replies = pick(w, "J1", "Invitar")      # buy the round
-    assert not w.characters["J1"].alive
-    assert "muerto" in texts(replies).lower()
-    assert "J1" not in w.pending
+    char = w.characters["J1"]
+    assert char.alive and (char.hp, char.max_hp) == (1, 1)
+    assert "muerto" not in texts(replies).lower()
 
 
 def test_an_origin_cannot_admit_into_an_adventure():

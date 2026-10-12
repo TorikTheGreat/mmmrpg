@@ -31,6 +31,7 @@ INVENTORY = "inventory"
 MOVE = "move"
 SNEAK = "sneak"
 BUY = "buy"
+SELL = "sell"
 ATTACK = "attack"
 TALK = "talk"
 QUESTS = "quests"
@@ -78,6 +79,7 @@ VERBS: dict[str, VerbSpec] = {
     # Sneaking announced on a channel would be a contradiction in terms.
     SNEAK:     VerbSpec(DM, min_args=1),
     BUY:       VerbSpec(DM, min_args=1),
+    SELL:      VerbSpec(DM, min_args=1),
     ATTACK:    VerbSpec(CHANNEL, min_args=1),
     # By DM, talking is private: what an NPC tells you is YOURS to share,
     # hold back or lie about — the asymmetric information the diplomacy layer

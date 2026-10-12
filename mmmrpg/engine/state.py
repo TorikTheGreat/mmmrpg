@@ -18,8 +18,8 @@ from dataclasses import dataclass, field
 
 from . import conditions, reserved_flags
 from .model import (
-    EQUIPMENT_SLOTS, NOTICING_SHOUT, STATS, WEAPON_SLOT, Adventure, Campaign, Chapter,
-    CharacterStart, Faction, Location, Monster, Npc, NpcPlacement, Origin, Quest, ShopItem,
+    EFFECT_STATS, NOTICING_SHOUT, Adventure, Campaign, Chapter, CharacterStart, Faction,
+    Item, Location, Monster, Npc, NpcPlacement, Origin, Quest, Shop,
 )
 
 # An effect is "<sign><value>", value being an integer or NdM dice.
@@ -69,8 +69,9 @@ class Character:
     # (`join_faction`/`leave_faction` options, gated by whatever conditions
     # the designer wrote).
     faction: str = ""
-    # slot -> item id (see model.EQUIPMENT_SLOTS). Equipping never removes
-    # the item from the inventory: it stays carried, marked as in use.
+    # slot -> item id (the campaign's `[equipment] slots`). Equipping never
+    # removes the item from the inventory: it stays carried, marked as in
+    # use — and losing its last copy takes it off (`remove_items`).
     equipped: dict[str, str] = field(default_factory=dict)
     # The awareness layer, soft by design: sneaking hides you from broadcasts,
     # `mirar` and monster targeting — never from authorization (you ARE in the
@@ -129,6 +130,44 @@ def settle_debt(character: Character) -> int:
     return owed
 
 
+def missing_items(carried: list[str], wanted: list[str]) -> list[str]:
+    """What of `wanted` is not in `carried`, counting copies: asking for
+    ["agua", "agua"] from someone with one «agua» misses one. Empty when
+    every copy is there."""
+    pool = list(carried)
+    missing = []
+    for item in wanted:
+        if item in pool:
+            pool.remove(item)
+        else:
+            missing.append(item)
+    return missing
+
+
+def remove_items(character: Character, items: list[str]) -> list[str]:
+    """Take one copy per entry of `items` out of the inventory (what isn't
+    carried is skipped — callers that need all of it check `missing_items`
+    first). An item whose last copy leaves stops being worn: the one rule
+    for selling, trading or being robbed of what you have on. Returns the
+    ids of the items taken off."""
+    for item in items:
+        if item in character.inventory:
+            character.inventory.remove(item)
+    return take_off_lost(character)
+
+
+def take_off_lost(character: Character) -> list[str]:
+    """Stop wearing whatever is no longer carried; return those item ids.
+    Separate from `remove_items` for a grant that takes and gives in one go
+    (a smith takes the sword and hands it back sharpened): only what is
+    still gone once the whole grant applied comes off."""
+    lost = {slot: item for slot, item in character.equipped.items()
+            if item not in character.inventory}
+    for slot in lost:
+        del character.equipped[slot]
+    return list(lost.values())
+
+
 def character_rng(character: Character) -> random.Random:
     """A deterministic RNG seeded from the character's creation seed."""
     return random.Random(character.creation_seed)
@@ -179,9 +218,10 @@ def roll_effects(effects: dict[str, str], rng: random.Random) -> dict[str, int]:
 
 
 def apply_rolled(character: Character, rolled: dict[str, int]) -> None:
-    """Apply concrete deltas (already rolled) to a character's stats."""
+    """Apply concrete deltas (already rolled) to a character's stats (and
+    current `hp`, raw: its limits are the caller's — engine/grants.py)."""
     for stat, delta in rolled.items():
-        if stat not in STATS:
+        if stat not in EFFECT_STATS:
             raise ValueError(f"unknown stat: {stat}")
         setattr(character, stat, getattr(character, stat) + delta)
 
@@ -311,6 +351,7 @@ class MonsterInstance:
     perception: int = 0
     initiative: int = 0
     on_noticing: str = NOTICING_SHOUT
+    loot_items: list[str] = field(default_factory=list)
 
     @property
     def alive(self) -> bool:
@@ -352,6 +393,7 @@ def monsters_for_chapter(adventure: Adventure, chapter_id: str,
         out[e.monster] = MonsterInstance(
             id=e.monster, name=defn.name, hp=defn.hp, location=e.location,
             damage=defn.damage, hit_chance=defn.hit_chance, loot_gold=defn.loot_gold,
+            loot_items=list(defn.loot_items),
             perception=defn.perception, initiative=defn.initiative,
             on_noticing=defn.on_noticing)
     return out
@@ -432,7 +474,8 @@ class WorldState:
     founded: list[str] = field(default_factory=list)
     running: dict[str, AdventureInstance] = field(default_factory=dict)   # live instances by id
     pending: dict[str, "PendingCreation | PendingDialogue"] = field(default_factory=dict)
-    shop_stock: dict[str, int] = field(default_factory=dict)      # live count of finite-stock items
+    # Live count of each shop's finite-stock wares: shop id -> item id -> n.
+    shop_stock: dict[str, dict[str, int]] = field(default_factory=dict)
     combats: dict[str, CombatState] = field(default_factory=dict)        # active combats by location
     # WORLD flags: the persistent, shared state of the world itself, read by
     # `world.<name>` conditions anywhere (options, entry hooks, story edges,
@@ -492,9 +535,8 @@ class WorldState:
             factions: dict[str, Faction] | None = None,
             world_seed: int = 0) -> "WorldState":
         """Start a fresh game: the world is live, no adventure is running yet."""
-        stock: dict[str, int] = {}
-        if campaign.shop:
-            stock = {it.id: it.stock for it in campaign.shop.items if it.stock is not None}
+        stock = {shop.id: initial_stock(shop) for shop in campaign.shops.values()
+                 if initial_stock(shop)}
         return cls(campaign=campaign, origins=origins or {}, adventures=adventures or {},
                    bestiary=bestiary or {}, npcs=npcs or {}, quests=quests or {},
                    factions=factions or {}, shop_stock=stock, world_seed=world_seed)
@@ -760,21 +802,31 @@ class WorldState:
         return [self.npcs[p.npc] for p in placements
                 if p.location == char.location and p.npc in self.npcs]
 
-    # --- equipment -------------------------------------------------------
-    def equipped_item(self, char: Character, slot: str) -> ShopItem | None:
-        """The shop item `char` has on in `slot`, or None. Only while still
+    # --- equipment and shops --------------------------------------------
+    def equipped_item(self, char: Character, slot: str) -> Item | None:
+        """The item `char` has on in `slot`, or None. Only while still
         carried: an item that left the inventory stops counting, whatever
         took it."""
         item_id = char.equipped.get(slot)
         if not item_id or item_id not in char.inventory:
             return None
-        return self.campaign.item_catalog().get(item_id)
+        return self.campaign.items.get(item_id)
 
-    def attack_of(self, char: Character) -> int:
-        """The damage a blow deals: ATQ plus the equipped weapon's bonus."""
-        weapon = self.equipped_item(char, WEAPON_SLOT)
-        bonus = EQUIPMENT_SLOTS[WEAPON_SLOT]
-        return char.attack + (int(weapon.props.get(bonus, 0)) if weapon else 0)
+    def worn(self, char: Character) -> list[Item]:
+        """Everything `char` has on, in the campaign's slot order."""
+        on = (self.equipped_item(char, slot) for slot in self.campaign.equipment_slots)
+        return [item for item in on if item is not None]
+
+    def stat_of(self, char: Character, stat: str) -> int:
+        """THE read of a character stat in game logic: the base value plus
+        the bonus of everything worn (Marco, 2026-09-30: every read of these
+        stats counts the equipment — combat, stealth, perception, initiative
+        and parley checks alike). One accessor, so a reader can't forget it."""
+        return getattr(char, stat) + sum(item.bonus.get(stat, 0) for item in self.worn(char))
+
+    def shop_here(self, char: Character) -> Shop | None:
+        """The shop in the room `char` stands in, if any."""
+        return self.campaign.shop_at(char.location) if char.location else None
 
     # --- rng streams -----------------------------------------------------
     def _stream(self, tag: str, counter_attr: str) -> random.Random:
@@ -815,6 +867,12 @@ class WorldState:
     def raid_rng(self) -> random.Random:
         """One raid decision's worth of randomness (jitter, victims, dice)."""
         return self._stream("raid", "raid_counter")
+
+
+def initial_stock(shop: Shop) -> dict[str, int]:
+    """A shop's finite-stock wares at their content counts (unlimited ones
+    are never counted)."""
+    return {o.item: o.stock for o in shop.sells if o.stock is not None}
 
 
 def _place(char: Character, adventure: str, location: str) -> None:

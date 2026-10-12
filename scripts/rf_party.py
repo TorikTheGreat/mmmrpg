@@ -59,7 +59,7 @@ def plan(bench: Bench) -> None:
         goto(n, "tienda")
     step(a, "comprar espada", lambda: "espada_corta" in char(a).inventory)
     step(a, "equipar espada", lambda: char(a).equipped.get("arma") == "espada_corta")
-    log(f"Ana ATQ {char(a).attack} -> effective {world.attack_of(char(a))}")
+    log(f"Ana ATQ {char(a).attack} -> effective {world.stat_of(char(a), 'attack')}")
     step(b, "comprar pocion", lambda: "pocion" in char(b).inventory)
 
     # 4. Borin's errand; two go by the gate, one by the grate.

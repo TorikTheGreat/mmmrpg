@@ -39,7 +39,7 @@ you want the *where*.
 | `mmmrpg/host/` | Runs the game on a radio (or the simulator): the session loop, which slot carries which room, live channel provisioning, `python -m mmmrpg.host`. |
 | `mmmrpg/transport/` | A mesh: the abstract `Transport`, the simulated one, and Meshtastic. Knows nothing of the game — porting to another mesh means a new transport. |
 | `mmmrpg/ui/` | Terminal front-ends (Textual): the GM cockpit and the player client, over a radio or simulated. |
-| `content/` | Campaigns, one folder each. `content/demo/` is the demo campaign (TOML: world, adventures, NPCs, quests, factions, origins, bestiary), the worked example for campaign authors; `content/alpha/` is the alpha campaign in progress, with its story in LaTeX under `manual/`. |
+| `content/` | Campaigns, one folder each. `content/demo/` is the demo campaign (TOML: world, shops, adventures, NPCs, quests, factions, origins, bestiary, items), the worked example for campaign authors; `content/alpha/` is the alpha campaign in progress, with its story in LaTeX under `manual/`. |
 | `tools/` | Tools for campaign authors, no radio: `dialogue_graph.py` renders conversation trees as Mermaid diagrams, `content_explorer.py` walks every option of the content and reports issues. |
 | `scripts/` | Operations: radio provisioning (`setup_channels.py`), calibration, scripted RF playtests (`rf_party.py` and the demo's group scenarios). |
 | `tests/` | The suite, including a full two-player playthrough of the demo campaign (`test_demo_campaign.py`). |

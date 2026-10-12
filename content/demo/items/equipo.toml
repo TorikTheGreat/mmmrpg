@@ -1,0 +1,19 @@
+# =====================================================================
+#  Registro de objetos: el EQUIPO (se lleva puesto, no se gasta).
+#
+#  Todo objeto del juego vive en items/ (como los NPCs en npcs/): lo que
+#  dan los diálogos, venden las tiendas, sueltan las criaturas y roban las
+#  patrullas nombra estos ids. Un objeto puede existir sin estar a la venta.
+#
+#  Equipo: `slot` es uno de los tipos que declara [equipment] en
+#  campaign.toml; `bonus` suma a attack, hit_chance, stealth, perception o
+#  initiative MIENTRAS se lleva puesto («equipar»). El precio es de cada
+#  tienda, no del objeto.
+# =====================================================================
+
+[[items]]
+id = "espada_corta"
+name = "Espada corta"
+description = "Hoja corta y honrada, de las que Borin aún afila."
+slot = "arma"
+bonus = { attack = 4 }     # ATQ +4 mientras está equipada

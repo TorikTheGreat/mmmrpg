@@ -16,7 +16,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from ..errors import ContentError
-from ..model import STATS, Location, NpcPlacement
+from ..model import EFFECT_STATS, Location, NpcPlacement
 from ..state import valid_effect
 
 
@@ -55,6 +55,20 @@ def _coerce_int(value, key: str, ctx: str) -> int:
         raise ContentError(f"{ctx}: field '{key}' must be an integer, got {value!r}")
 
 
+def _whole_int(value, key: str, ctx: str) -> int:
+    """Like `_coerce_int`, but a fraction is refused instead of truncated:
+    `price = 10.5` silently selling at 10 would be a lie the designer never
+    sees. (Used by the item and shop fields; older fields keep coercing.)"""
+    if isinstance(value, bool):
+        raise ContentError(f"{ctx}: field '{key}' must be a whole number, got {value!r}")
+    if isinstance(value, float):
+        # `1.0` is a whole number to a person; to TOML it is a float. Say how
+        # to write it rather than that it isn't whole.
+        raise ContentError(f"{ctx}: field '{key}' must be written without decimals "
+                           f"(e.g. {int(value)}), got {value!r}")
+    return _coerce_int(value, key, ctx)
+
+
 def _require_int(d: dict, key: str, ctx: str) -> int:
     """Require `key` and coerce its value to int."""
     return _coerce_int(_require(d, key, ctx), key, ctx)
@@ -79,9 +93,9 @@ def _check_effects(effects: dict, ctx: str) -> None:
     — one grammar, one implementation, no validator/runtime drift; restoring
     a save validates the same way."""
     for stat, e in effects.items():
-        if stat not in STATS:
+        if stat not in EFFECT_STATS:
             raise ContentError(f"{ctx}: effect on unknown stat '{stat}' "
-                               f"(valid: {list(STATS)})")
+                               f"(valid: {list(EFFECT_STATS)})")
         if not valid_effect(str(e)):
             raise ContentError(f"{ctx}: malformed effect '{stat}={e}' "
                                f"(use +2, -1, +1d4)")
@@ -93,8 +107,7 @@ def _load_dir(directory, parse_file: Callable[[Path], dict], what: str) -> dict:
     `parse_file` returns the file's contributions as an id-keyed dict (one
     bundle for adventures/origins/NPCs, many creatures for a bestiary file);
     an id appearing twice across files is a content error. One loop for every
-    content directory, so they can never drift apart — and the next content
-    type (the planned item registry) is a one-liner."""
+    content directory, so they can never drift apart."""
     d = Path(directory)
     out: dict = {}
     if not d.is_dir():

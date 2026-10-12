@@ -48,6 +48,7 @@ def _monsters_from(raw: dict, ctx: str) -> dict[str, Monster]:
             hp=_require_int(m, "hp", mctx), damage=_require_int(m, "damage", mctx),
             hit_chance=_require_int(m, "hit_chance", mctx),
             loot_gold=_coerce_int(m.get("loot_gold", 0), "loot_gold", mctx),
+            loot_items=_str_list(m, "loot_items", mctx),
             perception=_coerce_int(m.get("perception", 0), "perception", mctx),
             initiative=_coerce_int(m.get("initiative", 0), "initiative", mctx),
             on_noticing=_noticing(m, mctx, allowed=MONSTER_NOTICINGS,

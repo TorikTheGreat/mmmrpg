@@ -6,7 +6,7 @@ clashes; the chapter news says where to play now."""
 import pytest
 
 from mmmrpg.engine.loader import load_content
-from helpers import CAMPAIGN, ch, dm, load_all, new_world, texts, with_char
+from helpers import CAMPAIGN, campaign_file, ch, dm, load_all, new_world, texts, with_char
 
 
 def _into_the_bodega(w, node="J1"):
@@ -111,10 +111,8 @@ def test_own_frequencies_cannot_clash_with_other_radio_names():
 def test_a_bad_adventure_channel_is_refused(tmp_path):
     from mmmrpg.engine.errors import ContentError
     from mmmrpg.engine.loader import load_campaign
-    src = CAMPAIGN.read_text().replace('adventure_channel = "aventura"',
-                                       'adventure_channel = "Sala Grande"')
-    bad = tmp_path / "c.toml"
-    bad.write_text(src)
+    bad = campaign_file(tmp_path, CAMPAIGN.read_text().replace(
+        'adventure_channel = "aventura"', 'adventure_channel = "Sala Grande"'))
     with pytest.raises(ContentError, match="adventure_channel"):
         load_campaign(bad)
 
@@ -122,9 +120,8 @@ def test_a_bad_adventure_channel_is_refused(tmp_path):
 def test_an_adventure_channel_with_capitals_is_refused(tmp_path):
     from mmmrpg.engine.errors import ContentError
     from mmmrpg.engine.loader import load_campaign
-    bad = tmp_path / "c.toml"
-    bad.write_text(CAMPAIGN.read_text().replace('adventure_channel = "aventura"',
-                                                'adventure_channel = "Sala"'))
+    bad = campaign_file(tmp_path, CAMPAIGN.read_text().replace(
+        'adventure_channel = "aventura"', 'adventure_channel = "Sala"'))
     with pytest.raises(ContentError, match="lowercase"):
         load_campaign(bad)
 

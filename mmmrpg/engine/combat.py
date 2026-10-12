@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from math import ceil
 
-from . import names, reserved_flags, stealth, vocab
+from . import names, render, reserved_flags, stealth, vocab
 from .commands import Command
 from .model import TARGETING_PREFER, FactionStance, StanceRule
 from .reply import Reply
@@ -241,7 +241,8 @@ def _start_combat(world: WorldState, loc: str, initiator: str, adventure: str,
 
     def rolled(cid: str) -> int:
         char = world.characters.get(cid)
-        stat = char.initiative if char is not None else inst.monsters[cid].initiative
+        stat = (world.stat_of(char, "initiative") if char is not None
+                else inst.monsters[cid].initiative)
         return world.combat_roll(20) + stat
 
     scores = {cid: rolled(cid) for cid in players + monsters}   # one roll each, in a fixed order
@@ -319,13 +320,14 @@ def _end_combat(world: WorldState, combat: CombatState, *, victory: bool) -> lis
 
 def _player_hits_monster(world: WorldState, char: Character, monster: MonsterInstance,
                          loc: str, inst: AdventureInstance | None = None) -> list[Reply]:
-    """Resolve one player blow: seeded d100 vs hit_chance, then damage, then —
-    on a kill — the death flag (how the story graph learns of it) and loot.
-    Faction stances do NOT apply here: belonging decides whether you get
-    robbed or attacked, never how well you aim."""
-    if world.combat_roll(100) > char.hit_chance:
+    """Resolve one player blow: seeded d100 vs hit_chance, then damage (ATQ),
+    both with what the player wears; then — on a kill — the death flag (how
+    the story graph learns of it) and the loot, gold and items alike, for
+    whoever landed the blow. Faction stances do NOT apply here: belonging
+    decides whether you get robbed or attacked, never how well you aim."""
+    if world.combat_roll(100) > world.stat_of(char, "hit_chance"):
         return [Reply("channel", loc, vocab.ATTACK_MISS.format(attacker=char.name, target=monster.name))]
-    damage = world.attack_of(char)             # ATQ + the equipped weapon
+    damage = world.stat_of(char, "attack")
     monster.hp = max(0, monster.hp - damage)
     replies = [Reply("channel", loc, vocab.ATTACK_HIT.format(
         attacker=char.name, target=monster.name, damage=damage))]
@@ -338,6 +340,11 @@ def _player_hits_monster(world: WorldState, char: Character, monster: MonsterIns
             char.gold += monster.loot_gold
             replies.append(Reply("channel", loc, vocab.LOOT.format(
                 attacker=char.name, loot=monster.loot_gold)))
+        if monster.loot_items:
+            char.inventory.extend(monster.loot_items)
+            got = ", ".join(render.item_refs(world.campaign.items, monster.loot_items))
+            replies.append(Reply("channel", loc, vocab.LOOT_ITEMS.format(
+                attacker=char.name, items=got)))
     return replies
 
 

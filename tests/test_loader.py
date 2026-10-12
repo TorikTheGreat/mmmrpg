@@ -24,7 +24,9 @@ def test_load_campaign_ok():
     assert c.key_phrase                                          # feeds the public channels' PSK
     assert c.character_start.max_hp == 20
     assert c.character_start.default_description  # fallback exists
-    assert c.shop is not None and c.shop.location == "tienda"
+    assert c.shop_at("tienda").id == "tienda_de_borin"
+    assert c.items["espada_corta"].slot == "arma"                 # the registry rides along
+    assert c.equipment_slots == ["arma"]
 
 
 def test_load_bestiary_holds_definitions_without_placement():

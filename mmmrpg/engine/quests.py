@@ -94,8 +94,8 @@ def _complete(world: WorldState, node: str, char: Character, quest: Quest) -> li
     """Grant the `[complete]` block — the option vocabulary (engine/grants.py),
     narrated as a quest finishing."""
     reward = quest.complete
-    owed = grants.apply(world, char, reward)
-    item_names = render.item_refs(world.campaign.item_catalog(), reward.give_items)
+    owed = grants.apply(world, char, reward).owed       # [complete] takes nothing
+    item_names = render.item_refs(world.campaign.items, reward.give_items)
     replies = [Reply("dm", node, completion_text(quest, item_names))]
     if owed:
         replies.append(Reply("dm", node, vocab.IN_DEBT.format(amount=owed)))
