@@ -1,9 +1,18 @@
 % Idioma, tipografía y las marcas que unen la historia con el contenido del
 % juego (los ids del TOML).
 
-\usepackage{fontspec}
+% Compila con cualquier motor: con LuaLaTeX o XeLaTeX (lo que usa latexmk)
+% la tipografía es OpenType; con pdfLaTeX (la receta por defecto de muchos
+% editores) se usa la versión clásica de la misma familia, Libertinus.
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage{libertinus}
+\else
+  \usepackage{fontspec}
+  \usepackage{libertinus-otf}
+\fi
 \usepackage[spanish, es-noquoting]{babel}
-\usepackage{libertinus-otf}
 \usepackage{microtype}
 \usepackage[autostyle]{csquotes}            % \enquote{…} -> «…» (estilo del español)
 \usepackage[most]{tcolorbox}

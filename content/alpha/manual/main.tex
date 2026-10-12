@@ -1,11 +1,11 @@
 % El manual de la campaña alpha: la historia, el mundo y las notas de diseño.
-% Compilar: latexmk   (usa LuaLaTeX; el PDF queda en build/main.pdf)
+% Compilar: latexmk   (usa LuaLaTeX; el PDF queda en main.pdf, lo demás en build/)
 \documentclass[11pt, a4paper, oneside, parskip=half, headings=small]{scrbook}
 
 \input{preambulo}
 
 \title{Campaña alpha}
-\subtitle{Manual de la historia}
+\subtitle{Manual}
 \author{Marco}
 \date{\today}
 
@@ -17,6 +17,8 @@
 
 \mainmatter
 % Un archivo por capítulo en capitulos/; agrega cada uno aquí, en orden.
-\include{capitulos/00-como-usar}
+% (\input y no \include: \include escribe un .aux por capítulo en capitulos/
+%  y con un directorio de salida aparte pdfLaTeX no puede crearlo.)
+\input{capitulos/00-como-usar}
 
 \end{document}

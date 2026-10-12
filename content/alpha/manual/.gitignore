@@ -1,1 +1,11 @@
+# Lo que genera la compilación: en build/ con latexmk, o junto a main.tex
+# cuando compila un editor.
 build/
+*.aux
+*.log
+*.fls
+*.fdb_latexmk
+*.out
+*.toc
+*.synctex.gz
+*.pdf

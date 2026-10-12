@@ -1,4 +1,6 @@
-# LuaLaTeX (fuentes OpenType, UTF-8 nativo); todo lo generado en build/.
+# LuaLaTeX (fuentes OpenType, UTF-8 nativo). El PDF queda junto a main.tex,
+# a la vista; todo lo demás que genera la compilación, en build/.
 $pdf_mode = 4;
-$out_dir = 'build';
+$out_dir = '.';
+$aux_dir = 'build';
 @default_files = ('main.tex');
