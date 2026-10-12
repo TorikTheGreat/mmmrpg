@@ -16,12 +16,12 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-# snr/rssi/hops are first-class columns, not free text in `detail`: they are
+# snr/rssi/hops/relay are first-class columns, not free text in `detail`: they are
 # what post-playtest analysis actually filters on (the tx-power rule triggers
 # on RSSI, `scripts/calibrate.py` reasons per hop count), and a column can be plotted
 # straight from the CSV while a "snr=9.5 rssi=-28" string has to be parsed.
 FIELDS = ["ts_iso", "ts_mono", "event", "direction", "node", "channel",
-          "pki", "routing", "latency_s", "snr", "rssi", "hops", "detail", "text"]
+          "pki", "routing", "latency_s", "snr", "rssi", "hops", "relay", "detail", "text"]
 
 
 class Telemetry:
@@ -40,14 +40,14 @@ class Telemetry:
             self._file.flush()
 
     def log(self, event: str, *, direction: str = "", node: str = "", channel="",
-            pki="", routing: str = "", latency_s="", snr="", rssi="", hops="",
+            pki="", routing: str = "", latency_s="", snr="", rssi="", hops="", relay="",
             detail: str = "", text: str = "") -> None:
         row = {
             "ts_iso": datetime.now().isoformat(timespec="milliseconds"),
             "ts_mono": f"{time.monotonic():.3f}",
             "event": event, "direction": direction, "node": node, "channel": channel,
             "pki": pki, "routing": routing, "latency_s": latency_s,
-            "snr": snr, "rssi": rssi, "hops": hops,
+            "snr": snr, "rssi": rssi, "hops": hops, "relay": relay,
             "detail": detail, "text": text,
         }
         with self._lock:
@@ -76,4 +76,8 @@ def _rotate_if_schema_changed(path) -> None:
     except (OSError, UnicodeDecodeError):
         return                        # no file (or unreadable): nothing to rotate
     if header is not None and header != FIELDS:
-        p.replace(p.with_name(p.name + ".old"))
+        # never onto an earlier `.old`: that would throw its playtest away
+        target, n = p.with_name(p.name + ".old"), 1
+        while target.exists():
+            target, n = p.with_name(f"{p.name}.old{n}"), n + 1
+        p.replace(target)

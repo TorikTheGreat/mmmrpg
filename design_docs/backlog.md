@@ -9,18 +9,63 @@ hay. Al decidir algo, se registra en DESIGN.md y se borra de aquí.
 ## 1. Decisiones de diseño del juego
 
 ### Mecánicas
-- **Objetos como mecánica general** (acordado, a diseñar juntos con cuidado):
-  registro `[items]` de campaña; tiendas (una o varias) que solo venden;
-  `take_items` con solvencia (el trueque: agua por cocos); usar un objeto, el
-  botín y los robos con el vocabulario de efectos de las opciones; tipos de
-  equipo declarados por la campaña (hoy solo `arma`).
+- ~~**Objetos como mecánica general**~~ — **implementado (2026-09-30)**
+  según el diseño de DESIGN.md («Objetos como mecánica general — DISEÑO»);
+  el estado actual está en DESIGN §16.9. Quedan por revisar los puntos de
+  abajo.
+- **Objetos generales: tres puntos decididos por omisión** (Claude tomó sus
+  recomendaciones porque «todo suena bien» no los cerró): las tiendas pueden
+  comprar (`[[shops.buys]]` + comando `vender`); `use` admite `conditions`;
+  el botín de objetos es para quien da el golpe final. Y uno nuevo: el efecto
+  `hp` fuera del combate no baja de 1 (un diálogo no mata). Revisar.
+- **Objetos generales: detalles que la implementación decidió sola**
+  (Claude, 2026-09-30; revisar): perder el último ejemplar de algo puesto
+  lo quita (vender, trocar, que te lo roben: misma regla; no hay
+  `desequipar`); vender a una tienda que también vende ese objeto con stock
+  lo devuelve al estante; una tienda por sala (dos en la misma sala, error);
+  la tienda puede estar en un settlement además del mundo o una aventura; un
+  objeto no puede ser equipo y usable a la vez (como antes); `bonus` admite
+  negativos (armadura pesada: SIG −5); `usar` se niega sin gastar si solo
+  cura y estás al máximo; los orígenes no aceptan `hp` (se nace con PV
+  llenos) ni `take_items`; el `hp` negativo de un objeto usado en pelea sí
+  puede matar; la demo agrega que Borin recompra la espada a 5; la lista de
+  `ayuda` perdió su encabezado «Comandos:» para que `vender` quepa en un
+  paquete.
+- **Objetos: decisiones abiertas tras la revisión adversaria (2026-09-30).**
+  Cada una con la recomendación de Claude:
+  - *Comerciar en combate*: hoy `comprar` y `vender` no miran la pelea (ni
+    el turno): si la tienda está en una sala de aventura, se compra gratis
+    en mitad del combate. Recomendado: prohibirlo mientras peleas.
+  - *`desequipar`*: no hay forma de quitarse equipo; con un `bonus`
+    negativo queda puesto para siempre (salvo cambiarlo por otro o
+    perderlo). Recomendado: agregar el comando.
+  - *Mostrar la `description`* de un objeto: hoy nada la muestra.
+    Recomendado: `mirar <objeto>`.
+  - *Tiendas sin `conditions`* (una tienda solo para una facción, o que
+    abre tras un flag), con oro infinito para comprar y sin reposición del
+    stock. Recomendado: `conditions` en la tienda primero; oro y reposición
+    cuando una campaña los pida.
+  - *Una tienda por sala*: ¿se queda la regla? Recomendado: sí, mientras
+    `comprar`/`vender` no nombren la tienda.
+  - *Equipo XOR usable*: ¿un objeto que se equipa y además se usa (una
+    antorcha)? Recomendado: mantenerlo así hasta que una campaña lo pida.
+  - *Un bucle de dinero no avisado*: el árbol del trueque (agua a 2 en una
+    tienda → coco por trueque → coco se vende a 3) imprime oro; el aviso de
+    hoy solo detecta comprar y revender el mismo objeto. Recomendado:
+    extender el aviso a cadenas tienda→trueque→tienda.
+  - *`has.<objeto desconocido>`*: hoy es un aviso; ahora que hay registro,
+    ¿error? Recomendado: error (un id mal escrito nunca es intencional).
+  - *Los robos nombran a víctimas ocultas* (previo a esta revisión): la
+    línea pública de la patrulla delata a quien está escondido.
+    Recomendado: no anunciar en público a un personaje oculto.
+  - *Borrar o renombrar una tienda o un tipo de equipo* deja la partida
+    guardada sin cargar hasta editarla a mano. Recomendado: descartar con
+    nota, como ya se hace con el stock de lo que una tienda dejó de vender.
 - **Fundar antes de tiempo.** Hoy `found_when` se evalúa al fundar: si la
   cadena no está completa, el jugador oye «Todavía no es tiempo…», pero el
   costo de la opción (oro, flags) ya se cobró. Recomendación: que una opción
   con `found_settlement` se OCULTE mientras la cadena no esté completa
   (como una condición más), así el aviso nunca hace falta.
-- **Tirada de parlamento con ATQ**: usa el ATQ base, sin el arma equipada,
-  mientras `estado` muestra el ATQ con arma. ¿Con o sin arma?
 - **Recompensas de misiones grupales**: cobran todos los que tienen la
   misión, aporten o no. Visto por radio: en el pan, Cai no puso nada y
   terminó con más oro (21) que Ana y Bruno (16). Idea: crédito por aporte
@@ -168,15 +213,41 @@ que los veas antes:
   (poco realista). Decisión tuya: ¿olvidar sola una clave cambiada es seguro,
   o abre la puerta a suplantar a un jugador?
 
+- **IMPORTANTE (encontrado por radio, 2026-10-02): a potencia máxima y a un
+  metro, los mensajes LARGOS del GM no llegan.** En la prueba con la T-Deck y
+  el T-Echo, las respuestas de más de ~110 bytes (las de la creación, por
+  ejemplo) fallaban y las cortas llegaban en 2 s. Prueba controlada T-Beam →
+  T-Deck, 10 cortos y 10 largos alternados: con el T-Beam en `tx_power` 30
+  (el máximo) cortos 10/10 y largos **0/10**; con 5 dBm, **10/10 y 10/10**.
+  Es saturación del receptor: el paquete largo tiene más símbolos y basta uno
+  dañado para perderlo. Un Heltec a 30 sí llegaba con mensajes largos a la
+  T-Deck, así que depende de la radio; el GM pesa más porque es quien manda
+  los textos largos. Dejé en 5 dBm todas las radios conectadas (T-Beam,
+  T-Deck, los dos Heltec y el T-Echo `!f59a4085`; el T-Echo `!dd10b8e6` no
+  estaba conectado y no lo revisé). Para el juego
+  falta decidir (tuyo):
+  - **Avisar al organizador**: hoy `radio.toml` solo menciona la potencia
+    baja como algo opcional. ¿Una línea en la guía, o que el host avise al
+    arrancar con su radio a potencia alta?
+  - **Que el GM detecte el patrón** «fallan los largos, pasan los cortos» con
+    un mismo jugador y lo avise (en la cabina o en la telemetría). Datos para
+    eso ya hay: la telemetría registra cada ACK con su tamaño.
+  - Mitigación posible del lado del motor, sin decidir: bajar el tamaño de
+    paquete (hoy 180 bytes) cuesta más paquetes por respuesta y más aire.
+  - Nota: las radios de los jugadores cerca del GM no molestan tanto, porque
+    lo que mandan es corto; aun así, un amigo pegado al GM con su radio a
+    tope puede perder los mensajes largos del GM si su receptor se satura.
+    Solución inmediata en la sala: separarse un par de metros.
+  - Telemetría: ahora hay columna `relay` (quién retransmitió un paquete); el
+    CSV viejo se conserva sin pisar los `.old` anteriores.
+- **Clave vieja entre jugadores**: la T-Deck tiene una clave vieja del
+  Heltec `!09d64884` (sus DMs le llegan con `NO_CHANNEL`). No afecta al juego
+  (los jugadores solo escriben al GM); el GM tiene las claves correctas.
+
 - **Slot de frecuencia del juego real**: 20 (el público: el GM aparece en la
   lista de nodos de todos, la «puerta misteriosa» sin configurar nada) o 40
   (red aparte, sin molestar al mesh). Hoy `radio.toml` dice 40.
-- **T-Deck**: pasarlo al slot 40; el GM ahora es `!53370451`.
-- **T-Echo `!f59a4085`** (el que dejaste en `/dev/ttyACM1` esta noche): tiene
-  los canales del juego pero sigue en el slot por defecto (0 = el 20 público),
-  así que no oye al GM en el 40. No lo cambié (no lo pediste para esta radio);
-  las pruebas de la noche usaron el GM + dos jugadores por radio + uno
-  simulado. Se arregla con el QR o `setup_channels.py /dev/ttyACM1`.
+- **T-Deck y T-Echo `!f59a4085`**: HECHO (2026-10-02), los dos en el slot 40.
 - **Nodo solar**: sigue en el slot por defecto; si queda ahí, no repite el
   juego.
 - **Probar el QR**: si la app ofrece «agregar» o solo «reemplazar», y si al

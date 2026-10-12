@@ -71,13 +71,29 @@ def test_parse_unknown_meta_command_is_error():
 def test_link_fields_extracts_snr_rssi_and_hops():
     from mmmrpg.transport.meshtastic_transport import link_fields
     packet = {"rxSnr": 9.5, "rxRssi": -28, "hopStart": 3, "hopLimit": 1}
-    assert link_fields(packet) == {"snr": 9.5, "rssi": -28, "hops": 2}
+    assert link_fields(packet) == {"snr": 9.5, "rssi": -28, "hops": 2, "relay": ""}
 
 
 def test_link_fields_blanks_what_the_firmware_omitted():
     from mmmrpg.transport.meshtastic_transport import link_fields
     # old firmware may omit hopStart: half a pair must not fake a hop count
-    assert link_fields({"rxSnr": None, "hopLimit": 3}) == {"snr": "", "rssi": "", "hops": ""}
+    assert link_fields({"rxSnr": None, "hopLimit": 3}) == \
+        {"snr": "", "rssi": "", "hops": "", "relay": ""}
+
+
+def test_link_fields_names_the_relay_by_its_last_byte():
+    """Playtest 2026-10-02: an ACK came back through another player's radio.
+    The firmware only gives the relayer's last byte; we resolve it."""
+    from mmmrpg.transport.meshtastic_transport import link_fields
+    known = [0xdd10b8e6, 0x8f695fbc, 0x53370451]
+    relayed = {"from": 0xdd10b8e6, "relayNode": 0xbc}
+    assert link_fields(relayed, known)["relay"] == "!8f695fbc"
+    direct = {"from": 0xdd10b8e6, "relayNode": 0xe6}
+    assert link_fields(direct, known)["relay"] == ""
+    assert link_fields({"from": 0xdd10b8e6, "relayNode": 0x77}, known)["relay"] == "?77"
+    ambiguous = known + [0x09d64bbc]
+    assert link_fields(relayed, ambiguous)["relay"] == "?bc"
+    assert link_fields({"from": 0xdd10b8e6, "relayNode": 0}, known)["relay"] == ""
 
 
 def test_telemetry_writes_the_link_columns(tmp_path):
@@ -102,6 +118,11 @@ def test_telemetry_rotates_a_csv_with_an_old_header(tmp_path):
     Telemetry(path).close()
     assert path.read_text(encoding="utf-8").startswith(",".join(FIELDS))
     assert "2026-01-01" in (tmp_path / "t.csv.old").read_text(encoding="utf-8")
+
+    path.write_text("ts_iso,event\n2026-02-02,rx\n", encoding="utf-8")
+    Telemetry(path).close()                    # a second change keeps the first .old
+    assert "2026-01-01" in (tmp_path / "t.csv.old").read_text(encoding="utf-8")
+    assert "2026-02-02" in (tmp_path / "t.csv.old1").read_text(encoding="utf-8")
 
 
 # --- payload splitting: long text must never crash the node -------------
